@@ -730,7 +730,8 @@ static void test_french_pack(void) {
     ll_result_free(res);
     ll_rule_info ri = LL_RULE_INFO_INIT;
     CHECK(ll_engine_find_rule(g_engine, "fr", "FR_SPELLING_RULE", &ri) == LL_OK &&
-          ri.is_spelling && strcmp(ri.category_id, "TYPOS") == 0,
+          ri.is_spelling && strcmp(ri.category_id, "TYPOS") == 0 &&
+          strcmp(ri.category_name, "Faute de frappe possible") == 0,
           "fr spelling rule metadata");
     ll_speller *sp = NULL;
     CHECK(ll_engine_get_speller(g_engine, "fr", &sp) == LL_OK && sp != NULL,
@@ -2077,6 +2078,12 @@ static void test_generic_native_rules(void) {
           strcmp(ll_result_get(res, 0)->message, "Possible typo: you repeated a whitespace") == 0,
           "WHITESPACE_RULE en");
     ll_result_free(res);
+    res = check_rules_lang("es", "x\n\t  y", "WHITESPACE_RULE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 3 &&
+          ll_result_get(res, 0)->to == 5 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], " ") == 0,
+          "WHITESPACE_RULE es multiline tab");
+    ll_result_free(res);
 
     /* UPPERCASE_SENTENCE_START. */
     res = check_rules_lang("es", "hola mundo.", "UPPERCASE_SENTENCE_START");
@@ -2235,6 +2242,12 @@ static void test_french_native_rules(void) {
           strcmp(ri.category_id, "MISC") == 0 &&
           strcmp(ri.category_name, "Règles de base") == 0,
           "fr FRENCH_WHITESPACE metadata");
+    CHECK(ll_engine_find_rule(g_engine, "fr", "TOO_LONG_SENTENCE", &ri) == LL_OK &&
+          strcmp(ri.name, "Lisibilité\xC2\xA0: la phrase contient plus de 40 mots") == 0,
+          "fr TOO_LONG_SENTENCE metadata description");
+    CHECK(ll_engine_find_rule(g_engine, "fr", "TOO_LONG_PARAGRAPH", &ri) == LL_OK &&
+          strcmp(ri.name, "Lisibilité : le paragraphe contient plus de 220 mots") == 0,
+          "fr TOO_LONG_PARAGRAPH metadata description");
 
     ll_result *res = check_rules_lang("fr", "Bonjour , monde.", "COMMA_PARENTHESIS_WHITESPACE");
     CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 7 &&
@@ -2275,6 +2288,31 @@ static void test_french_native_rules(void) {
           strcmp(ll_result_get(res, 0)->message,
                  "Faute de frappe possible : une espace est répétée") == 0,
           "fr WHITESPACE_RULE");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "x\r\n  y", "WHITESPACE_RULE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 3 &&
+          ll_result_get(res, 0)->to == 5 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], " ") == 0,
+          "fr WHITESPACE_RULE CRLF");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "x\n\n  y", "WHITESPACE_RULE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 3 &&
+          ll_result_get(res, 0)->to == 5,
+          "fr WHITESPACE_RULE blank line");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "x\n\t  y", "WHITESPACE_RULE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 3 &&
+          ll_result_get(res, 0)->to == 5 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], " ") == 0,
+          "fr WHITESPACE_RULE tab indentation");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "x\n\t y", "WHITESPACE_RULE");
+    CHECK(res && ll_result_count(res) == 0, "fr WHITESPACE_RULE tab plus one space");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Bonjour.\r\n  Monde.", "WHITESPACE_RULE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 10 &&
+          ll_result_get(res, 0)->to == 12,
+          "fr WHITESPACE_RULE CRLF after sentence");
     ll_result_free(res);
 
     res = check_rules_lang("fr", "bonjour. monde.", "UPPERCASE_SENTENCE_START");
@@ -2386,6 +2424,29 @@ static void test_french_native_rules(void) {
     res = check_rules_lang("fr", "un pile-poil.", "FR_COMPOUNDS");
     CHECK(res && ll_result_count(res) == 0, "fr FR_COMPOUNDS correct form");
     ll_result_free(res);
+    res = check_rules_lang("fr", "Pile poil.", "FR_COMPOUNDS");
+    CHECK(res && ll_result_count(res) == 1 &&
+          strcmp(ll_result_get(res, 0)->rule_id, "FR_COMPOUNDS_PILE_POIL") == 0 &&
+          ll_result_get(res, 0)->from == 0 && ll_result_get(res, 0)->to == 9 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "Pile-poil") == 0,
+          "fr FR_COMPOUNDS sentence-start capitalization");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Primo accédant.", "FR_COMPOUNDS");
+    CHECK(res && ll_result_count(res) == 1 &&
+          strcmp(ll_result_get(res, 0)->rule_id, "FR_COMPOUNDS_PRIMO_ACCÉDANT") == 0 &&
+          ll_result_get(res, 0)->from == 0 &&
+          ll_result_get(res, 0)->to == (size_t)strlen("Primo accédant") &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "Primo-accédant") == 0,
+          "fr FR_COMPOUNDS sentence-start accented");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Argelès Gazost.", "FR_COMPOUNDS");
+    CHECK(res && ll_result_count(res) == 1 &&
+          strcmp(ll_result_get(res, 0)->rule_id, "FR_COMPOUNDS_ARGELÈS_GAZOST") == 0 &&
+          ll_result_get(res, 0)->from == 0 &&
+          ll_result_get(res, 0)->to == (size_t)strlen("Argelès Gazost") &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "Argelès-Gazost") == 0,
+          "fr FR_COMPOUNDS proper noun offset");
+    ll_result_free(res);
 
     res = check_rules_lang("fr", "Il a notamment raison. Elle a notamment tort.",
                            "FR_REPEATEDWORDS");
@@ -2434,6 +2495,18 @@ static void test_french_native_rules(void) {
     res = check_rules_lang("fr", "Bonjour :-)", "FRENCH_WHITESPACE");
     CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE smiley");
     ll_result_free(res);
+    res = check_rules_lang("fr", "AA:BB:CC", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE uppercase MAC");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "x:d", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE lowercase smiley");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "x:-d", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE lowercase hyphen smiley");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "snews:foo", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE snews URL scheme");
+    ll_result_free(res);
 
     ll_check_options_init(&opts);
     const char *strict_rules[1] = {"FRENCH_WHITESPACE_STRICT"};
@@ -2455,6 +2528,14 @@ static void test_french_native_rules(void) {
     res = NULL;
     CHECK(ll_check(g_engine, "fr", "Bonjour?", &opts, &res) == LL_OK && res &&
           ll_result_count(res) == 0, "fr FRENCH_WHITESPACE_STRICT missing space ignored");
+    ll_result_free(res);
+    res = NULL;
+    CHECK(ll_check(g_engine, "fr", ":d", &opts, &res) == LL_OK && res &&
+          ll_result_count(res) == 0, "fr FRENCH_WHITESPACE_STRICT lowercase smiley");
+    ll_result_free(res);
+    res = NULL;
+    CHECK(ll_check(g_engine, "fr", "x :d", &opts, &res) == LL_OK && res &&
+          ll_result_count(res) == 0, "fr FRENCH_WHITESPACE_STRICT lowercase smiley after space");
     ll_result_free(res);
 }
 

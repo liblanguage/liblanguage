@@ -361,9 +361,9 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
         /* getStringToTokenMap */
         char *sb = NULL;
         size_t sb_len = 0, sb_cap = 0;
+        int is_first_sent_start = qcount > 0 && comp_tok_is_sent_start(queue[qhead]);
         for (size_t j = 0; j < qcount; j++) {
             const ll_token *atr = queue[(qhead + j) % 5];
-            int is_first_sent_start = (j == 0 && comp_tok_is_sent_start(atr));
             int ws_before = 0;
             if (j == 0) {
                 /* SENT_START has no whitespace before; first token: use token flag */
@@ -410,9 +410,16 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
                     }
                 }
                 char *orig = trim_java(sb);
+                const ll_token *mapped_atr = atr;
+                for (size_t prev = 0; prev < n_strings; prev++) {
+                    if (strcmp(strings[prev], str_to_check) == 0) {
+                        mapped_atr = tokmap[prev];
+                        break;
+                    }
+                }
                 strings[n_strings] = str_to_check;
                 origs[n_strings] = orig ? orig : strdup("");
-                tokmap[n_strings] = atr;
+                tokmap[n_strings] = mapped_atr;
                 n_strings++;
             }
         }

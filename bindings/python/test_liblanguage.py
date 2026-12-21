@@ -633,6 +633,8 @@ class TestLibLanguage(unittest.TestCase):
         with Engine() as engine:
             engine.load_language("fr")
             self.assertIsNotNone(engine.rule("fr", "FR_SPELLING_RULE"))
+            self.assertEqual(engine.rule("fr", "FR_SPELLING_RULE").category_name,
+                             "Faute de frappe possible")
             self.assertIsNotNone(engine.rule("fr", "PRONSUJ_NONVERBE[60]"))
             matches = engine.check("Il pas président.", "fr",
                                    CheckOptions(rules=["PRONSUJ_NONVERBE[60]"]))
@@ -673,6 +675,10 @@ class TestLibLanguage(unittest.TestCase):
             self.assertEqual(engine.rule("fr", "TOO_LONG_PARAGRAPH").picky, True)
             self.assertEqual(engine.rule("fr", "FRENCH_WHITESPACE_STRICT").default_off, True)
             self.assertEqual(engine.rule("fr", "FRENCH_WHITESPACE").default_off, False)
+            self.assertEqual(engine.rule("fr", "TOO_LONG_SENTENCE").name,
+                             "Lisibilité\u00A0: la phrase contient plus de 40 mots")
+            self.assertEqual(engine.rule("fr", "TOO_LONG_PARAGRAPH").name,
+                             "Lisibilité : le paragraphe contient plus de 220 mots")
 
             matches = engine.check("Bonjour , monde.", "fr",
                                    CheckOptions(rules=["COMMA_PARENTHESIS_WHITESPACE"]))
@@ -686,6 +692,23 @@ class TestLibLanguage(unittest.TestCase):
                                    CheckOptions(rules=["DOUBLE_PUNCTUATION"]))
             self.assertEqual(len(matches), 1)
             self.assertEqual(matches[0].suggestions, (".", "…"))
+
+            matches = engine.check("x\r\n  y", "fr",
+                                   CheckOptions(rules=["WHITESPACE_RULE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual((matches[0].start, matches[0].end, matches[0].text), (3, 5, "  "))
+            self.assertEqual(matches[0].suggestions, (" ",))
+            matches = engine.check("x\n\n  y", "fr",
+                                   CheckOptions(rules=["WHITESPACE_RULE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual((matches[0].start, matches[0].end), (3, 5))
+            matches = engine.check("x\n\t  y", "fr",
+                                   CheckOptions(rules=["WHITESPACE_RULE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual((matches[0].start, matches[0].end), (3, 5))
+            self.assertEqual(matches[0].suggestions, (" ",))
+            self.assertEqual(engine.check("x\n\t y", "fr",
+                                          CheckOptions(rules=["WHITESPACE_RULE"])), [])
 
             matches = engine.check("bonjour. monde.", "fr",
                                    CheckOptions(rules=["UPPERCASE_SENTENCE_START"]))
@@ -738,6 +761,25 @@ class TestLibLanguage(unittest.TestCase):
             self.assertEqual(len(matches), 1)
             self.assertEqual(matches[0].rule_id, "FR_COMPOUNDS_PILE_POIL")
             self.assertEqual(matches[0].suggestions, ("pile-poil",))
+            matches = engine.check("Pile poil.", "fr",
+                                   CheckOptions(rules=["FR_COMPOUNDS"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "FR_COMPOUNDS_PILE_POIL")
+            self.assertEqual((matches[0].start, matches[0].end), (0, 9))
+            self.assertEqual(matches[0].suggestions, ("Pile-poil",))
+            matches = engine.check("Primo accédant.", "fr",
+                                   CheckOptions(rules=["FR_COMPOUNDS"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "FR_COMPOUNDS_PRIMO_ACCÉDANT")
+            self.assertEqual((matches[0].start, matches[0].end),
+                             (0, len("Primo accédant".encode())))
+            matches = engine.check("Argelès Gazost.", "fr",
+                                   CheckOptions(rules=["FR_COMPOUNDS"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "FR_COMPOUNDS_ARGELÈS_GAZOST")
+            self.assertEqual((matches[0].start, matches[0].end),
+                             (0, len("Argelès Gazost".encode())))
+            self.assertEqual(matches[0].suggestions, ("Argelès-Gazost",))
 
             matches = engine.check("Il a notamment raison. Elle a notamment tort.", "fr",
                                    CheckOptions(rules=["FR_REPEATEDWORDS"]))
@@ -754,7 +796,8 @@ class TestLibLanguage(unittest.TestCase):
             self.assertEqual(matches[0].suggestions, ("Bonjour\u00A0:",))
             matches = engine.check("«Bonjour»", "fr", CheckOptions(rules=["FRENCH_WHITESPACE"]))
             self.assertEqual(matches[0].suggestions, ("«\u00A0Bonjour\u00A0»",))
-            for text in ("Bonjour ?", "http://example.com", "12:30", "Bonjour :-)"):
+            for text in ("Bonjour ?", "http://example.com", "12:30", "Bonjour :-)",
+                         "Bonjour :d", "x:-d", "AA:BB:CC", "Aa:Bb:Cc", "snews:foo"):
                 self.assertEqual(engine.check(text, "fr",
                                               CheckOptions(rules=["FRENCH_WHITESPACE"])), [])
 
@@ -765,6 +808,8 @@ class TestLibLanguage(unittest.TestCase):
             self.assertEqual(matches[0].suggestions, ("\u202F?",))
             self.assertEqual(engine.check("Bonjour\u202F?", "fr", strict), [])
             self.assertEqual(engine.check("Bonjour?", "fr", strict), [])
+            self.assertEqual(engine.check(":d", "fr", strict), [])
+            self.assertEqual(engine.check("x :d", "fr", strict), [])
 
     def test_new_java_rules(self):
         with Engine() as engine:

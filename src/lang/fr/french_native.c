@@ -72,6 +72,10 @@ static int fr_tok_eq(const fr_tok *t, const char *lit) {
     return t->len == l && memcmp(t->s, lit, l) == 0;
 }
 
+static int fr_tok_is_smiley_face(const fr_tok *t) {
+    return fr_tok_eq(t, "(") || fr_tok_eq(t, ")") || fr_tok_eq(t, "D") || fr_tok_eq(t, "d");
+}
+
 /* Build the LanguageTool token stream for a sentence: SENT_START, then one
  * token per whitespace codepoint and one per real token. */
 static int fr_build_tokens(const ll_sentence *s, const char *text, fr_tok_vec *out) {
@@ -126,10 +130,12 @@ static int fr_is_1_2_digits(const char *s, size_t len) {
     return 1;
 }
 
-static int fr_is_2_alnum_lower(const char *s, size_t len) {
+static int fr_is_2_alnum(const char *s, size_t len) {
     if (len != 2) return 0;
     for (size_t i = 0; i < 2; i++)
-        if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9'))) return 0;
+        if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') ||
+              (s[i] >= '0' && s[i] <= '9')))
+            return 0;
     return 1;
 }
 
@@ -157,12 +163,12 @@ static void fr_mark_anti_patterns(const fr_tok_vec *v, unsigned char *imm) {
         /* smiley :-) / ;-) */
         if ((fr_tok_eq(t0, ":") || fr_tok_eq(t0, ";")) && HAS(1) && fr_tok_eq(T(1), "-") &&
             NOWS(1) && HAS(2) &&
-            (fr_tok_eq(T(2), "(") || fr_tok_eq(T(2), ")") || fr_tok_eq(T(2), "D")) && NOWS(2)) {
+            fr_tok_is_smiley_face(T(2)) && NOWS(2)) {
             imm[nw[p]] = imm[nw[p + 1]] = imm[nw[p + 2]] = 1;
         }
         /* smiley :) / ;) */
         if ((fr_tok_eq(t0, ":") || fr_tok_eq(t0, ";")) && HAS(1) &&
-            (fr_tok_eq(T(1), "(") || fr_tok_eq(T(1), ")") || fr_tok_eq(T(1), "D")) && NOWS(1)) {
+            fr_tok_is_smiley_face(T(1)) && NOWS(1)) {
             imm[nw[p]] = imm[nw[p + 1]] = 1;
         }
         /* time 23:20 */
@@ -176,9 +182,9 @@ static void fr_mark_anti_patterns(const fr_tok_vec *v, unsigned char *imm) {
             imm[nw[p]] = imm[nw[p + 1]] = 1;
         }
         /* MAC address aa:bb:cc */
-        if (fr_is_2_alnum_lower(t0->s, t0->len) && HAS(1) && fr_tok_eq(T(1), ":") && HAS(2) &&
-            fr_is_2_alnum_lower(T(2)->s, T(2)->len) && HAS(3) && fr_tok_eq(T(3), ":") && HAS(4) &&
-            fr_is_2_alnum_lower(T(4)->s, T(4)->len)) {
+        if (fr_is_2_alnum(t0->s, t0->len) && HAS(1) && fr_tok_eq(T(1), ":") && HAS(2) &&
+            fr_is_2_alnum(T(2)->s, T(2)->len) && HAS(3) && fr_tok_eq(T(3), ":") && HAS(4) &&
+            fr_is_2_alnum(T(4)->s, T(4)->len)) {
             imm[nw[p]] = imm[nw[p + 1]] = imm[nw[p + 2]] = imm[nw[p + 3]] = imm[nw[p + 4]] = 1;
         }
         /* csv markup ;a;b */
@@ -214,8 +220,8 @@ static int fr_is_url_scheme(const fr_tok *t) {
     static const char *const schemes[] = {
         "file", "ftp",  "sftp",  "finger", "git",    "gopher", "hdl",   "http",
         "https", "shttp", "imap", "mailto", "mms",    "nntp",   "news",  "newspost",
-        "newsreply", "prospero", "rsync", "rtspu", "sip", "sips", "svn", "svn+ssh",
-        "telnet", "wais"};
+        "newsreply", "snews", "snewspost", "snewsreply", "prospero", "rsync", "rtspu",
+        "sip", "sips", "svn", "svn+ssh", "telnet", "wais"};
     for (size_t i = 0; i < sizeof(schemes) / sizeof(schemes[0]); i++)
         if (fr_tok_eq(t, schemes[i])) return 1;
     return 0;

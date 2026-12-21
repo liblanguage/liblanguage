@@ -370,14 +370,6 @@ static int double_punct_match(ll_language *lang, ll_rule *rule, ll_token *tokens
 /* WHITESPACE_RULE (MultipleWhitespaceRule)                           */
 /* ------------------------------------------------------------------ */
 
-static int is_linebreak_cp(uint32_t cp) {
-    return cp == '\n' || cp == '\r' || cp == 0x2028 || cp == 0x2029;
-}
-
-static int is_zero_width_cp(uint32_t cp) {
-    return cp == 0x200B || cp == 0xFEFF || cp == 0x2060;
-}
-
 static int is_nonbreaking_ws(uint32_t cp) {
     return cp == 0x00A0 || cp == 0x2007 || cp == 0x202F || cp == 0x2060;
 }
@@ -388,62 +380,199 @@ static int is_ws_cp(uint32_t cp) {
            cp == 0x202F || cp == 0x205F || cp == 0x3000 || is_nonbreaking_ws(cp);
 }
 
-static int is_first_white_cp(uint32_t cp) {
-    return (is_ws_cp(cp) || is_nonbreaking_ws(cp)) && !is_linebreak_cp(cp) && !is_zero_width_cp(cp);
+/* MultipleWhitespaceRule (WHITESPACE_RULE). LanguageTool walks each
+ * analyzed sentence's token stream (including one token per whitespace
+ * codepoint) rather than scanning the raw text, and its loop advances one
+ * extra token after a linebreak. Mirror that token-level behavior here. */
+
+typedef struct {
+    const char *s;
+    size_t len;
+    size_t start, end;
+    int ws;
+    int linebreak;
+} mw_tok;
+
+typedef struct {
+    mw_tok *items;
+    size_t n, cap;
+} mw_tok_vec;
+
+static int mw_is_java_whitespace_cp(uint32_t cp) {
+    if (cp >= 0x09 && cp <= 0x0D) return 1;
+    if (cp >= 0x1C && cp <= 0x1F) return 1;
+    if (cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200A && cp != 0x2007) ||
+        cp == 0x2028 || cp == 0x2029 || cp == 0x205F || cp == 0x3000)
+        return 1;
+    return 0;
 }
 
-static int is_removable_white_cp(uint32_t cp) {
-    return is_first_white_cp(cp) && cp != '\t';
+/* StringTools.isWhitespace(token). */
+static int mw_string_is_whitespace(const char *s, size_t len) {
+    if (len == 1 && (s[0] == '\x01' || s[0] == '\x02')) return 0;
+    if (len == 3 && (unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB &&
+        (unsigned char)s[2] == 0xBF)
+        return 1;
+    size_t pos = 0;
+    int trimmed_len = 0;
+    uint32_t only_cp = 0;
+    while (pos < len) {
+        uint32_t cp = 0;
+        size_t k = ll_utf8_decode(s + pos, &cp);
+        if (k == 0) {
+            cp = (unsigned char)s[pos];
+            k = 1;
+        }
+        pos += k;
+        if (cp <= 0x20) continue; /* Java String.trim */
+        trimmed_len++;
+        only_cp = cp;
+        if (trimmed_len > 1) return 0;
+    }
+    if (trimmed_len == 0) return 1;
+    if (only_cp == 0x200B || only_cp == 0x00A0 || only_cp == 0x202F) return 1;
+    return mw_is_java_whitespace_cp(only_cp);
+}
+
+static int mw_string_is_linebreak(const char *s, size_t len) {
+    if (len == 1) return s[0] == '\n' || s[0] == '\r';
+    if (len == 2)
+        return (s[0] == '\r' && s[1] == '\n') || (s[0] == '\n' && s[1] == '\r');
+    return 0;
+}
+
+static int mw_contains_invisible(const char *s, size_t len) {
+    size_t pos = 0;
+    while (pos < len) {
+        uint32_t cp = 0;
+        size_t k = ll_utf8_decode(s + pos, &cp);
+        if (k == 0) {
+            pos++;
+            continue;
+        }
+        if (cp == 0x200B || cp == 0xFEFF || cp == 0x2060) return 1;
+        pos += k;
+    }
+    return 0;
+}
+
+static int mw_is_nbsp(const mw_tok *t) {
+    return t->len == 2 && (unsigned char)t->s[0] == 0xC2 && (unsigned char)t->s[1] == 0xA0;
+}
+
+static int mw_is_first_white(const mw_tok *t) {
+    if (!(t->ws || mw_is_nbsp(t))) return 0;
+    if (t->linebreak) return 0;
+    return !mw_contains_invisible(t->s, t->len);
+}
+
+static int mw_is_removable_white(const mw_tok *t) {
+    if (!(t->ws || mw_is_nbsp(t))) return 0;
+    if (t->linebreak) return 0;
+    if (t->len == 1 && t->s[0] == '\t') return 0;
+    return !mw_contains_invisible(t->s, t->len);
+}
+
+static int mw_push(mw_tok_vec *v, const char *s, size_t len, size_t start, size_t end) {
+    if (v->n == v->cap) {
+        size_t nc = v->cap ? v->cap * 2 : 64;
+        mw_tok *ni = (mw_tok *)realloc(v->items, nc * sizeof(mw_tok));
+        if (!ni) return -1;
+        v->items = ni;
+        v->cap = nc;
+    }
+    mw_tok *t = &v->items[v->n++];
+    t->s = s;
+    t->len = len;
+    t->start = start;
+    t->end = end;
+    t->ws = mw_string_is_whitespace(s, len);
+    t->linebreak = mw_string_is_linebreak(s, len);
+    return 0;
+}
+
+static int mw_build_tokens(const ll_sentence *s, const char *text, mw_tok_vec *out) {
+    memset(out, 0, sizeof(*out));
+    /* SENT_START token at index 0 (empty text, isWhitespace() == true). */
+    if (mw_push(out, "", 0, s->start, s->start) != 0) return -1;
+    size_t ti = 0;
+    if (s->n_tokens > 0 && s->tokens[0].sent_start) ti = 1;
+    size_t pos = s->start;
+    for (; ti < s->n_tokens; ti++) {
+        const ll_token *tok = &s->tokens[ti];
+        if (tok->start > pos) {
+            size_t gap_end = tok->start < s->end ? tok->start : s->end;
+            while (pos < gap_end) {
+                uint32_t cp = 0;
+                size_t k = ll_utf8_decode(text + pos, &cp);
+                if (k == 0 || pos + k > gap_end) break;
+                if (mw_push(out, text + pos, k, pos, pos + k) != 0) return -1;
+                pos += k;
+            }
+        }
+        if (tok->start >= pos) {
+            const char *ts = tok->text ? tok->text : "";
+            if (mw_push(out, ts, strlen(ts), tok->start, tok->end) != 0) return -1;
+        }
+        if (tok->end > pos) pos = tok->end;
+    }
+    while (pos < s->end) {
+        uint32_t cp = 0;
+        size_t k = ll_utf8_decode(text + pos, &cp);
+        if (k == 0 || pos + k > s->end) break;
+        if (mw_push(out, text + pos, k, pos, pos + k) != 0) return -1;
+        pos += k;
+    }
+    return 0;
 }
 
 static int whitespace_rule_match(ll_language *lang, ll_rule *rule, const char *text,
                                  ll_sentence *sentences, size_t n_sentences,
                                  ll_rule_match_vec *out) {
-    (void)sentences;
-    (void)n_sentences;
     const generic_msgs *m = rule_msgs(lang, rule);
-    if (!m || !text) return 0;
-    size_t len = strlen(text);
-    size_t pos = 0;
-    while (pos < len) {
-        uint32_t cp = 0;
-        size_t k = ll_utf8_decode(text + pos, &cp);
-        if (k == 0) break;
-        if (is_linebreak_cp(cp)) {
-            /* LanguageTool consumes the whitespace after a linebreak without
-             * reporting it (indentation is not a repeated-space error). */
-            pos += k;
-            while (pos < len) {
-                uint32_t ncp = 0;
-                size_t nk = ll_utf8_decode(text + pos, &ncp);
-                if (nk == 0 || !is_removable_white_cp(ncp)) break;
-                pos += nk;
+    if (!m || !text || !sentences) return 0;
+    for (size_t si = 0; si < n_sentences; si++) {
+        mw_tok_vec toks;
+        if (mw_build_tokens(&sentences[si], text, &toks) != 0) {
+            free(toks.items);
+            return -1;
+        }
+        size_t i = 1;
+        int rc = 0;
+        while (i < toks.n) {
+            mw_tok *tok = &toks.items[i];
+            if (mw_is_first_white(tok)) {
+                size_t nfirst = i;
+                i++;
+                while (i < toks.n && mw_is_removable_white(&toks.items[i])) i++;
+                if (i > nfirst + 1) {
+                    size_t last = i - 1;
+                    size_t from = toks.items[nfirst].start;
+                    size_t to = toks.items[last].end;
+                    char *sug = (char *)malloc(toks.items[nfirst].len + 1);
+                    if (!sug) {
+                        rc = -1;
+                        break;
+                    }
+                    memcpy(sug, toks.items[nfirst].s, toks.items[nfirst].len);
+                    sug[toks.items[nfirst].len] = '\0';
+                    const char *sugs[1] = {sug};
+                    rc = ll_native_push_match(out, rule, from, to, m->ws_msg, "", sugs, 1);
+                    free(sug);
+                    if (rc != 0) break;
+                }
+                /* Outer for increment lands on the first non-removable token. */
+            } else if (tok->linebreak) {
+                i++;
+                while (i < toks.n && mw_is_removable_white(&toks.items[i])) i++;
+                /* Java's outer for loop consumes the first non-removable token. */
+                if (i < toks.n) i++;
+            } else {
+                i++;
             }
-            continue;
         }
-        if (!is_first_white_cp(cp)) {
-            pos += k;
-            continue;
-        }
-        size_t start = pos;
-        size_t first_len = k;
-        size_t count = 1;
-        pos += k;
-        while (pos < len) {
-            uint32_t ncp = 0;
-            size_t nk = ll_utf8_decode(text + pos, &ncp);
-            if (nk == 0 || !is_removable_white_cp(ncp)) break;
-            count++;
-            pos += nk;
-        }
-        if (count >= 2) {
-            char sug[8];
-            if (first_len >= sizeof(sug)) first_len = sizeof(sug) - 1;
-            memcpy(sug, text + start, first_len);
-            sug[first_len] = '\0';
-            const char *sugs[1] = {sug};
-            if (ll_native_push_match(out, rule, start, pos, m->ws_msg, "", sugs, 1) != 0) return -1;
-        }
+        free(toks.items);
+        if (rc != 0) return -1;
     }
     return 0;
 }

@@ -282,11 +282,11 @@ static const extra_msgs EXTRA_FR = {
     .desc_unpaired_brackets =
         "Guillemet, parenthèse ou autres symboles similaires fermants ou ouvrants manquants",
     .unpaired_brackets = "Pas de correspondance fermante ou ouvrante pour le caractère « {0} »",
-    .long_sentence_desc = "Lisibilité : la phrase contient plus de {0} mots",
+    .long_sentence_desc = "Lisibilité\xC2\xA0: la phrase contient plus de 40 mots",
     .long_sentence_msg =
         "Cette phrase contient plus de {0} mots. Divisez-la afin d’obtenir une phrase plus "
         "concise, et ainsi améliorer la lisibilité de votre texte.",
-    .long_paragraph_desc = "Lisibilité : le paragraphe contient plus de {0} mots",
+    .long_paragraph_desc = "Lisibilité : le paragraphe contient plus de 220 mots",
     .long_paragraph_msg =
         "Ce paragraphe contient plus de {0} mots à la position marquée, pensez à le raccourcir.",
 };

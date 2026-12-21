@@ -604,6 +604,9 @@ int ll_french_spelling_init(ll_language *lang, const char *data_dir, char *err, 
                          "Faute de frappe possible", "Faute de frappe possible trouvée.",
                          "Faute de frappe", err, errsz) != 0)
         return -1;
+    if (lang->spelling)
+        lang->spelling->rule.category_name =
+            ll_arena_strdup(&lang->arena, "Faute de frappe possible");
     const char *plain[] = {"hunspell/spelling.txt", "hunspell/spelling_custom.txt",
                            "spelling_global.txt"};
     for (size_t i = 0; i < sizeof(plain) / sizeof(plain[0]); i++) {
