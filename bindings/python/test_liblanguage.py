@@ -1,0 +1,775 @@
+"""Unit tests for the liblanguage Python bindings (unittest)."""
+
+import os
+import tempfile
+import unittest
+
+from liblanguage import (
+    FEATURE_SPELLING,
+    CheckOptions,
+    Engine,
+    LanguageError,
+    supported_languages,
+    version,
+)
+
+
+class TestLibLanguage(unittest.TestCase):
+    def test_version(self):
+        self.assertTrue(version())
+
+    def test_spanish_basic(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            matches = engine.check("LA semana pasada no vino.", "es")
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.rule_id, "MAYUSCULAS_INICIO_FRASE")
+            self.assertEqual(m.text, "LA")
+            self.assertEqual((m.start, m.end), (0, 2))
+            self.assertEqual((m.line, m.column), (1, 1))
+            self.assertEqual(m.suggestions, ("La",))
+
+    def test_rule_filter_and_utf8_offsets(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            opts = CheckOptions(rules=["DIACRITICS_01"])
+            matches = engine.check("El niño Capitulo 3.", "es", opts)
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.rule_id, "DIACRITICS_01[2]")
+            self.assertEqual(m.text, "Capitulo")
+            # "El niño " is 8 code points but 9 UTF-8 bytes.
+            self.assertEqual((m.start, m.end), (9, 17))
+            self.assertEqual((m.line, m.column), (1, 9))
+            self.assertEqual(m.suggestions, ("Capítulo",))
+
+    def test_galician(self):
+        with Engine() as engine:
+            engine.load_language("gl")
+            matches = engine.check("Os can está no prado.", "gl")
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.rule_id, "GENERAL_NUMBER_AGREEMENT_ERRORS[1]")
+            self.assertEqual(m.text, "Os can")
+            self.assertEqual(m.suggestions, ("O can", "Os cans"))
+
+            opts = CheckOptions(rules=["CLITICS_01[1]"])
+            matches = engine.check("Volo dixen", "gl", opts)
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("Díxenvolo",))
+
+    def test_italian(self):
+        with Engine() as engine:
+            engine.load_language("it")
+            matches = engine.check("Lunedì 7 ottobre 2014", "it")
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.rule_id, "DATE_WEEKDAY[1]")
+            self.assertEqual(m.text, "Lunedì 7 ottobre 2014")
+            self.assertIn("martedì", m.message)
+            self.assertEqual(engine.check("Martedì 7 ottobre 2014", "it"), [])
+
+    def test_danish(self):
+        with Engine() as engine:
+            engine.load_language("da")
+            matches = engine.check("Nu har hunden hunden aldrig gået så meget.", "da")
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.rule_id, "Ordgentagelse[1]")
+            self.assertEqual(m.text, "hunden hunden")
+            self.assertEqual(m.suggestions, ("hunden",))
+            self.assertEqual(engine.check("Nu har hunden aldrig gået så meget.", "da"), [])
+
+    def test_slovak(self):
+        with Engine() as engine:
+            engine.load_language("sk")
+            matches = engine.check('Toto je ("test").', "sk")
+            self.assertTrue(any(m.rule_id == "POCITACOVE_UVODZOVKY[1]" and m.suggestions == ("„",)
+                                for m in matches))
+
+    def test_english(self):
+        with Engine() as engine:
+            engine.load_language("en")
+            matches = engine.check("He don't like fish.", "en")
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.rule_id, "HE_VERB_AGR[1]")
+            self.assertEqual(m.text, "do")
+            self.assertEqual((m.start, m.end), (3, 5))
+            self.assertEqual(m.suggestions, ("does", "did"))
+
+            # Typographic apostrophe is normalized for analysis.
+            matches = engine.check("He don’t like fish.", "en")
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "HE_VERB_AGR[1]")
+
+            opts = CheckOptions(rules=["LOOK_SLIKE"], include_disabled=True)
+            matches = engine.check("This sound slike an error.", "en", opts)
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("sounds like",))
+
+            opts = CheckOptions(rules=["ARTICLE_MISSING[14]"], include_disabled=True)
+            matches = engine.check("He was waiting by river.", "en", opts)
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("a river", "the river"))
+
+    def test_spanish_spelling(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            opts = CheckOptions(rules=["MORFOLOGIK_RULE_ES"])
+            matches = engine.check("hicistes", "es", opts)
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.rule_id, "MORFOLOGIK_RULE_ES")
+            self.assertEqual(m.category_id, "TYPOS")
+            self.assertEqual(m.text, "hicistes")
+            self.assertEqual(m.suggestions, ("hiciste", "hicisteis"))
+
+            matches = engine.check("esque", "es", opts)
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions[0], "es que")
+
+            self.assertEqual(engine.check("Del libro de los cinco anillos", "es", opts), [])
+
+    def test_english_spelling(self):
+        with Engine() as engine:
+            engine.load_language("en")
+            opts = CheckOptions(rules=["MORFOLOGIK_RULE_EN_US"])
+            matches = engine.check("This sentenc contains a spelling mistake.", "en", opts)
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.rule_id, "MORFOLOGIK_RULE_EN_US")
+            self.assertEqual(m.text, "sentenc")
+            self.assertEqual(m.suggestions[0], "sentence")
+
+            matches = engine.check("alot", "en", opts)
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions[0], "a lot")
+
+            self.assertEqual(engine.check("You couldn't; he didn't; it doesn't.", "en", opts), [])
+
+            matches = engine.check("colour", "en", opts)
+            self.assertEqual(len(matches), 1)
+            self.assertIn("is British English", matches[0].message)
+            self.assertEqual(matches[0].suggestions, ("color",))
+
+    def test_multiline_offsets_and_empty_result(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            matches = engine.check("Todo correcto.\nOtra línea correcta.", "es")
+            self.assertEqual(matches, [])
+            opts = CheckOptions(rules=["MAYUSCULAS_INICIO_FRASE"])
+            matches = engine.check("Todo correcto.\nLA segunda línea.", "es", opts)
+            self.assertEqual(len(matches), 1)
+            m = matches[0]
+            self.assertEqual(m.text, "LA")
+            self.assertEqual(m.line, 2)
+            self.assertEqual(m.column, 1)
+
+
+    def test_concurrent_checks(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with Engine() as engine:
+            engine.load_language("es")
+            engine.load_language("gl")
+            jobs = [
+                ("LA semana pasada no vino.", "es", "MAYUSCULAS_INICIO_FRASE"),
+                ("Os can está no prado.", "gl", "GENERAL_NUMBER_AGREEMENT_ERRORS[1]"),
+            ] * 4
+
+            def run(job):
+                text, lang, rule = job
+                matches = engine.check(text, lang)
+                return any(m.rule_id.startswith(rule) for m in matches)
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                results = list(pool.map(run, jobs))
+            self.assertTrue(all(results))
+
+    def test_errors(self):
+        with Engine() as engine:
+            with self.assertRaises(LanguageError) as cm:
+                engine.load_language("xx")
+            self.assertEqual(cm.exception.status, -3)  # LL_ERROR_UNSUPPORTED_LANGUAGE
+            with self.assertRaises(LanguageError) as cm:
+                engine.check("Hola.", "es")
+            self.assertEqual(cm.exception.status, -4)  # LL_ERROR_LANGUAGE_NOT_LOADED
+            engine.load_language("es")
+            with self.assertRaises(ValueError):
+                engine.check("Hola\x00mundo", "es")
+        with self.assertRaises(LanguageError) as cm:
+            Engine().check("Hola.", "es")
+        self.assertEqual(cm.exception.status, -4)
+
+    def test_data_root_and_context_manager(self):
+        import os
+
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data"))
+        engine = Engine(data_root=root)
+        engine.load_language("gl")
+        self.assertEqual(len(engine.check("Os can está no prado.", "gl")), 1)
+        engine.close()
+        engine.close()
+        with self.assertRaises(LanguageError):
+            engine.check("Os can está no prado.", "gl")
+
+
+
+    def test_introspection(self):
+        langs = supported_languages()
+        self.assertEqual(
+            [x.code for x in langs],
+            ["es", "gl", "it", "da", "sk", "en",
+             "en-US", "en-GB", "en-AU", "en-CA", "en-NZ", "en-ZA", "ro", "fr"],
+        )
+        en = next(x for x in langs if x.code == "en")
+        self.assertEqual(en.locale, "en-US")
+        self.assertTrue(en.features & FEATURE_SPELLING)
+        with Engine() as engine:
+            engine.load_language("es")
+            loaded = engine.languages()
+            self.assertEqual(len(loaded), 1)
+            self.assertEqual(loaded[0].code, "es")
+            self.assertEqual(loaded[0].rule_count, 1667)
+            self.assertGreater(loaded[0].category_count, 0)
+            rules = engine.rules("es")
+            self.assertEqual(len(rules), 1667)
+            spelling = engine.rule("es", "MORFOLOGIK_RULE_ES")
+            self.assertIsNotNone(spelling)
+            self.assertTrue(spelling.is_spelling)
+            self.assertEqual(spelling.category_id, "TYPOS")
+            diac = engine.rule("es", "DIACRITICS_01")
+            self.assertIsNotNone(diac)
+            self.assertTrue(diac.has_filter)
+            self.assertEqual(diac.full_id, "DIACRITICS_01[2]")
+            self.assertIsNone(engine.rule("es", "NO_SUCH_RULE"))
+            cats = engine.categories("es")
+            self.assertTrue(any(c.id == "TYPOS" and c.rule_count >= 1 for c in cats))
+
+    def test_rule_options_and_metadata(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            engine.load_language("gl")
+            matches = engine.check("Capitulo 3.", "es")
+            self.assertTrue(matches)
+            self.assertEqual(matches[0].category_name, "Diacríticos (tilde)")
+
+            matches = engine.check("hicistes", "es")
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "MORFOLOGIK_RULE_ES")
+            self.assertEqual(engine.check("hicistes", "es", CheckOptions(include_spelling=False)), [])
+
+            matches = engine.check(
+                "LA semana pasada no vino.",
+                "es",
+                CheckOptions(exclude_rules=["MAYUSCULAS_INICIO_FRASE"]),
+            )
+            self.assertEqual(matches, [])
+
+            matches = engine.check(
+                "Os can está no prado.",
+                "gl",
+                CheckOptions(max_suggestions=1),
+            )
+            self.assertTrue(matches)
+            self.assertEqual(len(matches[0].suggestions), 1)
+
+            rule = engine.rule("gl", "GENERAL_NUMBER_AGREEMENT_ERRORS")
+            self.assertIsNotNone(rule)
+            matches = engine.check(
+                "Os can está no prado.",
+                "gl",
+                CheckOptions(exclude_categories=[rule.category_id]),
+            )
+            self.assertEqual(matches, [])
+            matches = engine.check(
+                "Os can está no prado.",
+                "gl",
+                CheckOptions(categories=[rule.category_id]),
+            )
+            self.assertTrue(matches)
+
+            with self.assertRaises(LanguageError) as ctx:
+                engine.check("LA semana pasada no vino.", "es", CheckOptions(max_text_bytes=5))
+            self.assertEqual(ctx.exception.status, -8)
+
+            matches = engine.check_sentence("LA semana pasada no vino.", "es")
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "MAYUSCULAS_INICIO_FRASE")
+
+    def test_public_speller(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            engine.load_language("gl")
+            speller = engine.speller("es")
+            self.assertFalse(speller.check("casa"))
+            self.assertTrue(speller.check("casaa"))
+            self.assertIn("hiciste", speller.suggest("hicistes", 5))
+            self.assertLessEqual(len(speller.suggest("hicistes", 1)), 1)
+
+            speller.add_word("zxxqwe")
+            self.assertFalse(speller.check("zxxqwe"))
+            speller.remove_word("zxxqwe")
+            self.assertTrue(speller.check("zxxqwe"))
+
+            speller.add_ignore_word("zzzignore")
+            self.assertFalse(speller.check("zzzignore"))
+            speller.remove_ignore_word("zzzignore")
+            self.assertTrue(speller.check("zzzignore"))
+
+            speller.add_prohibit_word("casa")
+            self.assertTrue(speller.check("casa"))
+            speller.remove_prohibit_word("casa")
+            self.assertFalse(speller.check("casa"))
+
+            with self.assertRaises(LanguageError) as ctx:
+                engine.speller("gl")
+            self.assertEqual(ctx.exception.status, -9)
+
+
+
+    def test_analysis_and_unload(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            analysis = engine.analyze("El niño Capitulo 3. Otra frase.", "es")
+            self.assertEqual(len(analysis.sentences), 2)
+            self.assertGreaterEqual(len(analysis.tokens), 5)
+            first = analysis.tokens[0]
+            self.assertEqual(first.text, "El")
+            self.assertTrue(first.sentence_start)
+            self.assertEqual(first.sentence_index, 0)
+            cap = next(t for t in analysis.tokens if t.text == "Capitulo")
+            self.assertEqual((cap.start, cap.end), (9, 17))
+            self.assertEqual(cap.column, 9)
+            self.assertTrue(any(r.pos for r in cap.readings))
+            self.assertEqual(engine.diagnostics("es"), [])
+
+            engine.unload_language("es")
+            with self.assertRaises(LanguageError) as ctx:
+                engine.check("Hola.", "es")
+            self.assertEqual(ctx.exception.status, -4)
+
+
+
+    def test_user_rules_file(self):
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+<rules>
+ <category id="USER_CAT" name="User rules">
+  <rule id="USER_RULE" name="User rule">
+   <pattern><token>foo</token><token>bar</token></pattern>
+   <message>Use <suggestion>baz</suggestion>.</message>
+  </rule>
+ </category>
+</rules>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
+            f.write(xml)
+            path = f.name
+        try:
+            with Engine() as engine:
+                engine.load_language("gl")
+                before = len(engine.rules("gl"))
+                engine.load_rules_file("gl", path)
+                self.assertEqual(len(engine.rules("gl")), before + 1)
+                self.assertIsNotNone(engine.rule("gl", "USER_RULE"))
+                matches = engine.check("foo bar", "gl", CheckOptions(rules=["USER_RULE"]))
+                self.assertEqual(len(matches), 1)
+                self.assertEqual(matches[0].suggestions, ("baz",))
+        finally:
+            os.unlink(path)
+
+
+
+    def test_english_avsan_rule(self):
+        with Engine() as engine:
+            engine.load_language("en")
+            rule = engine.rule("en", "EN_A_VS_AN")
+            self.assertIsNotNone(rule)
+            self.assertEqual(rule.category_id, "MISC")
+            matches = engine.check("This is an test.", "en", CheckOptions(rules=["EN_A_VS_AN"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual((matches[0].start, matches[0].end), (8, 10))
+            self.assertEqual(matches[0].suggestions, ("a",))
+            self.assertEqual(matches[0].short_message, "Wrong article")
+            matches = engine.check("The train arrived a hour ago.", "en",
+                                   CheckOptions(rules=["EN_A_VS_AN"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("an",))
+            self.assertEqual(engine.check("This is a university and an hour.", "en",
+                                          CheckOptions(rules=["EN_A_VS_AN"])), [])
+            self.assertEqual(engine.check("This is an test.", "en",
+                                          CheckOptions(exclude_rules=["EN_A_VS_AN"])), [])
+
+
+
+    def test_english_variants(self):
+        with Engine() as engine:
+            for code, rule_id, wrong, right in [
+                ("en-US", "MORFOLOGIK_RULE_EN_US", "colour", "color"),
+                ("en-GB", "MORFOLOGIK_RULE_EN_GB", "color", "colour"),
+                ("en-CA", "MORFOLOGIK_RULE_EN_CA", "color", "colour"),
+            ]:
+                engine.load_language(code)
+                matches = engine.check(f"This is {wrong} here.", code,
+                                       CheckOptions(rules=[rule_id]))
+                self.assertEqual(len(matches), 1)
+                self.assertEqual(matches[0].suggestions, (right,))
+                speller = engine.speller(code)
+                self.assertTrue(speller.check(wrong))
+                self.assertEqual(speller.suggest(wrong, 3)[0], right)
+            self.assertEqual(engine.check("The colour is nice and I organise things.", "en-GB",
+                                          CheckOptions(rules=["MORFOLOGIK_RULE_EN_GB"])), [])
+            self.assertIsNotNone(engine.rule("en-GB", "OXFORD_SPELLING_Z_NOT_S"))
+            self.assertIsNone(engine.rule("en-US", "OXFORD_SPELLING_Z_NOT_S"))
+            self.assertIsNotNone(engine.rule("en-US", "ON_A_WHOLE_ANOTHER"))
+            oxford = engine.check("I love organise things.", "en-GB",
+                                  CheckOptions(rules=["OXFORD_SPELLING_Z_NOT_S"]))
+            self.assertEqual(len(oxford), 1)
+            self.assertEqual(oxford[0].suggestions, ("organize",))
+
+
+
+    def test_english_word_coherency(self):
+        with Engine() as engine:
+            engine.load_language("en-US")
+            rule = engine.rule("en-US", "EN_WORD_COHERENCY")
+            self.assertIsNotNone(rule)
+            self.assertEqual(rule.category_id, "MISC")
+            matches = engine.check(
+                "The colour is nice.\nThe color is nice.\nI love organise.\nI love organize.\n",
+                "en-US", CheckOptions(rules=["EN_WORD_COHERENCY"]),
+            )
+            self.assertEqual(len(matches), 1)
+            self.assertEqual((matches[0].start, matches[0].end), (63, 71))
+            self.assertEqual(matches[0].suggestions, ("organise",))
+            self.assertIn("('organize' and 'organise')", matches[0].message)
+            self.assertEqual(
+                engine.check("I love organise and organise again.", "en-US",
+                             CheckOptions(rules=["EN_WORD_COHERENCY"])),
+                [],
+            )
+            self.assertEqual(
+                engine.check("The archaeology book is here. The archeology book is here.",
+                             "en-US", CheckOptions(exclude_rules=["EN_WORD_COHERENCY"])),
+                [],
+            )
+
+
+
+    def test_temp_off_rules(self):
+        with Engine() as engine:
+            engine.load_language("en-US")
+            rule = engine.rule("en-US", "HE_QUESTION")
+            self.assertIsNotNone(rule)
+            self.assertTrue(rule.default_off)
+            text = "he question is whether we can extract whatever equation..."
+            matches = engine.check(text, "en-US")
+            self.assertNotIn("HE_QUESTION", [m.rule_id.split("[")[0] for m in matches])
+            self.assertIn("UPPERCASE_SENTENCE_START", [m.rule_id for m in matches])
+            matches = engine.check(text, "en-US",
+                                   CheckOptions(rules=["HE_QUESTION"], include_disabled=True))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id.split("[")[0], "HE_QUESTION")
+
+    def test_english_curated_suggestions(self):
+        with Engine() as engine:
+            engine.load_language("en-US")
+            cases = [
+                ("english", ("English",)),
+                ("spanish", ("Spanish",)),
+                ("Profileration", ("Proliferation",)),
+                ("Unecessary", ("Unnecessary",)),
+                ("Hongkong", ("Hong Kong",)),
+                ("uncompliant", ("non-compliant",)),
+                ("Quillbots", ("QuillBot's", "QuillBot")),
+                ("tv", ("TV", "to")),
+                ("jist", ("just", "gist")),
+            ]
+            for word, expected in cases:
+                matches = engine.check(word, "en-US",
+                                       CheckOptions(rules=["MORFOLOGIK_RULE_EN_US"]))
+                self.assertEqual(len(matches), 1, word)
+                self.assertEqual(matches[0].suggestions, expected, word)
+            vox = engine.check("vox", "en-US",
+                               CheckOptions(rules=["MORFOLOGIK_RULE_EN_US"]))[0]
+            self.assertNotIn("OVH", vox.suggestions)
+            self.assertLess(vox.suggestions.index("Vue"),
+                            vox.suggestions.index("tvOS"))
+
+    def test_english_suggestion_filter(self):
+        import tempfile
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+<rules>
+ <category id="FILTER_CAT" name="Filter">
+  <rule id="FILTER_NT" name="Filter n't">
+   <pattern><token>n't</token></pattern>
+   <message>msg</message>
+   <suggestion>not</suggestion>
+   <suggestion>n’t</suggestion>
+   <suggestion>n't</suggestion>
+   <suggestion> not</suggestion>
+  </rule>
+  <rule id="FILTER_APOS" name="Filter apostrophe">
+   <pattern><token>'</token><token>cause</token></pattern>
+   <message>msg</message>
+   <suggestion>because</suggestion>
+   <suggestion>'because</suggestion>
+   <suggestion>’because</suggestion>
+   <suggestion> because</suggestion>
+  </rule>
+ </category>
+</rules>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", encoding="utf-8", delete=False) as tf:
+            tf.write(xml)
+            path = tf.name
+        try:
+            with Engine() as engine:
+                engine.load_language("en-US")
+                engine.load_rules_file("en-US", path)
+                matches = engine.check_sentence("n't", "en-US",
+                                                CheckOptions(rules=["FILTER_NT"]))
+                self.assertEqual(len(matches), 1)
+                self.assertEqual(matches[0].suggestions,
+                                 (" not", "n’t", "n't", "  not"))
+                matches = engine.check_sentence("n't", "en-US",
+                                                CheckOptions(rules=["FILTER_NT"],
+                                                             max_suggestions=1))
+                self.assertEqual(matches[0].suggestions, (" not",))
+                matches = engine.check_sentence("'cause", "en-US",
+                                                CheckOptions(rules=["FILTER_APOS"]))
+                self.assertEqual(len(matches), 1)
+                self.assertEqual(matches[0].suggestions,
+                                 (" because", "'because", "’because"))
+        finally:
+            import os
+            os.unlink(path)
+
+    def test_overlap_priority(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            opts = CheckOptions(rules=["DIACRITICS_01", "DIACRITICS_02"])
+            matches = engine.check("Capitulo 3.", "es", opts)
+            self.assertEqual([m.rule_id for m in matches], ["DIACRITICS_02[3]"])
+            matches = engine.check("Capitulo 3.", "es",
+                                   CheckOptions(rules=["DIACRITICS_01", "DIACRITICS_02"],
+                                                keep_overlapping_matches=True))
+            self.assertEqual([m.rule_id for m in matches],
+                             ["DIACRITICS_01[2]", "DIACRITICS_02[3]"])
+            self.assertEqual(engine.rule("es", "DIACRITICS_01").priority, 0)
+            self.assertEqual(engine.rule("es", "MORFOLOGIK_RULE_ES").priority, 0)
+
+    def test_generic_native_rules(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            matches = engine.check("Hola.. Fin,,", "es",
+                                   CheckOptions(rules=["DOUBLE_PUNCTUATION"]))
+            self.assertEqual(len(matches), 2)
+            self.assertEqual(matches[0].suggestions, (".", "…"))
+            self.assertEqual(matches[1].suggestions, (",",))
+            matches = engine.check("Hola  mundo.", "es", CheckOptions(rules=["WHITESPACE_RULE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, (" ",))
+            self.assertEqual((matches[0].start, matches[0].end), (4, 6))
+            matches = engine.check("hola mundo.", "es",
+                                   CheckOptions(rules=["UPPERCASE_SENTENCE_START"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("Hola",))
+            self.assertEqual(engine.check("Hola mundo.", "es",
+                                          CheckOptions(rules=["UPPERCASE_SENTENCE_START"])), [])
+            self.assertIsNone(engine.rule("es", "SENTENCE_WHITESPACE"))
+            engine.load_language("en-US")
+            matches = engine.check("Hola.Adiós.", "en-US",
+                                   CheckOptions(rules=["SENTENCE_WHITESPACE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, (" Adiós",))
+            self.assertEqual(engine.check("Hola. Adiós.", "en-US",
+                                          CheckOptions(rules=["SENTENCE_WHITESPACE"])), [])
+            matches = engine.check("Hola , mundo.", "es",
+                                   CheckOptions(rules=["COMMA_PARENTHESIS_WHITESPACE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, (",",))
+            matches = engine.check("Hola,mundo.", "en-US",
+                                   CheckOptions(rules=["COMMA_PARENTHESIS_WHITESPACE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, (", mundo",))
+            self.assertEqual(engine.check("Hola, mundo. (Hola)", "en-US",
+                                          CheckOptions(rules=["COMMA_PARENTHESIS_WHITESPACE"])), [])
+            para = engine.check("Hello world. Another sentence\n\nThird sentence", "en-US",
+                                CheckOptions(rules=["PUNCTUATION_PARAGRAPH_END"], include_picky=True))
+            self.assertEqual(len(para), 1)
+            self.assertEqual(para[0].suggestions[0], "sentence.")
+            self.assertEqual(len(para[0].suggestions), 6)
+
+
+
+    def test_romanian(self):
+        with Engine() as engine:
+            engine.load_language("ro")
+            matches = engine.check("Noi am încercat să îl configuram cât mai bine.", "ro",
+                                   CheckOptions(rules=["SA_IL_AJUTA[1]"]))
+            self.assertEqual(len(matches), 1)
+            self.assertIn("configurați", matches[0].suggestions)
+            self.assertIn("configurăm", matches[0].suggestions)
+            self.assertIsNotNone(engine.rule("ro", "MORFOLOGIK_RULE_RO_RO"))
+            self.assertIsNotNone(engine.rule("ro", "COMMA_PARENTHESIS_WHITESPACE"))
+            self.assertIsNone(engine.rule("ro", "SENTENCE_WHITESPACE"))
+            speller = engine.speller("ro")
+            self.assertFalse(speller.check("propoziție"))
+            self.assertTrue(speller.check("propozitie"))
+            self.assertIn("propoziție", speller.suggest("propozitie", 5))
+            matches = engine.check("stiri", "ro",
+                                   CheckOptions(rules=["MORFOLOGIK_RULE_RO_RO"]))
+            self.assertEqual(len(matches), 1)
+            self.assertIn("știri", matches[0].suggestions)
+            self.assertIn("Siri", matches[0].suggestions)
+
+
+
+
+    def test_french(self):
+        with Engine() as engine:
+            engine.load_language("fr")
+            self.assertIsNotNone(engine.rule("fr", "FR_SPELLING_RULE"))
+            self.assertIsNotNone(engine.rule("fr", "PRONSUJ_NONVERBE[60]"))
+            matches = engine.check("Il pas président.", "fr",
+                                   CheckOptions(rules=["PRONSUJ_NONVERBE[60]"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].text, "pas")
+            self.assertEqual(matches[0].suggestions, ("N'a", "N'est"))
+            matches = engine.check("Cela ce passe sous la table.", "fr",
+                                   CheckOptions(rules=["CE_SE[11]"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("se",))
+            matches = engine.check("Pour l'étudiant ou étudiante.", "fr",
+                                   CheckOptions(rules=["ECRITURE_INCLUSIVE[1]"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions,
+                             ("étudiante ou étudiant", "étudiant·e"))
+            matches = engine.check("Bonjour, je suis etudiant.", "fr",
+                                   CheckOptions(rules=["FR_SPELLING_RULE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].category_id, "TYPOS")
+            self.assertIn("étudiant", matches[0].suggestions)
+            speller = engine.speller("fr")
+            self.assertFalse(speller.check("étudiant"))
+            self.assertTrue(speller.check("etudiant"))
+            self.assertIn("étudiant", speller.suggest("etudiant", 5))
+
+    def test_new_java_rules(self):
+        with Engine() as engine:
+            for lang, rule in [
+                ("gl", "HUNSPELL_RULE"), ("da", "HUNSPELL_RULE"),
+                ("it", "MORFOLOGIK_RULE_IT_IT"), ("sk", "MORFOLOGIK_RULE_SK_SK"),
+                ("es", "ES_SIMPLE_REPLACE_SIMPLE"), ("es", "ES_REPEATEDWORDS"),
+                ("en", "EN_SPECIFIC_CASE"), ("en", "METRIC_UNITS_EN_US"),
+                ("en", "READABILITY_RULE_SIMPLE"), ("ro", "RO_SIMPLE_REPLACE"),
+            ]:
+                engine.load_language(lang)
+                self.assertIsNotNone(engine.rule(lang, rule), f"{lang}:{rule}")
+
+            matches = engine.check("El fútsal es bueno.", "es",
+                                   CheckOptions(rules=["ES_SIMPLE_REPLACE_SIMPLE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "ES_SIMPLE_REPLACE_SIMPLE_FÚTSAL")
+            self.assertEqual(matches[0].suggestions, ("futsal",))
+
+            matches = engine.check("Qué pasa?", "es", CheckOptions(rules=["ES_QUESTION_MARK"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("¿Qué",))
+
+            matches = engine.check("I really like Harry potter.", "en",
+                                   CheckOptions(rules=["EN_SPECIFIC_CASE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("Harry Potter",))
+
+            matches = engine.check("I drove 5 miles.", "en",
+                                   CheckOptions(rules=["METRIC_UNITS_EN_US"], include_picky=True))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions[0], "5 miles (ca. 8 km)")
+
+            matches = engine.check("česko slovenský", "sk",
+                                   CheckOptions(rules=["SK_COMPOUNDS"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("česko-slovenský",))
+
+            matches = engine.check("întâiei", "ro",
+                                   CheckOptions(rules=["RO_SIMPLE_REPLACE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("Întâii",))
+
+            # Hunspell suggestions depend on the loaded libhunspell version, so
+            # only assert the match when the optional backend is available.
+            matches = engine.check("casaa", "gl", CheckOptions(rules=["HUNSPELL_RULE"]))
+            if matches:
+                self.assertEqual(matches[0].rule_id, "HUNSPELL_RULE")
+                self.assertIn("casa", matches[0].suggestions)
+
+
+    def test_style_repeated_rules(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            engine.load_language("en")
+            self.assertIsNotNone(engine.rule("es", "REP_REVISAR"))
+            self.assertIsNotNone(engine.rule("en", "REP_THANK_YOU_FOR"))
+
+            matches = engine.check("La renta per capita.", "es",
+                                   CheckOptions(rules=["PER_CAPITA"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("per cápita",))
+
+            text = "Debemos revisar todo. Vamos a revisar otra vez. Hay que revisar al final."
+            matches = engine.check(text, "es",
+                                   CheckOptions(rules=["REP_REVISAR"], include_picky=True))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual((matches[0].start, matches[0].end), (56, 63))
+            self.assertEqual(matches[0].suggestions, ("comprobar", "verificar"))
+            matches = engine.check("Debemos revisar todo. Vamos a revisar otra vez.", "es",
+                                   CheckOptions(rules=["REP_REVISAR"], include_picky=True))
+            self.assertEqual(matches, [])
+
+            matches = engine.check("Thank you for your help. Thank you for the gift.", "en",
+                                   CheckOptions(rules=["REP_THANK_YOU_FOR"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions[0], "I appreciate")
+
+            matches = engine.check("12 soldiers were killed!", "en",
+                                   CheckOptions(rules=["SENT_START_NUM"], include_picky=True,
+                                                include_disabled=True))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("Twelve",))
+
+            matches = engine.check("Other days, Angela is not chosen by Sam.", "en",
+                                   CheckOptions(rules=["PASSIVE_VOICE_SIMPLE"], include_picky=True))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("Sam does not choose Angela",))
+
+            matches = engine.check('Hello," said Bob.', "en",
+                                   CheckOptions(rules=["COMMA_PARENTHESIS_WHITESPACE"]))
+            self.assertEqual(matches, [])
+
+    def test_picky_rules(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            engine.load_language("en")
+            rule = engine.rule("es", "DOBLE_ESPACIO")
+            self.assertIsNotNone(rule)
+            self.assertTrue(rule.picky)
+            self.assertFalse(engine.rule("es", "MAYUSCULAS_INICIO_FRASE").picky)
+            self.assertTrue(engine.rule("en", "PUNCTUATION_PARAGRAPH_END").picky)
+            opts = CheckOptions(rules=["DOBLE_ESPACIO"])
+            self.assertEqual(engine.check("Esto es una  frase.", "es", opts), [])
+            matches = engine.check("Esto es una  frase.", "es",
+                                   CheckOptions(rules=["DOBLE_ESPACIO"], include_picky=True))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(engine.check("Distance 5km.", "en",
+                                          CheckOptions(rules=["UNIT_SPACE[1]"])), [])
+            matches = engine.check("Distance 5km.", "en",
+                                   CheckOptions(rules=["UNIT_SPACE[1]"], include_picky=True))
+            self.assertEqual(len(matches), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

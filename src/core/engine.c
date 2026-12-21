@@ -1,0 +1,2145 @@
+#include "liblanguage/liblanguage.h"
+#include "core/internal.h"
+#include "core/utf8.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static _Thread_local char ll_errbuf[1024];
+
+const char *ll_last_error(void) { return ll_errbuf[0] ? ll_errbuf : NULL; }
+const char *ll_version(void) { return LL_VERSION_STRING; }
+uint32_t ll_abi_version(void) { return LL_ABI_VERSION; }
+
+const char *ll_status_name(int status) {
+    switch (status) {
+        case LL_OK: return "ok";
+        case LL_ERROR_INVALID_ARGUMENT: return "invalid argument";
+        case LL_ERROR_OUT_OF_MEMORY: return "out of memory";
+        case LL_ERROR_UNSUPPORTED_LANGUAGE: return "unsupported language";
+        case LL_ERROR_LANGUAGE_NOT_LOADED: return "language not loaded";
+        case LL_ERROR_LOAD_FAILED: return "load failed";
+        case LL_ERROR_CHECK_FAILED: return "check failed";
+        case LL_ERROR_CANCELLED: return "cancelled";
+        case LL_ERROR_TEXT_TOO_LARGE: return "text too large";
+        case LL_ERROR_NOT_SUPPORTED: return "not supported";
+        case LL_ERROR_ABI_MISMATCH: return "ABI mismatch";
+        case LL_ERROR_NOT_FOUND: return "not found";
+        default: return "unknown status";
+    }
+}
+
+static void clear_last_error(void) { ll_errbuf[0] = '\0'; }
+
+static void set_last_error(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(ll_errbuf, sizeof(ll_errbuf), fmt, ap);
+    va_end(ap);
+}
+
+static int validate_struct(const void *p, size_t struct_size, uint32_t abi, size_t need,
+                           const char *what) {
+    if (!p) {
+        set_last_error("%s: NULL pointer", what);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    if (abi != LL_ABI_VERSION) {
+        set_last_error("%s: unsupported ABI version %u (expected %u)", what, abi, LL_ABI_VERSION);
+        return LL_ERROR_ABI_MISMATCH;
+    }
+    if (struct_size < need) {
+        set_last_error("%s: struct_size %zu is smaller than %zu", what, struct_size, need);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    return LL_OK;
+}
+
+static void language_free(ll_language *lang) {
+    if (!lang) return;
+    ll_rule_index_free(lang);
+    if (lang->ops && lang->ops->free_chunker) lang->ops->free_chunker(lang);
+    ll_tagger_free(&lang->tagger);
+    ll_synth_dict_free(&lang->synth);
+    ll_grammar_free(&lang->grammar);
+    for (size_t i = 0; i < lang->n_native_rules; i++) {
+        if (lang->native_rules[i].free_data && lang->native_rules[i].data)
+            lang->native_rules[i].free_data(lang->native_rules[i].data);
+    }
+    free(lang->native_rules);
+    lang->native_rules = NULL;
+    lang->n_native_rules = 0;
+    ll_disambiguator_free(&lang->disambig);
+    ll_filters_free_language(lang);
+    ll_spelling_free(lang);
+    ll_hunspell_free(lang->hunspell);
+    lang->hunspell = NULL;
+    ll_speller_free(lang->speller);
+    ll_multitoken_free(lang->multitoken);
+    ll_srx_free(lang->srx);
+    ll_regex_pool_free(&lang->regex_pool);
+    free(lang->diagnostics);
+    lang->diagnostics = NULL;
+    ll_arena_free(&lang->arena);
+    free(lang->code);
+    free(lang->data_dir);
+    memset(lang, 0, sizeof(*lang));
+}
+
+int ll_engine_new(ll_engine **out) {
+    clear_last_error();
+    if (!out) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    *out = (ll_engine *)calloc(1, sizeof(ll_engine));
+    if (!*out) {
+        set_last_error("out of memory");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    return LL_OK;
+}
+
+void ll_engine_free(ll_engine *engine) {
+    if (!engine) return;
+    for (size_t i = 0; i < engine->n_langs; i++) language_free(&engine->langs[i]);
+    free(engine->langs);
+    free(engine);
+}
+
+typedef struct {
+    const char *code;
+    const char *name;
+    const char *locale;
+    uint32_t features;
+    int (*load)(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+} ll_language_loader;
+
+static const ll_language_loader ll_language_loaders[] = {
+    {"es", "Spanish", "es-ES",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_spanish_load_language},
+    {"gl", "Galician", "gl",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_galician_load_language},
+    {"it", "Italian", "it",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SRX | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_italian_load_language},
+    {"da", "Danish", "da",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_danish_load_language},
+    {"sk", "Slovak", "sk",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_SRX | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_slovak_load_language},
+    {"en", "English", "en-US",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_CHUNKER |
+         LL_FEATURE_SRX | LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_english_load_language},
+    {"en-US", "English (US)", "en-US",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_CHUNKER |
+         LL_FEATURE_SRX | LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_english_load_language_us},
+    {"en-GB", "English (GB)", "en-GB",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_CHUNKER |
+         LL_FEATURE_SRX | LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_english_load_language_gb},
+    {"en-AU", "English (Australian)", "en-AU",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_CHUNKER |
+         LL_FEATURE_SRX | LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_english_load_language_au},
+    {"en-CA", "English (Canadian)", "en-CA",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_CHUNKER |
+         LL_FEATURE_SRX | LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_english_load_language_ca},
+    {"en-NZ", "English (New Zealand)", "en-NZ",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_CHUNKER |
+         LL_FEATURE_SRX | LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_english_load_language_nz},
+    {"en-ZA", "English (South African)", "en-ZA",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_CHUNKER |
+         LL_FEATURE_SRX | LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_english_load_language_za},
+    {"ro", "Romanian", "ro",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_romanian_load_language},
+    {"fr", "French", "fr",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_french_load_language},
+};
+
+static const ll_language_loader *find_loader(const char *code) {
+    if (!code) return NULL;
+    for (size_t i = 0; i < sizeof(ll_language_loaders) / sizeof(ll_language_loaders[0]); i++) {
+        if (strcmp(ll_language_loaders[i].code, code) == 0) return &ll_language_loaders[i];
+    }
+    return NULL;
+}
+
+static void language_add_diagnostic(ll_language *lang, int severity, const char *code,
+                                    const char *message, const char *rule_id) {
+    if (!lang) return;
+    if (lang->n_diagnostics == lang->cap_diagnostics) {
+        size_t nc = lang->cap_diagnostics ? lang->cap_diagnostics * 2 : 4;
+        ll_lang_diagnostic *nd = (ll_lang_diagnostic *)realloc(
+            lang->diagnostics, nc * sizeof(ll_lang_diagnostic));
+        if (!nd) return;
+        lang->diagnostics = nd;
+        lang->cap_diagnostics = nc;
+    }
+    ll_lang_diagnostic *d = &lang->diagnostics[lang->n_diagnostics++];
+    d->severity = severity;
+    d->code = ll_arena_strdup(&lang->arena, code ? code : "");
+    d->message = ll_arena_strdup(&lang->arena, message ? message : "");
+    d->rule_id = rule_id ? ll_arena_strdup(&lang->arena, rule_id) : NULL;
+}
+
+static void language_collect_diagnostics(ll_language *lang) {
+    if (!lang) return;
+    for (size_t i = 0; i < lang->grammar.n_rules; i++) {
+        ll_rule *r = &lang->grammar.rules[i];
+        if (r->unsupported && *r->unsupported) {
+            language_add_diagnostic(lang, LL_DIAGNOSTIC_WARNING, "unsupported_rule",
+                                    r->unsupported, r->full_id);
+        } else if (r->has_filter && !ll_filter_is_supported(lang, r->filter_class)) {
+            language_add_diagnostic(lang, LL_DIAGNOSTIC_WARNING, "unsupported_filter",
+                                    r->filter_class ? r->filter_class : "unknown filter",
+                                    r->full_id);
+        }
+    }
+    if (lang->grammar.n_rules == 0) {
+        language_add_diagnostic(lang, LL_DIAGNOSTIC_WARNING, "no_rules",
+                                "no grammar rules loaded", NULL);
+    }
+}
+
+int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char *data_dir) {
+    clear_last_error();
+    if (!engine || !lang_code) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    const ll_language_loader *loader = find_loader(lang_code);
+    if (!loader) {
+        set_last_error("unsupported language: %s", lang_code);
+        return LL_ERROR_UNSUPPORTED_LANGUAGE;
+    }
+    char err[512] = {0};
+    ll_bundle *bundle = NULL;
+    char *bundle_root = NULL;
+    if (data_dir && *data_dir) {
+        const char *bundle_file = NULL;
+        if (ll_bundle_is_file(data_dir)) {
+            bundle_file = data_dir;
+        } else {
+            size_t dl = strlen(data_dir);
+            char *cand = (char *)malloc(dl + 20);
+            if (cand) {
+                sprintf(cand, "%s/language.llpack", data_dir);
+                if (ll_bundle_is_file(cand)) bundle_file = cand;
+            }
+            if (bundle_file) {
+                if (ll_bundle_open(bundle_file, &bundle, err, sizeof(err)) != 0) {
+                    set_last_error("failed to open language bundle %s: %s", bundle_file,
+                                   err[0] ? err : "unknown error");
+                    free(cand);
+                    return LL_ERROR_LOAD_FAILED;
+                }
+                bundle_root = strdup(data_dir);
+                free(cand);
+            } else {
+                free(cand);
+            }
+        }
+        if (bundle_file == data_dir) {
+            if (ll_bundle_open(bundle_file, &bundle, err, sizeof(err)) != 0) {
+                set_last_error("failed to open language bundle %s: %s", bundle_file,
+                               err[0] ? err : "unknown error");
+                return LL_ERROR_LOAD_FAILED;
+            }
+            bundle_root = strdup(data_dir);
+        }
+    }
+    if (bundle && !bundle_root) {
+        ll_bundle_free(bundle);
+        set_last_error("out of memory");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    if (bundle) ll_vfs_push(bundle, bundle_root);
+    ll_language lang;
+    memset(&lang, 0, sizeof(lang));
+    int lrc = loader->load(&lang, data_dir, err, sizeof(err));
+    if (lrc != 0) {
+        if (bundle) ll_vfs_pop();
+        ll_bundle_free(bundle);
+        free(bundle_root);
+        set_last_error("failed to load language %s: %s", lang_code,
+                       err[0] ? err : "unknown error");
+        language_free(&lang);
+        return LL_ERROR_LOAD_FAILED;
+    }
+    err[0] = '\0';
+    int init_failed = 0;
+    if (ll_generic_native_rules_init(&lang, lang_code, err, sizeof(err)) != 0 ||
+        ll_generic_native_rules_init_extra(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_replace_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_compound_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_misc_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_repeated_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_style_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_units_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0)
+        init_failed = 1;
+    if (bundle) ll_vfs_pop();
+    ll_bundle_free(bundle);
+    free(bundle_root);
+    bundle = NULL;
+    bundle_root = NULL;
+    if (init_failed) {
+        set_last_error("failed to initialize native rules for %s: %s", lang_code,
+                       err[0] ? err : "unknown error");
+        language_free(&lang);
+        return LL_ERROR_LOAD_FAILED;
+    }
+    if (ll_rule_index_build(&lang) != 0) {
+        set_last_error("out of memory building rule index for %s", lang_code);
+        language_free(&lang);
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    language_collect_diagnostics(&lang);
+    if (lang.speller) ll_speller_set_language(lang.speller, &lang);
+    ll_language *nl = (ll_language *)realloc(engine->langs, (engine->n_langs + 1) * sizeof(ll_language));
+    if (!nl) {
+        set_last_error("out of memory");
+        language_free(&lang);
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    engine->langs = nl;
+    engine->langs[engine->n_langs++] = lang;
+    for (size_t i = 0; i < engine->n_langs; i++) {
+        if (engine->langs[i].spelling) engine->langs[i].spelling->lang = &engine->langs[i];
+        if (engine->langs[i].speller) ll_speller_set_language(engine->langs[i].speller, &engine->langs[i]);
+    }
+    return LL_OK;
+}
+
+static ll_language *find_lang(const ll_engine *engine, const char *code);
+
+int ll_engine_load_rules_file(ll_engine *engine, const char *lang_code, const char *xml_path) {
+    clear_last_error();
+    if (!engine || !lang_code || !xml_path || !*xml_path) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    size_t old_rules = lang->grammar.n_rules;
+    size_t old_cats = lang->grammar.n_categories;
+    ll_parse_ctx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.arena = &lang->arena;
+    ctx.regex_pool = &lang->regex_pool;
+    char err[512] = {0};
+    ctx.err = err;
+    ctx.errsz = sizeof(err);
+    if (ll_grammar_load_extra(&lang->grammar, &ctx, xml_path, NULL) != 0) {
+        lang->grammar.n_rules = old_rules;
+        lang->grammar.n_categories = old_cats;
+        set_last_error("failed to load rules %s: %s", xml_path,
+                       err[0] ? err : "grammar load failed");
+        return LL_ERROR_LOAD_FAILED;
+    }
+    ll_rule_index_free(lang);
+    if (ll_rule_index_build(lang) != 0) {
+        lang->grammar.n_rules = old_rules;
+        lang->grammar.n_categories = old_cats;
+        ll_rule_index_build(lang);
+        set_last_error("out of memory rebuilding rule index");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    lang->n_diagnostics = 0;
+    language_collect_diagnostics(lang);
+    return LL_OK;
+}
+
+int ll_engine_unload_language(ll_engine *engine, const char *lang_code) {
+    clear_last_error();
+    if (!engine || !lang_code) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    size_t removed = 0, w = 0;
+    for (size_t i = 0; i < engine->n_langs; i++) {
+        if (strcmp(engine->langs[i].code, lang_code) == 0) {
+            language_free(&engine->langs[i]);
+            removed++;
+        } else {
+            if (w != i) engine->langs[w] = engine->langs[i];
+            w++;
+        }
+    }
+    engine->n_langs = w;
+    if (removed == 0) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    for (size_t i = 0; i < engine->n_langs; i++) {
+        if (engine->langs[i].spelling) engine->langs[i].spelling->lang = &engine->langs[i];
+        if (engine->langs[i].speller)
+            ll_speller_set_language(engine->langs[i].speller, &engine->langs[i]);
+    }
+    return LL_OK;
+}
+
+int ll_engine_diagnostic_count(const ll_engine *engine, const char *lang_code, size_t *count) {
+    clear_last_error();
+    if (!engine || !lang_code || !count) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    *count = lang->n_diagnostics;
+    return LL_OK;
+}
+
+int ll_engine_diagnostic_get(const ll_engine *engine, const char *lang_code, size_t index,
+                             ll_diagnostic *out) {
+    clear_last_error();
+    if (!engine || !lang_code) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_struct(out, out ? out->struct_size : 0, out ? out->abi_version : 0,
+                            sizeof(*out), "ll_diagnostic");
+    if (v != LL_OK) return v;
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    if (index >= lang->n_diagnostics) {
+        set_last_error("diagnostic index %zu out of range (count %zu)", index, lang->n_diagnostics);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    const ll_lang_diagnostic *d = &lang->diagnostics[index];
+    out->struct_size = sizeof(*out);
+    out->abi_version = LL_ABI_VERSION;
+    out->reserved = 0;
+    out->severity = d->severity;
+    out->code = d->code;
+    out->message = d->message;
+    out->rule_id = d->rule_id;
+    return LL_OK;
+}
+
+static ll_language *find_lang(const ll_engine *engine, const char *code) {
+    if (!engine || !code) return NULL;
+    for (size_t i = 0; i < engine->n_langs; i++)
+        if (strcmp(engine->langs[i].code, code) == 0) return (ll_language *)&engine->langs[i];
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Introspection                                                      */
+/* ------------------------------------------------------------------ */
+
+static uint32_t loaded_language_features(const ll_language *lang) {
+    uint32_t f = LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS;
+    if (lang->grammar.n_rules > 0) f |= LL_FEATURE_GRAMMAR;
+    if (lang->disambig.n_rules > 0) f |= LL_FEATURE_DISAMBIGUATION;
+    if (lang->spelling) f |= LL_FEATURE_SPELLING;
+    if (lang->chunker) f |= LL_FEATURE_CHUNKER;
+    if (lang->srx) f |= LL_FEATURE_SRX;
+    if (lang->multitoken) f |= LL_FEATURE_MULTITOKEN;
+    return f;
+}
+
+static int lang_has_category(const ll_language *lang, const char *id) {
+    if (!id) return 0;
+    for (size_t i = 0; i < lang->grammar.n_categories; i++)
+        if (lang->grammar.categories[i].id && strcmp(lang->grammar.categories[i].id, id) == 0)
+            return 1;
+    return 0;
+}
+
+static size_t lang_rule_count(const ll_language *lang) {
+    return lang->grammar.n_rules + lang->n_native_rules + (lang->spelling ? 1 : 0);
+}
+
+static int category_seen_in_native_rules(const ll_language *lang, size_t upto, const char *id) {
+    if (!id) return 0;
+    for (size_t i = 0; i < upto; i++)
+        if (lang->native_rules[i].rule.category_id &&
+            strcmp(lang->native_rules[i].rule.category_id, id) == 0)
+            return 1;
+    return 0;
+}
+
+static size_t lang_category_count(const ll_language *lang) {
+    size_t n = lang->grammar.n_categories;
+    for (size_t i = 0; i < lang->n_native_rules; i++) {
+        const char *id = lang->native_rules[i].rule.category_id;
+        if (id && !lang_has_category(lang, id) && !category_seen_in_native_rules(lang, i, id))
+            n++;
+    }
+    if (lang->spelling) {
+        const char *id = lang->spelling->rule.category_id;
+        if (id && !lang_has_category(lang, id) &&
+            !category_seen_in_native_rules(lang, lang->n_native_rules, id))
+            n++;
+    }
+    return n;
+}
+
+size_t ll_supported_language_count(void) {
+    return sizeof(ll_language_loaders) / sizeof(ll_language_loaders[0]);
+}
+
+int ll_supported_language_info(size_t index, ll_language_info *out) {
+    clear_last_error();
+    int v = validate_struct(out, out ? out->struct_size : 0, out ? out->abi_version : 0,
+                            sizeof(*out), "ll_language_info");
+    if (v != LL_OK) return v;
+    size_t count = ll_supported_language_count();
+    if (index >= count) {
+        set_last_error("language index %zu out of range (count %zu)", index, count);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    const ll_language_loader *l = &ll_language_loaders[index];
+    out->struct_size = sizeof(*out);
+    out->abi_version = LL_ABI_VERSION;
+    out->reserved = 0;
+    out->code = l->code;
+    out->name = l->name;
+    out->locale = l->locale;
+    out->data_dir = NULL;
+    out->features = l->features;
+    out->reserved2 = 0;
+    out->rule_count = 0;
+    out->category_count = 0;
+    return LL_OK;
+}
+
+int ll_engine_language_count(const ll_engine *engine, size_t *count) {
+    clear_last_error();
+    if (!engine || !count) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    *count = engine->n_langs;
+    return LL_OK;
+}
+
+int ll_engine_language_info(const ll_engine *engine, size_t index, ll_language_info *out) {
+    clear_last_error();
+    if (!engine) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_struct(out, out ? out->struct_size : 0, out ? out->abi_version : 0,
+                            sizeof(*out), "ll_language_info");
+    if (v != LL_OK) return v;
+    if (index >= engine->n_langs) {
+        set_last_error("language index %zu out of range (count %zu)", index, engine->n_langs);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    const ll_language *lang = &engine->langs[index];
+    const ll_language_loader *l = find_loader(lang->code);
+    out->struct_size = sizeof(*out);
+    out->abi_version = LL_ABI_VERSION;
+    out->reserved = 0;
+    out->code = lang->code;
+    out->name = l ? l->name : lang->code;
+    out->locale = l ? l->locale : lang->code;
+    out->data_dir = lang->data_dir;
+    out->features = loaded_language_features(lang);
+    out->reserved2 = 0;
+    out->rule_count = lang_rule_count(lang);
+    out->category_count = lang_category_count(lang);
+    return LL_OK;
+}
+
+static void fill_rule_info(ll_rule_info *out, const ll_rule *r, int is_spelling) {
+    size_t caller_size = out->struct_size;
+    out->struct_size = sizeof(*out);
+    out->abi_version = LL_ABI_VERSION;
+    out->reserved = 0;
+    out->id = r->id;
+    out->full_id = r->full_id;
+    out->name = r->name;
+    out->category_id = r->category_id;
+    out->category_name = r->category_name;
+    out->type = r->type;
+    out->url = r->url;
+    out->filter_class = r->filter_class;
+    out->unsupported = (r->unsupported && *r->unsupported) ? r->unsupported : NULL;
+    out->default_off = r->default_off;
+    out->is_spelling = is_spelling;
+    out->is_regexp = r->is_regexp_rule;
+    out->has_filter = r->has_filter;
+    out->example_count = r->n_examples;
+    if (caller_size >= offsetof(ll_rule_info, picky) + sizeof(int))
+        out->picky = r->picky;
+    if (caller_size >= offsetof(ll_rule_info, priority) + sizeof(int))
+        out->priority = r->priority;
+}
+
+int ll_engine_rule_count(const ll_engine *engine, const char *lang_code, size_t *count) {
+    clear_last_error();
+    if (!engine || !lang_code || !count) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    *count = lang_rule_count(lang);
+    return LL_OK;
+}
+
+int ll_engine_rule_info(const ll_engine *engine, const char *lang_code, size_t index,
+                        ll_rule_info *out) {
+    clear_last_error();
+    if (!engine || !lang_code) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_struct(out, out ? out->struct_size : 0, out ? out->abi_version : 0,
+                            offsetof(ll_rule_info, picky), "ll_rule_info");
+    if (v != LL_OK) return v;
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    size_t nr = lang_rule_count(lang);
+    if (index >= nr) {
+        set_last_error("rule index %zu out of range (count %zu)", index, nr);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    if (index < lang->grammar.n_rules) {
+        fill_rule_info(out, &lang->grammar.rules[index], 0);
+    } else if (index < lang->grammar.n_rules + lang->n_native_rules) {
+        fill_rule_info(out, &lang->native_rules[index - lang->grammar.n_rules].rule, 0);
+    } else {
+        fill_rule_info(out, &lang->spelling->rule, 1);
+    }
+    return LL_OK;
+}
+
+int ll_engine_find_rule(const ll_engine *engine, const char *lang_code, const char *rule_id,
+                        ll_rule_info *out) {
+    clear_last_error();
+    if (!engine || !lang_code || !rule_id) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_struct(out, out ? out->struct_size : 0, out ? out->abi_version : 0,
+                            offsetof(ll_rule_info, picky), "ll_rule_info");
+    if (v != LL_OK) return v;
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    for (size_t i = 0; i < lang->grammar.n_rules; i++) {
+        ll_rule *r = &lang->grammar.rules[i];
+        if ((r->id && strcmp(r->id, rule_id) == 0) ||
+            (r->full_id && strcmp(r->full_id, rule_id) == 0)) {
+            fill_rule_info(out, r, 0);
+            return LL_OK;
+        }
+    }
+    for (size_t i = 0; i < lang->n_native_rules; i++) {
+        ll_rule *r = &lang->native_rules[i].rule;
+        if ((r->id && strcmp(r->id, rule_id) == 0) ||
+            (r->full_id && strcmp(r->full_id, rule_id) == 0)) {
+            fill_rule_info(out, r, 0);
+            return LL_OK;
+        }
+    }
+    if (lang->spelling) {
+        ll_rule *r = &lang->spelling->rule;
+        if ((r->id && strcmp(r->id, rule_id) == 0) ||
+            (r->full_id && strcmp(r->full_id, rule_id) == 0)) {
+            fill_rule_info(out, r, 1);
+            return LL_OK;
+        }
+    }
+    set_last_error("rule not found: %s", rule_id);
+    return LL_ERROR_NOT_FOUND;
+}
+
+static size_t category_rule_count(const ll_language *lang, const char *cat_id) {
+    if (!cat_id) return 0;
+    size_t n = 0;
+    for (size_t i = 0; i < lang->grammar.n_rules; i++)
+        if (lang->grammar.rules[i].category_id &&
+            strcmp(lang->grammar.rules[i].category_id, cat_id) == 0)
+            n++;
+    for (size_t i = 0; i < lang->n_native_rules; i++)
+        if (lang->native_rules[i].rule.category_id &&
+            strcmp(lang->native_rules[i].rule.category_id, cat_id) == 0)
+            n++;
+    if (lang->spelling && lang->spelling->rule.category_id &&
+        strcmp(lang->spelling->rule.category_id, cat_id) == 0)
+        n++;
+    return n;
+}
+
+int ll_engine_category_count(const ll_engine *engine, const char *lang_code, size_t *count) {
+    clear_last_error();
+    if (!engine || !lang_code || !count) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    *count = lang_category_count(lang);
+    return LL_OK;
+}
+
+int ll_engine_category_info(const ll_engine *engine, const char *lang_code, size_t index,
+                            ll_category_info *out) {
+    clear_last_error();
+    if (!engine || !lang_code) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_struct(out, out ? out->struct_size : 0, out ? out->abi_version : 0,
+                            sizeof(*out), "ll_category_info");
+    if (v != LL_OK) return v;
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    size_t nc = lang_category_count(lang);
+    if (index >= nc) {
+        set_last_error("category index %zu out of range (count %zu)", index, nc);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    out->struct_size = sizeof(*out);
+    out->abi_version = LL_ABI_VERSION;
+    out->reserved = 0;
+    if (index < lang->grammar.n_categories) {
+        const ll_grammar_category *c = &lang->grammar.categories[index];
+        out->id = c->id;
+        out->name = c->name;
+        out->type = c->type;
+        out->default_off = c->default_off;
+        out->rule_count = category_rule_count(lang, c->id);
+        return LL_OK;
+    }
+    size_t extra = index - lang->grammar.n_categories;
+    for (size_t i = 0; i < lang->n_native_rules; i++) {
+        const ll_rule *r = &lang->native_rules[i].rule;
+        const char *id = r->category_id;
+        if (!id || lang_has_category(lang, id) || category_seen_in_native_rules(lang, i, id))
+            continue;
+        if (extra == 0) {
+            out->id = r->category_id;
+            out->name = r->category_name;
+            out->type = r->type;
+            out->default_off = 0;
+            out->rule_count = category_rule_count(lang, r->category_id);
+            return LL_OK;
+        }
+        extra--;
+    }
+    if (lang->spelling) {
+        const ll_rule *sr = &lang->spelling->rule;
+        out->id = sr->category_id;
+        out->name = sr->category_name;
+        out->type = sr->type;
+        out->default_off = 0;
+        out->rule_count = category_rule_count(lang, sr->category_id);
+    }
+    return LL_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* Analysis pipeline                                                  */
+/* ------------------------------------------------------------------ */
+
+int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *text,
+                             ll_sentence_vec *out, char *err, size_t errsz) {
+    (void)engine;
+    memset(out, 0, sizeof(*out));
+    ll_raw_token_vec raw = {0};
+    if (ll_tokenize(lang, text, &raw) != 0) {
+        ll_set_error(err, errsz, "tokenization failed");
+        return -1;
+    }
+    size_t *starts = NULL, *counts = NULL, *tstarts = NULL, *tends = NULL, n_sent = 0;
+    if (ll_split_sentences(lang, raw.items, raw.n, text, &starts, &counts, &tstarts, &tends,
+                           &n_sent) != 0) {
+        ll_raw_token_vec_free(&raw);
+        ll_set_error(err, errsz, "sentence splitting failed");
+        return -1;
+    }
+    for (size_t si = 0; si < n_sent; si++) {
+        ll_sentence s;
+        memset(&s, 0, sizeof(s));
+        if (ll_build_sentence(lang, raw.items + starts[si], counts[si], text, tstarts[si],
+                              tends[si], &s) != 0) {
+            free(starts);
+            free(counts);
+            free(tstarts);
+            free(tends);
+            ll_raw_token_vec_free(&raw);
+            ll_set_error(err, errsz, "sentence build failed");
+            return -1;
+        }
+        if (lang && lang->ops && lang->ops->chunk_sentence)
+            lang->ops->chunk_sentence(lang, &s);
+        if (lang && lang->grammar.has_raw_pos && ll_sentence_snapshot_pre(&s) != 0) {
+            ll_sentence_free(&s);
+            free(starts);
+            free(counts);
+            free(tstarts);
+            free(tends);
+            ll_raw_token_vec_free(&raw);
+            ll_set_error(err, errsz, "out of memory");
+            return -1;
+        }
+        ll_disambiguate_sentence(&lang->disambig, &s, &lang->tagger);
+        if (out->n == out->cap) {
+            size_t nc = out->cap ? out->cap * 2 : 4;
+            ll_sentence *ni = (ll_sentence *)realloc(out->items, nc * sizeof(ll_sentence));
+            if (!ni) {
+                ll_sentence_free(&s);
+                free(starts);
+                free(counts);
+                free(tstarts);
+                free(tends);
+                ll_raw_token_vec_free(&raw);
+                ll_set_error(err, errsz, "out of memory");
+                return -1;
+            }
+            out->items = ni;
+            out->cap = nc;
+        }
+        out->items[out->n++] = s;
+    }
+    if (out->n > 0) {
+        ll_sentence *ls = &out->items[out->n - 1];
+        if (ls->n_tokens > 0) {
+            ll_token *last = &ls->tokens[ls->n_tokens - 1];
+            last->para_end = 1;
+            const char *lemma = last->n_readings > 0 ? last->readings[0].lemma : NULL;
+            ll_token_add_reading(last, last->text, lemma, "PARA_END");
+        }
+    }
+    free(starts);
+    free(counts);
+    free(tstarts);
+    free(tends);
+    ll_raw_token_vec_free(&raw);
+    return 0;
+}
+
+int ll_analyze_single_sentence(ll_language *lang, const char *text, ll_sentence *out,
+                               char *err, size_t errsz) {
+    memset(out, 0, sizeof(*out));
+    ll_raw_token_vec raw = {0};
+    if (ll_tokenize(lang, text, &raw) != 0) {
+        ll_set_error(err, errsz, "tokenization failed");
+        return -1;
+    }
+    size_t len = text ? strlen(text) : 0;
+    if (ll_build_sentence(lang, raw.items, raw.n, text ? text : "", 0, len, out) != 0) {
+        ll_raw_token_vec_free(&raw);
+        ll_set_error(err, errsz, "sentence build failed");
+        return -1;
+    }
+    if (out->n_tokens > 0) {
+        if (lang && lang->ops && lang->ops->chunk_sentence)
+            lang->ops->chunk_sentence(lang, out);
+        if (lang && lang->grammar.has_raw_pos && ll_sentence_snapshot_pre(out) != 0) {
+            ll_sentence_free(out);
+            ll_raw_token_vec_free(&raw);
+            ll_set_error(err, errsz, "out of memory");
+            return -1;
+        }
+        ll_disambiguate_sentence(&lang->disambig, out, &lang->tagger);
+    }
+    ll_raw_token_vec_free(&raw);
+    return 0;
+}
+
+static void compute_line_col(const char *text, size_t offset, size_t *line, size_t *col) {
+    size_t l = 1, c = 1;
+    size_t i = 0, len = strlen(text);
+    if (offset > len) offset = len;
+    while (i < offset) {
+        uint32_t cp;
+        size_t n = ll_utf8_decode(text + i, &cp);
+        if (n == 0) break;
+        if (i + n > offset) break;
+        if (cp == '\n') {
+            l++;
+            c = 1;
+        } else {
+            c++;
+        }
+        i += n;
+    }
+    *line = l;
+    *col = c;
+}
+
+/* ------------------------------------------------------------------ */
+/* Checking                                                           */
+/* ------------------------------------------------------------------ */
+
+void ll_check_options_init(ll_check_options *opts) {
+    if (!opts) return;
+    memset(opts, 0, sizeof(*opts));
+    opts->struct_size = sizeof(*opts);
+    opts->abi_version = LL_ABI_VERSION;
+    opts->include_spelling = 1;
+}
+
+static int validate_check_options(const ll_check_options *opts) {
+    if (!opts) return LL_OK;
+    /* Older callers may pass the pre-include_picky size; accept it. */
+    return validate_struct(opts, opts->struct_size, opts->abi_version,
+                           offsetof(ll_check_options, include_picky), "ll_check_options");
+}
+
+static int opts_include_picky(const ll_check_options *opts) {
+    if (!opts) return 0;
+    if (opts->struct_size < offsetof(ll_check_options, include_picky) + sizeof(int)) return 0;
+    return opts->include_picky != 0;
+}
+
+static int opts_keep_overlapping_matches(const ll_check_options *opts) {
+    if (!opts) return 0;
+    if (opts->struct_size < offsetof(ll_check_options, keep_overlapping_matches) + sizeof(int))
+        return 0;
+    return opts->keep_overlapping_matches != 0;
+}
+
+static int text_starts_with(const char *s, const char *prefix) {
+    return s && prefix && strncmp(s, prefix, strlen(prefix)) == 0;
+}
+
+static int text_ends_with(const char *s, const char *suffix) {
+    if (!s || !suffix) return 0;
+    size_t ls = strlen(s), lf = strlen(suffix);
+    return ls >= lf && memcmp(s + ls - lf, suffix, lf) == 0;
+}
+
+/* Java String.length() semantics for a UTF-8 slice, only need > 2. */
+static int utf16_length_gt2(const char *s, size_t len) {
+    size_t units = 0, i = 0;
+    while (i < len) {
+        uint32_t cp = 0;
+        size_t n = ll_utf8_decode(s + i, &cp);
+        if (n == 0 || i + n > len) {
+            n = 1;
+            cp = 0;
+        }
+        units += cp > 0xFFFF ? 2 : 1;
+        if (units > 2) return 1;
+        i += n;
+    }
+    return 0;
+}
+
+/* English.filterRuleMatches (LanguageDependentRuleMatchFilter):
+ * adjust suggestions for matches starting with ' or n't, then dedupe. */
+static int english_filter_suggestions(ll_result *res, const ll_rule_match *rm, const char *text,
+                                      const ll_check_options *opts, ll_match *m) {
+    if (rm->n_suggestions == 0) return 0;
+    const char *orig = text + rm->from;
+    size_t orig_len = rm->to - rm->from;
+    int orig_apos = orig_len > 0 && orig[0] == '\'';
+    int orig_nt = orig_len >= 3 && memcmp(orig, "n't", 3) == 0;
+    int long_enough = utf16_length_gt2(orig, orig_len);
+    const char **sug = (const char **)ll_arena_alloc(&res->arena,
+                                                      rm->n_suggestions * sizeof(char *));
+    if (!sug) return -1;
+    size_t out_n = 0;
+    for (size_t i = 0; i < rm->n_suggestions; i++) {
+        const char *repl = rm->suggestions[i] ? rm->suggestions[i] : "";
+        const char *val = repl;
+        int prepend_space = 0;
+        if (long_enough) {
+            if (orig_apos && !text_starts_with(repl, "'") &&
+                !text_starts_with(repl, "\xE2\x80\x99") && !text_starts_with(repl, " "))
+                prepend_space = 1;
+            if (orig_nt && !text_starts_with(repl, "n't") &&
+                !text_starts_with(repl, "n\xE2\x80\x99t"))
+                prepend_space = 1;
+        }
+        char *alloc = NULL;
+        if (prepend_space) {
+            size_t l = strlen(repl);
+            alloc = (char *)ll_arena_alloc(&res->arena, l + 2);
+            if (!alloc) return -1;
+            alloc[0] = ' ';
+            memcpy(alloc + 1, repl, l + 1);
+            val = alloc;
+        } else {
+            val = ll_arena_strdup(&res->arena, repl);
+            if (!val) return -1;
+        }
+        int dup = 0;
+        for (size_t k = 0; k < out_n; k++) {
+            if (strcmp(sug[k], val) == 0) {
+                dup = 1;
+                break;
+            }
+        }
+        if (dup) continue;
+        sug[out_n++] = val;
+        if (opts && opts->max_suggestions > 0 && out_n >= opts->max_suggestions) break;
+    }
+    if (out_n > 0) {
+        m->suggestions = sug;
+        m->suggestion_count = out_n;
+    }
+    return 0;
+}
+
+static int result_add_match(ll_result *res, const ll_language *lang, const ll_rule_match *rm,
+                            const char *text, const ll_check_options *opts) {
+    if (res->n_matches == res->cap_matches) {
+        size_t nc = res->cap_matches ? res->cap_matches * 2 : 16;
+        ll_match *ni = (ll_match *)realloc(res->matches, nc * sizeof(ll_match));
+        if (!ni) return -1;
+        res->matches = ni;
+        const ll_rule **nr = (const ll_rule **)realloc(res->match_rules, nc * sizeof(*nr));
+        if (!nr) return -1;
+        res->match_rules = nr;
+        res->cap_matches = nc;
+    }
+    ll_match *m = &res->matches[res->n_matches];
+    res->match_rules[res->n_matches] = rm->rule;
+    res->n_matches++;
+    memset(m, 0, sizeof(*m));
+    m->struct_size = sizeof(*m);
+    m->abi_version = LL_ABI_VERSION;
+    m->rule_id = ll_arena_strdup(&res->arena, rm->rule_id ? rm->rule_id : rm->rule->full_id);
+    m->rule_name = ll_arena_strdup(&res->arena, rm->rule->name);
+    m->category_id = ll_arena_strdup(&res->arena, rm->rule->category_id);
+    m->category_name = ll_arena_strdup(&res->arena, rm->rule->category_name);
+    m->rule_url = rm->rule->url ? ll_arena_strdup(&res->arena, rm->rule->url) : NULL;
+    m->type = ll_arena_strdup(&res->arena, rm->rule->type);
+    m->message = ll_arena_strdup(&res->arena, rm->message);
+    m->short_message = ll_arena_strdup(&res->arena, rm->short_message);
+    m->from = rm->from;
+    m->to = rm->to;
+    compute_line_col(text, rm->from, &m->line, &m->column);
+    int is_english = lang && lang->code && strncmp(lang->code, "en", 2) == 0;
+    if (is_english) {
+        if (english_filter_suggestions(res, rm, text, opts, m) != 0) return -1;
+        const char *rid = rm->rule_id ? rm->rule_id : (rm->rule->full_id ? rm->rule->full_id : rm->rule->id);
+        if (rid && text_starts_with(rid, "EN_SIMPLE_REPLACE") &&
+            (text_ends_with(rid, "GRAMME") || text_ends_with(rid, "GRAMMES")))
+            m->type = ll_arena_strdup(&res->arena, "locale-violation");
+    } else {
+        size_t n_sug = rm->n_suggestions;
+        if (opts && opts->max_suggestions > 0 && n_sug > opts->max_suggestions)
+            n_sug = opts->max_suggestions;
+        if (n_sug > 0) {
+            const char **sug = (const char **)ll_arena_alloc(&res->arena, n_sug * sizeof(char *));
+            if (!sug) return -1;
+            for (size_t i = 0; i < n_sug; i++)
+                sug[i] = ll_arena_strdup(&res->arena, rm->suggestions[i]);
+            m->suggestions = sug;
+            m->suggestion_count = n_sug;
+        }
+    }
+    return 0;
+}
+
+static int rule_id_in_list(const ll_rule *r, const char *const *list, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (!list[i]) continue;
+        if ((r->id && strcmp(list[i], r->id) == 0) ||
+            (r->full_id && strcmp(list[i], r->full_id) == 0))
+            return 1;
+    }
+    return 0;
+}
+
+static int rule_category_in_list(const ll_rule *r, const char *const *list, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (!list[i]) continue;
+        if ((r->category_id && strcmp(list[i], r->category_id) == 0) ||
+            (r->category_name && strcmp(list[i], r->category_name) == 0))
+            return 1;
+    }
+    return 0;
+}
+
+static int rule_selected(const ll_rule *r, ll_language *lang, const ll_check_options *opts) {
+    if (!r) return 0;
+    if (opts && opts->only_rule_full_id && *opts->only_rule_full_id)
+        return strcmp(r->full_id, opts->only_rule_full_id) == 0;
+    if (r->unsupported && *r->unsupported) return 0;
+    if (r->has_filter && !ll_filter_is_supported(lang, r->filter_class) &&
+        !(opts && opts->include_filtered))
+        return 0;
+    if (r->default_off && !(opts && opts->include_disabled)) return 0;
+    if (r->picky && !opts_include_picky(opts)) return 0;
+    if (opts) {
+        if (opts->rules && opts->rule_count > 0 && !rule_id_in_list(r, opts->rules, opts->rule_count))
+            return 0;
+        if (opts->exclude_rules && opts->exclude_rule_count > 0 &&
+            rule_id_in_list(r, opts->exclude_rules, opts->exclude_rule_count))
+            return 0;
+        if (opts->categories && opts->category_count > 0 &&
+            !rule_category_in_list(r, opts->categories, opts->category_count))
+            return 0;
+        if (opts->exclude_categories && opts->exclude_category_count > 0 &&
+            rule_category_in_list(r, opts->exclude_categories, opts->exclude_category_count))
+            return 0;
+    }
+    return 1;
+}
+
+/* Java: s1.indexOf("\n") > 0 && s2.indexOf("\n") > 0 and
+ * s2.split("\n")[1].equals(s1.split("\n")[0]). */
+static int newline_merge_suggestions(const char *s1, const char *s2) {
+    const char *n1 = strchr(s1, '\n');
+    const char *n2 = strchr(s2, '\n');
+    if (!n1 || n1 == s1 || !n2 || n2 == s2) return 0;
+    size_t l1 = (size_t)(n1 - s1);
+    const char *p2 = n2 + 1;
+    const char *n2b = strchr(p2, '\n');
+    size_t l2 = n2b ? (size_t)(n2b - p2) : strlen(p2);
+    return l2 == l1 && l2 > 0 && memcmp(p2, s1, l1) == 0;
+}
+
+/* Stable merge sort by from position (RuleMatch.compareTo only compares from). */
+static int sort_matches_by_from(ll_result *res) {
+    size_t n = res->n_matches;
+    if (n < 2) return 0;
+    ll_match *tmpm = (ll_match *)malloc(n * sizeof(ll_match));
+    const ll_rule **tmpr = (const ll_rule **)malloc(n * sizeof(*tmpr));
+    if (!tmpm || !tmpr) {
+        free(tmpm);
+        free(tmpr);
+        return -1;
+    }
+    ll_match *srcm = res->matches, *dstm = tmpm;
+    const ll_rule **srcr = res->match_rules, **dstr = tmpr;
+    for (size_t width = 1; width < n; width *= 2) {
+        for (size_t i = 0; i < n; i += 2 * width) {
+            size_t mid = i + width < n ? i + width : n;
+            size_t end = i + 2 * width < n ? i + 2 * width : n;
+            size_t a = i, b = mid, k = i;
+            while (a < mid && b < end) {
+                if (srcm[a].from <= srcm[b].from) {
+                    dstm[k] = srcm[a];
+                    dstr[k] = srcr[a];
+                    a++;
+                } else {
+                    dstm[k] = srcm[b];
+                    dstr[k] = srcr[b];
+                    b++;
+                }
+                k++;
+            }
+            while (a < mid) {
+                dstm[k] = srcm[a];
+                dstr[k] = srcr[a];
+                a++;
+                k++;
+            }
+            while (b < end) {
+                dstm[k] = srcm[b];
+                dstr[k] = srcr[b];
+                b++;
+                k++;
+            }
+        }
+        ll_match *tm = srcm;
+        srcm = dstm;
+        dstm = tm;
+        const ll_rule **tr = srcr;
+        srcr = dstr;
+        dstr = tr;
+    }
+    if (srcm != res->matches) {
+        memcpy(res->matches, srcm, n * sizeof(ll_match));
+        memcpy(res->match_rules, srcr, n * sizeof(*srcr));
+    }
+    free(tmpm);
+    free(tmpr);
+    return 0;
+}
+
+/* SameRuleGroupFilter: for overlapping matches of the same base rule id,
+ * keep the first in from-sorted order. */
+static void filter_same_rule_group(ll_result *res) {
+    size_t n = res->n_matches, out = 0, i = 0;
+    while (i < n) {
+        const ll_match *m = &res->matches[i];
+        const ll_rule *mr = res->match_rules[i];
+        size_t j = i;
+        while (j + 1 < n) {
+            const ll_match *nx = &res->matches[j + 1];
+            const ll_rule *nr = res->match_rules[j + 1];
+            int overlaps = m->from <= nx->to && m->to >= nx->from;
+            int same = mr && nr && mr->id && nr->id && strcmp(mr->id, nr->id) == 0;
+            if (!(overlaps && same)) break;
+            j++;
+        }
+        if (out != i) {
+            res->matches[out] = res->matches[i];
+            res->match_rules[out] = res->match_rules[i];
+        }
+        out++;
+        i = j + 1;
+    }
+    res->n_matches = out;
+}
+
+static long long match_filter_priority(const ll_language *lang, const ll_rule *r) {
+    long long p = ll_rule_priority(lang, r);
+    if (r && r->picky && p != -2147483648LL) p -= 2147473648LL;
+    return p;
+}
+
+/* CleanOverlappingFilter (LanguageTool 6.6). */
+static void filter_overlapping(ll_result *res, const ll_language *lang) {
+    size_t n = res->n_matches, out = 0;
+    size_t prev = (size_t)-1;
+    for (size_t i = 0; i < n; i++) {
+        if (prev == (size_t)-1) {
+            prev = i;
+            continue;
+        }
+        const ll_match *m = &res->matches[i];
+        const ll_match *p = &res->matches[prev];
+        int is_comma = 0;
+        if (m->suggestion_count > 0 && p->suggestion_count > 0) {
+            const char *s1 = m->suggestions[0];
+            const char *s2 = p->suggestions[0];
+            if (s1 && s2) {
+                if (m->from == p->to && text_ends_with(s2, ",") && text_starts_with(s1, ","))
+                    is_comma = 1;
+                if (!is_comma && m->from == p->to + 1 &&
+                    newline_merge_suggestions(s1, s2))
+                    is_comma = 1;
+            }
+        }
+        if (m->from >= p->to && !is_comma) {
+            if (out != prev) {
+                res->matches[out] = res->matches[prev];
+                res->match_rules[out] = res->match_rules[prev];
+            }
+            out++;
+            prev = i;
+        } else {
+            long long prio_m = match_filter_priority(lang, res->match_rules[i]);
+            long long prio_p = match_filter_priority(lang, res->match_rules[prev]);
+            if (prio_m == prio_p) {
+                prio_m = (long long)(m->to - m->from);
+                prio_p = (long long)(p->to - p->from);
+            }
+            if (prio_m == prio_p) prio_m++;
+            if (prio_m > prio_p) prev = i;
+        }
+    }
+    if (prev != (size_t)-1) {
+        if (out != prev) {
+            res->matches[out] = res->matches[prev];
+            res->match_rules[out] = res->match_rules[prev];
+        }
+        out++;
+    }
+    res->n_matches = out;
+}
+
+static int check_cancelled(const ll_check_options *opts) {
+    return opts && opts->cancel && opts->cancel(opts->cancel_user_data);
+}
+
+/* Returns 0 ok, -1 OOM, -2 cancelled. */
+static int append_matches(ll_result *res, const ll_language *lang, ll_rule_match_vec *rms,
+                          const char *text, const ll_check_options *opts) {
+    for (size_t mi = 0; mi < rms->n; mi++) {
+        if (result_add_match(res, lang, &rms->items[mi], text, opts) != 0) return -1;
+    }
+    return 0;
+}
+
+/* Native (Java-style) rules run first, in registration order, matching
+ * LanguageTool's active-rule order. Text-level rules are evaluated once over
+ * all sentences at their position in the native rule list. */
+static int run_native_rules(ll_language *lang, ll_sentence *sentences, size_t n_sentences,
+                            const char *text, const ll_check_options *opts, ll_result *res) {
+    for (size_t ni = 0; ni < lang->n_native_rules; ni++) {
+        ll_native_rule *nr = &lang->native_rules[ni];
+        if (!rule_selected(&nr->rule, lang, opts)) continue;
+        if (nr->text_match) {
+            if (check_cancelled(opts)) return -2;
+            ll_rule_match_vec rms = {0};
+            if (nr->text_match(lang, &nr->rule, text, sentences, n_sentences, &rms) != 0) {
+                ll_rule_match_vec_free(&rms);
+                return -1;
+            }
+            int rc = append_matches(res, lang, &rms, text, opts);
+            ll_rule_match_vec_free(&rms);
+            if (rc != 0) return -1;
+        } else {
+            for (size_t si = 0; si < n_sentences; si++) {
+                if (check_cancelled(opts)) return -2;
+                ll_rule_match_vec rms = {0};
+                if (nr->match(lang, &nr->rule, sentences[si].tokens, sentences[si].n_tokens,
+                              text, &rms) != 0) {
+                    ll_rule_match_vec_free(&rms);
+                    return -1;
+                }
+                int rc = append_matches(res, lang, &rms, text, opts);
+                ll_rule_match_vec_free(&rms);
+                if (rc != 0) return -1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int run_spelling_sentence(ll_language *lang, ll_sentence *s, const char *text,
+                                 const ll_check_options *opts, ll_result *res) {
+    ll_rule *spelling_rule = ll_spelling_rule_get(lang);
+    if (!spelling_rule || (opts && !opts->include_spelling) ||
+        !rule_selected(spelling_rule, lang, opts))
+        return 0;
+    if (check_cancelled(opts)) return -2;
+    ll_rule_match_vec rms = {0};
+    ll_spelling_match_sentence(lang, s->tokens, s->n_tokens, text, &rms);
+    int rc = append_matches(res, lang, &rms, text, opts);
+    ll_rule_match_vec_free(&rms);
+    return rc != 0 ? -1 : 0;
+}
+
+void ll_grammar_set_repetition_short(ll_grammar *g, ll_arena *arena, const char *text) {
+    if (!g || !arena || !text) return;
+    for (size_t i = 0; i < g->n_rules; i++) {
+        ll_rule *r = &g->rules[i];
+        if (r->min_prev_matches <= 0 || r->short_msg.n_items > 0) continue;
+        ll_tpl_item *it = (ll_tpl_item *)ll_arena_alloc(arena, sizeof(ll_tpl_item));
+        if (!it) continue;
+        memset(it, 0, sizeof(*it));
+        it->kind = LL_TPL_TEXT;
+        it->text = ll_arena_strdup(arena, text);
+        r->short_msg.items = it;
+        r->short_msg.n_items = 1;
+    }
+}
+
+static void rm_vec_stable_sort_by_from(ll_rule_match_vec *v) {
+    for (size_t i = 1; i < v->n; i++) {
+        ll_rule_match key = v->items[i];
+        size_t j = i;
+        while (j > 0 && v->items[j - 1].from > key.from) {
+            v->items[j] = v->items[j - 1];
+            j--;
+        }
+        v->items[j] = key;
+    }
+}
+
+/* LanguageTool RepeatedPatternRuleTransformer: rules with min_prev_matches > 0
+ * are grouped by base rule id and behave as a text-level rule over all
+ * sentences. Per sentence, wrapped rules are matched, sorted and filtered by
+ * SameRuleGroupFilter; across sentences, a match is only reported when at
+ * least min_prev_matches earlier matches occurred and the distance over the
+ * last min_prev_matches matches is strictly below distance_tokens (default
+ * 60 * min_prev_matches). */
+static int run_repeated_rules(ll_language *lang, ll_sentence *sentences, size_t n_sentences,
+                              const char *text, const ll_check_options *opts, ll_result *res) {
+    size_t nr = lang->grammar.n_rules;
+    for (size_t ri = 0; ri < nr; ri++) {
+        ll_rule *first = &lang->grammar.rules[ri];
+        if (first->min_prev_matches <= 0 || !first->id) continue;
+        int earlier = 0;
+        for (size_t k = 0; k < ri; k++) {
+            ll_rule *prev = &lang->grammar.rules[k];
+            if (prev->min_prev_matches > 0 && prev->id && strcmp(prev->id, first->id) == 0) {
+                earlier = 1;
+                break;
+            }
+        }
+        if (earlier) continue;
+        int any_selected = 0;
+        for (size_t k = ri; k < nr; k++) {
+            ll_rule *r = &lang->grammar.rules[k];
+            if (r->min_prev_matches > 0 && r->id && strcmp(r->id, first->id) == 0 &&
+                rule_selected(r, lang, opts)) {
+                any_selected = 1;
+                break;
+            }
+        }
+        if (!any_selected) continue;
+        long long prev_from_token = 0;
+        int prev_matches = 0;
+        long long offset_tokens = 0;
+        long *distances = NULL;
+        size_t n_dist = 0, cap_dist = 0;
+        int oom = 0;
+        for (size_t si = 0; si < n_sentences && !oom; si++) {
+            if (check_cancelled(opts)) {
+                free(distances);
+                return -2;
+            }
+            ll_sentence *s = &sentences[si];
+            ll_rule_match_vec sm = {0};
+            for (size_t k = ri; k < nr; k++) {
+                ll_rule *r = &lang->grammar.rules[k];
+                if (r->min_prev_matches <= 0 || !r->id || strcmp(r->id, first->id) != 0) continue;
+                if (!rule_selected(r, lang, opts)) continue;
+                ll_rule_match_vec rms = {0};
+                ll_rule_match_sentence_ex(r, s->tokens, s->n_tokens, s->pre_tokens,
+                                          s->n_pre_tokens, text, lang, &rms);
+                size_t mi = 0;
+                for (; mi < rms.n; mi++) {
+                    if (sm.n == sm.cap) {
+                        size_t nc = sm.cap ? sm.cap * 2 : 8;
+                        ll_rule_match *ni = (ll_rule_match *)realloc(sm.items, nc * sizeof(*ni));
+                        if (!ni) { oom = 1; break; }
+                        sm.items = ni;
+                        sm.cap = nc;
+                    }
+                    sm.items[sm.n++] = rms.items[mi];
+                }
+                if (oom) {
+                    for (size_t k2 = mi; k2 < rms.n; k2++)
+                        ll_rule_match_free_one(&rms.items[k2]);
+                }
+                free(rms.items);
+                if (oom) break;
+            }
+            if (oom) {
+                for (size_t mi = 0; mi < sm.n; mi++) ll_rule_match_free_one(&sm.items[mi]);
+                free(sm.items);
+                free(distances);
+                return -1;
+            }
+            if (sm.n > 1) {
+                rm_vec_stable_sort_by_from(&sm);
+                size_t w = 0, i = 0;
+                while (i < sm.n) {
+                    ll_rule_match *m = &sm.items[i];
+                    if (w != i) sm.items[w] = sm.items[i];
+                    w++;
+                    size_t j = i + 1;
+                    while (j < sm.n && m->from <= sm.items[j].to && m->to >= sm.items[j].from) {
+                        ll_rule_match_free_one(&sm.items[j]);
+                        j++;
+                    }
+                    i = j;
+                }
+                sm.n = w;
+            }
+            size_t processed = 0;
+            while (processed < sm.n) {
+                ll_rule_match *m = &sm.items[processed];
+                long long from_token = 0;
+                while (from_token < (long long)s->n_tokens &&
+                       s->tokens[from_token].start < m->from)
+                    from_token++;
+                from_token += offset_tokens;
+                ll_rule *mr = m->rule;
+                int min_prev = mr->min_prev_matches > 0 ? mr->min_prev_matches : 1;
+                int max_distance = mr->distance_tokens;
+                if (max_distance < 1) max_distance = 60 * min_prev;
+                if (n_dist == cap_dist) {
+                    size_t nc = cap_dist ? cap_dist * 2 : 16;
+                    long *nd = (long *)realloc(distances, nc * sizeof(long));
+                    if (!nd) { oom = 1; break; }
+                    distances = nd;
+                    cap_dist = nc;
+                }
+                distances[n_dist++] = (long)(from_token - prev_from_token);
+                int keep = 0;
+                if (prev_matches >= min_prev) {
+                    long long sum = 0;
+                    size_t cnt = 0;
+                    while (cnt < (size_t)min_prev && cnt < n_dist) {
+                        sum += distances[n_dist - 1 - cnt];
+                        cnt++;
+                    }
+                    keep = sum < max_distance;
+                }
+                if (keep) {
+                    if (result_add_match(res, lang, m, text, opts) != 0) {
+                        ll_rule_match_free_one(m);
+                        processed++;
+                        oom = 1;
+                        break;
+                    }
+                }
+                ll_rule_match_free_one(m);
+                processed++;
+                prev_from_token = from_token;
+                prev_matches++;
+            }
+            for (size_t mi = processed; mi < sm.n; mi++)
+                ll_rule_match_free_one(&sm.items[mi]);
+            free(sm.items);
+            if (oom) {
+                free(distances);
+                return -1;
+            }
+            if (s->n_tokens > 0) offset_tokens += (long long)(s->n_tokens - 1);
+        }
+        free(distances);
+        if (oom) return -1;
+    }
+    return 0;
+}
+
+/* Grammar and spelling rules. Spelling runs before grammar for Spanish,
+ * Italian, Slovak and Romanian, and after grammar for English, mirroring
+ * LanguageTool's active rule order. */
+static int run_grammar_rules(ll_language *lang, ll_sentence *sentences, size_t n_sentences,
+                             const char *text, const ll_check_options *opts, ll_result *res) {
+    int spelling_before = !(lang->code && strncmp(lang->code, "en", 2) == 0);
+    size_t nr = lang->grammar.n_rules;
+    for (size_t si = 0; si < n_sentences; si++) {
+        if (check_cancelled(opts)) return -2;
+        ll_sentence *s = &sentences[si];
+        if (spelling_before) {
+            int rc = run_spelling_sentence(lang, s, text, opts, res);
+            if (rc != 0) return rc;
+        }
+        uint8_t *run = NULL;
+        uint64_t *masks = NULL;
+        size_t mask_words = 0;
+        if (nr > 0) {
+            run = (uint8_t *)calloc(nr, 1);
+            if (!run) return -1;
+            if (lang->rule_index) {
+                mask_words = (s->n_tokens + 63) / 64;
+                if (mask_words > 0 && nr <= (size_t)-1 / mask_words / sizeof(uint64_t))
+                    masks = (uint64_t *)calloc(nr * mask_words, sizeof(uint64_t));
+                ll_rule_index_mark_masks(lang, s, run, masks, mask_words);
+            } else {
+                memset(run, 1, nr);
+            }
+        }
+        for (size_t ri = 0; ri < nr; ri++) {
+            if (run && !run[ri]) continue;
+            ll_rule *r = &lang->grammar.rules[ri];
+            if (r->min_prev_matches > 0) continue;
+            if (!rule_selected(r, lang, opts)) continue;
+            if (check_cancelled(opts)) {
+                free(masks);
+                free(run);
+                return -2;
+            }
+            ll_rule_match_vec rms = {0};
+            const uint64_t *mask = NULL;
+            size_t mwords = 0;
+            if (masks && lang->rule_index && !ll_rule_index_rule_always(lang, ri)) {
+                mask = masks + ri * mask_words;
+                mwords = mask_words;
+            }
+            ll_rule_match_sentence_ex_masked(r, s->tokens, s->n_tokens, s->pre_tokens,
+                                             s->n_pre_tokens, text, lang, &rms, mask, mwords);
+            int rc = append_matches(res, lang, &rms, text, opts);
+            ll_rule_match_vec_free(&rms);
+            if (rc != 0) {
+                free(masks);
+                free(run);
+                return -1;
+            }
+        }
+        free(masks);
+        free(run);
+        if (!spelling_before) {
+            int rc = run_spelling_sentence(lang, s, text, opts, res);
+            if (rc != 0) return rc;
+        }
+    }
+    return run_repeated_rules(lang, sentences, n_sentences, text, opts, res);
+}
+
+static int check_impl(ll_engine *engine, const char *lang_code, const char *text,
+                      size_t text_len, const ll_check_options *opts, ll_result **out,
+                      int single_sentence) {
+    clear_last_error();
+    if (out) *out = NULL;
+    if (!engine || !lang_code || !text || !out) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_check_options(opts);
+    if (v != LL_OK) return v;
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    if (opts && opts->max_text_bytes > 0 && text_len > opts->max_text_bytes) {
+        set_last_error("text length %zu exceeds limit %zu", text_len, opts->max_text_bytes);
+        return LL_ERROR_TEXT_TOO_LARGE;
+    }
+    if (check_cancelled(opts)) {
+        set_last_error("check cancelled");
+        return LL_ERROR_CANCELLED;
+    }
+    ll_result *res = (ll_result *)calloc(1, sizeof(ll_result));
+    if (!res) {
+        set_last_error("out of memory");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    ll_arena_init(&res->arena);
+    char err[512] = {0};
+    int rc = 0;
+    if (single_sentence) {
+        ll_sentence s;
+        memset(&s, 0, sizeof(s));
+        if (ll_analyze_single_sentence(lang, text, &s, err, sizeof(err)) != 0) {
+            set_last_error("%s", err[0] ? err : "analysis failed");
+            ll_sentence_free(&s);
+            ll_result_free(res);
+            return LL_ERROR_CHECK_FAILED;
+        }
+        rc = run_native_rules(lang, &s, 1, text, opts, res);
+        if (rc == 0) rc = run_grammar_rules(lang, &s, 1, text, opts, res);
+        ll_sentence_free(&s);
+    } else {
+        ll_sentence_vec sentences = {0};
+        if (ll_analyze_text_internal(engine, lang, text, &sentences, err, sizeof(err)) != 0) {
+            set_last_error("%s", err[0] ? err : "analysis failed");
+            ll_sentence_vec_free(&sentences);
+            ll_result_free(res);
+            return LL_ERROR_CHECK_FAILED;
+        }
+        rc = run_native_rules(lang, sentences.items, sentences.n, text, opts, res);
+        if (rc == 0)
+            rc = run_grammar_rules(lang, sentences.items, sentences.n, text, opts, res);
+        ll_sentence_vec_free(&sentences);
+    }
+    if (rc == -2) {
+        set_last_error("check cancelled");
+        ll_result_free(res);
+        return LL_ERROR_CANCELLED;
+    }
+    if (rc != 0) {
+        set_last_error("out of memory");
+        ll_result_free(res);
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    if (res->n_matches > 1) {
+        if (sort_matches_by_from(res) != 0) {
+            set_last_error("out of memory");
+            ll_result_free(res);
+            return LL_ERROR_OUT_OF_MEMORY;
+        }
+        filter_same_rule_group(res);
+        if (!opts_keep_overlapping_matches(opts)) filter_overlapping(res, lang);
+    }
+    *out = res;
+    return LL_OK;
+}
+
+int ll_check(ll_engine *engine, const char *lang_code, const char *text,
+             const ll_check_options *opts, ll_result **out) {
+    size_t len = text ? strlen(text) : 0;
+    return check_impl(engine, lang_code, text, len, opts, out, 0);
+}
+
+static int copy_text(const char *text, size_t text_len, char **out) {
+    if (!text) return LL_ERROR_INVALID_ARGUMENT;
+    if (memchr(text, '\0', text_len) != NULL) {
+        set_last_error("text must not contain embedded NUL bytes");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    char *buf = (char *)malloc(text_len + 1);
+    if (!buf) {
+        set_last_error("out of memory");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    memcpy(buf, text, text_len);
+    buf[text_len] = '\0';
+    *out = buf;
+    return LL_OK;
+}
+
+int ll_check_text(ll_engine *engine, const char *lang_code, const char *text, size_t text_len,
+                  const ll_check_options *opts, ll_result **out) {
+    clear_last_error();
+    if (out) *out = NULL;
+    if (!engine || !lang_code || !text || !out) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_check_options(opts);
+    if (v != LL_OK) return v;
+    if (opts && opts->max_text_bytes > 0 && text_len > opts->max_text_bytes) {
+        set_last_error("text length %zu exceeds limit %zu", text_len, opts->max_text_bytes);
+        return LL_ERROR_TEXT_TOO_LARGE;
+    }
+    char *buf = NULL;
+    int rc = copy_text(text, text_len, &buf);
+    if (rc != LL_OK) return rc;
+    rc = check_impl(engine, lang_code, buf, text_len, opts, out, 0);
+    free(buf);
+    return rc;
+}
+
+int ll_check_sentence(ll_engine *engine, const char *lang_code, const char *text,
+                      const ll_check_options *opts, ll_result **out) {
+    size_t len = text ? strlen(text) : 0;
+    return check_impl(engine, lang_code, text, len, opts, out, 1);
+}
+
+int ll_check_sentence_text(ll_engine *engine, const char *lang_code, const char *text,
+                           size_t text_len, const ll_check_options *opts, ll_result **out) {
+    clear_last_error();
+    if (out) *out = NULL;
+    if (!engine || !lang_code || !text || !out) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_check_options(opts);
+    if (v != LL_OK) return v;
+    if (opts && opts->max_text_bytes > 0 && text_len > opts->max_text_bytes) {
+        set_last_error("text length %zu exceeds limit %zu", text_len, opts->max_text_bytes);
+        return LL_ERROR_TEXT_TOO_LARGE;
+    }
+    char *buf = NULL;
+    int rc = copy_text(text, text_len, &buf);
+    if (rc != LL_OK) return rc;
+    rc = check_impl(engine, lang_code, buf, text_len, opts, out, 1);
+    free(buf);
+    return rc;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public token/sentence analysis API                                 */
+/* ------------------------------------------------------------------ */
+
+struct ll_analysis {
+    ll_arena arena;
+    ll_sentence_vec sentences;
+    ll_analysis_sentence *pub_sentences;
+    size_t n_sentences;
+    ll_analysis_token *pub_tokens;
+    size_t n_tokens;
+};
+
+static int analysis_tag_is_synthetic(const char *pos) {
+    if (!pos) return 0;
+    return strcmp(pos, "SENT_START") == 0 || strcmp(pos, "SENT_END") == 0 ||
+           strcmp(pos, "PARA_END") == 0;
+}
+
+static void analysis_advance(const char *text, size_t *pos, size_t target,
+                             size_t *line, size_t *col) {
+    size_t len = strlen(text);
+    if (target > len) target = len;
+    while (*pos < target) {
+        uint32_t cp;
+        size_t n = ll_utf8_decode(text + *pos, &cp);
+        if (n == 0) break;
+        if (*pos + n > target) break;
+        if (cp == '\n') {
+            (*line)++;
+            *col = 1;
+        } else {
+            (*col)++;
+        }
+        *pos += n;
+    }
+}
+
+static int analysis_build(ll_analysis *a, const char *text) {
+    size_t max_tokens = 0;
+    for (size_t i = 0; i < a->sentences.n; i++) max_tokens += a->sentences.items[i].n_tokens;
+    a->n_sentences = a->sentences.n;
+    if (a->n_sentences > 0) {
+        a->pub_sentences = (ll_analysis_sentence *)ll_arena_calloc(
+            &a->arena, a->n_sentences * sizeof(ll_analysis_sentence));
+        if (!a->pub_sentences) return -1;
+    }
+    if (max_tokens > 0) {
+        a->pub_tokens = (ll_analysis_token *)ll_arena_calloc(
+            &a->arena, max_tokens * sizeof(ll_analysis_token));
+        if (!a->pub_tokens) return -1;
+    }
+    size_t scan_pos = 0, line = 1, col = 1;
+    for (size_t si = 0; si < a->n_sentences; si++) {
+        const ll_sentence *s = &a->sentences.items[si];
+        ll_analysis_sentence *ps = &a->pub_sentences[si];
+        ps->struct_size = sizeof(*ps);
+        ps->abi_version = LL_ABI_VERSION;
+        ps->reserved = 0;
+        ps->start = s->start;
+        ps->end = s->end;
+        ps->token_start = a->n_tokens;
+        size_t first_tok = a->n_tokens;
+        for (size_t ti = 0; ti < s->n_tokens; ti++) {
+            const ll_token *tok = &s->tokens[ti];
+            if (tok->sent_start) continue;
+            ll_analysis_token *pt = &a->pub_tokens[a->n_tokens];
+            pt->struct_size = sizeof(*pt);
+            pt->abi_version = LL_ABI_VERSION;
+            pt->reserved = 0;
+            pt->text = tok->text;
+            pt->start = tok->start;
+            pt->end = tok->end;
+            analysis_advance(text, &scan_pos, tok->start, &line, &col);
+            pt->line = line;
+            pt->column = col;
+            pt->sentence_index = si;
+            size_t nr = 0;
+            for (size_t ri = 0; ri < tok->n_readings; ri++)
+                if (!analysis_tag_is_synthetic(tok->readings[ri].pos)) nr++;
+            if (nr > 0) {
+                ll_analysis_reading *arr = (ll_analysis_reading *)ll_arena_calloc(
+                    &a->arena, nr * sizeof(ll_analysis_reading));
+                if (!arr) return -1;
+                size_t w = 0;
+                for (size_t ri = 0; ri < tok->n_readings; ri++) {
+                    const ll_reading *rd = &tok->readings[ri];
+                    if (analysis_tag_is_synthetic(rd->pos)) continue;
+                    arr[w].struct_size = sizeof(arr[w]);
+                    arr[w].abi_version = LL_ABI_VERSION;
+                    arr[w].reserved = 0;
+                    arr[w].token = rd->token;
+                    arr[w].lemma = rd->lemma;
+                    arr[w].pos = rd->pos;
+                    w++;
+                }
+                pt->readings = arr;
+                pt->reading_count = nr;
+            }
+            a->n_tokens++;
+        }
+        ps->token_count = a->n_tokens - first_tok;
+        if (ps->token_count > 0) {
+            a->pub_tokens[first_tok].sentence_start = 1;
+            a->pub_tokens[a->n_tokens - 1].sentence_end = 1;
+        }
+    }
+    return 0;
+}
+
+static int analyze_impl(ll_engine *engine, const char *lang_code, const char *text,
+                        size_t text_len, ll_analysis **out) {
+    clear_last_error();
+    if (out) *out = NULL;
+    if (!engine || !lang_code || !text || !out) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    (void)text_len;
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    ll_analysis *a = (ll_analysis *)calloc(1, sizeof(*a));
+    if (!a) {
+        set_last_error("out of memory");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    ll_arena_init(&a->arena);
+    char err[512] = {0};
+    if (ll_analyze_text_internal(engine, lang, text, &a->sentences, err, sizeof(err)) != 0) {
+        set_last_error("%s", err[0] ? err : "analysis failed");
+        ll_sentence_vec_free(&a->sentences);
+        ll_arena_free(&a->arena);
+        free(a);
+        return LL_ERROR_CHECK_FAILED;
+    }
+    if (analysis_build(a, text) != 0) {
+        set_last_error("out of memory");
+        ll_sentence_vec_free(&a->sentences);
+        ll_arena_free(&a->arena);
+        free(a);
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    *out = a;
+    return LL_OK;
+}
+
+int ll_analyze(ll_engine *engine, const char *lang_code, const char *text, ll_analysis **out) {
+    size_t len = text ? strlen(text) : 0;
+    return analyze_impl(engine, lang_code, text, len, out);
+}
+
+int ll_analyze_text(ll_engine *engine, const char *lang_code, const char *text, size_t text_len,
+                    ll_analysis **out) {
+    clear_last_error();
+    if (out) *out = NULL;
+    if (!engine || !lang_code || !text || !out) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    char *buf = NULL;
+    int rc = copy_text(text, text_len, &buf);
+    if (rc != LL_OK) return rc;
+    rc = analyze_impl(engine, lang_code, buf, text_len, out);
+    free(buf);
+    return rc;
+}
+
+void ll_analysis_free(ll_analysis *analysis) {
+    if (!analysis) return;
+    ll_sentence_vec_free(&analysis->sentences);
+    ll_arena_free(&analysis->arena);
+    free(analysis);
+}
+
+int ll_analysis_sentence_count(const ll_analysis *analysis, size_t *count) {
+    clear_last_error();
+    if (!analysis || !count) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    *count = analysis->n_sentences;
+    return LL_OK;
+}
+
+int ll_analysis_sentence_get(const ll_analysis *analysis, size_t index,
+                             ll_analysis_sentence *out) {
+    clear_last_error();
+    if (!analysis) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_struct(out, out ? out->struct_size : 0, out ? out->abi_version : 0,
+                            sizeof(*out), "ll_analysis_sentence");
+    if (v != LL_OK) return v;
+    if (index >= analysis->n_sentences) {
+        set_last_error("sentence index %zu out of range (count %zu)", index, analysis->n_sentences);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    *out = analysis->pub_sentences[index];
+    return LL_OK;
+}
+
+int ll_analysis_token_count(const ll_analysis *analysis, size_t *count) {
+    clear_last_error();
+    if (!analysis || !count) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    *count = analysis->n_tokens;
+    return LL_OK;
+}
+
+int ll_analysis_token_get(const ll_analysis *analysis, size_t index, ll_analysis_token *out) {
+    clear_last_error();
+    if (!analysis) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    int v = validate_struct(out, out ? out->struct_size : 0, out ? out->abi_version : 0,
+                            sizeof(*out), "ll_analysis_token");
+    if (v != LL_OK) return v;
+    if (index >= analysis->n_tokens) {
+        set_last_error("token index %zu out of range (count %zu)", index, analysis->n_tokens);
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    *out = analysis->pub_tokens[index];
+    return LL_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public speller API                                                 */
+/* ------------------------------------------------------------------ */
+
+int ll_engine_get_speller(ll_engine *engine, const char *lang_code, ll_speller **out) {
+    clear_last_error();
+    if (out) *out = NULL;
+    if (!engine || !lang_code || !out) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    ll_language *lang = find_lang(engine, lang_code);
+    if (!lang || !lang->loaded) {
+        set_last_error("language not loaded: %s", lang_code);
+        return LL_ERROR_LANGUAGE_NOT_LOADED;
+    }
+    if (!lang->speller) {
+        set_last_error("language %s has no speller", lang_code);
+        return LL_ERROR_NOT_SUPPORTED;
+    }
+    ll_speller_set_language(lang->speller, lang);
+    *out = lang->speller;
+    return LL_OK;
+}
+
+int ll_speller_check(const ll_speller *speller, const char *word, int *misspelled) {
+    clear_last_error();
+    if (!speller || !word || !misspelled) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    *misspelled = ll_speller_check_word(speller, word) ? 1 : 0;
+    return LL_OK;
+}
+
+int ll_speller_suggest(const ll_speller *speller, const char *word, size_t max_suggestions,
+                       char ***suggestions, size_t *count) {
+    clear_last_error();
+    if (suggestions) *suggestions = NULL;
+    if (count) *count = 0;
+    if (!speller || !word || !suggestions || !count) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    ll_strvec v = {0};
+    ll_speller_suggest_words(speller, word, &v);
+    size_t n = v.n;
+    if (max_suggestions > 0 && n > max_suggestions) n = max_suggestions;
+    char **arr = NULL;
+    if (n > 0) {
+        arr = (char **)calloc(n, sizeof(char *));
+        if (!arr) {
+            ll_strvec_free(&v);
+            set_last_error("out of memory");
+            return LL_ERROR_OUT_OF_MEMORY;
+        }
+        for (size_t i = 0; i < n; i++) {
+            arr[i] = strdup(v.items[i]);
+            if (!arr[i]) {
+                for (size_t k = 0; k < i; k++) free(arr[k]);
+                free(arr);
+                ll_strvec_free(&v);
+                set_last_error("out of memory");
+                return LL_ERROR_OUT_OF_MEMORY;
+            }
+        }
+    }
+    ll_strvec_free(&v);
+    *suggestions = arr;
+    *count = n;
+    return LL_OK;
+}
+
+void ll_suggestions_free(char **suggestions, size_t count) {
+    if (!suggestions) return;
+    for (size_t i = 0; i < count; i++) free(suggestions[i]);
+    free(suggestions);
+}
+
+int ll_speller_add_word(ll_speller *speller, const char *word) {
+    clear_last_error();
+    if (!speller || !word || !*word) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    if (ll_speller_add_personal_word(speller, word) != 0) {
+        set_last_error("out of memory");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    return LL_OK;
+}
+
+int ll_speller_remove_word(ll_speller *speller, const char *word) {
+    clear_last_error();
+    if (!speller || !word || !*word) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    ll_speller_remove_personal_word(speller, word);
+    return LL_OK;
+}
+
+int ll_speller_add_ignore_word(ll_speller *speller, const char *word) {
+    clear_last_error();
+    if (!speller || !word || !*word) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    if (!ll_speller_has_language_spelling(speller)) {
+        set_last_error("spelling rule not available");
+        return LL_ERROR_NOT_SUPPORTED;
+    }
+    if (ll_speller_add_ignore(speller, word) != 0) {
+        set_last_error("out of memory");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    return LL_OK;
+}
+
+int ll_speller_remove_ignore_word(ll_speller *speller, const char *word) {
+    clear_last_error();
+    if (!speller || !word || !*word) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    if (!ll_speller_has_language_spelling(speller)) {
+        set_last_error("spelling rule not available");
+        return LL_ERROR_NOT_SUPPORTED;
+    }
+    ll_speller_remove_ignore(speller, word);
+    return LL_OK;
+}
+
+int ll_speller_add_prohibit_word(ll_speller *speller, const char *word) {
+    clear_last_error();
+    if (!speller || !word || !*word) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    if (!ll_speller_has_language_spelling(speller)) {
+        set_last_error("spelling rule not available");
+        return LL_ERROR_NOT_SUPPORTED;
+    }
+    if (ll_speller_add_prohibit(speller, word) != 0) {
+        set_last_error("out of memory");
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    return LL_OK;
+}
+
+int ll_speller_remove_prohibit_word(ll_speller *speller, const char *word) {
+    clear_last_error();
+    if (!speller || !word || !*word) {
+        set_last_error("invalid argument");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
+    if (!ll_speller_has_language_spelling(speller)) {
+        set_last_error("spelling rule not available");
+        return LL_ERROR_NOT_SUPPORTED;
+    }
+    ll_speller_remove_prohibit(speller, word);
+    return LL_OK;
+}
+
+void ll_result_free(ll_result *result) {
+    if (!result) return;
+    ll_arena_free(&result->arena);
+    free(result->matches);
+    free(result->match_rules);
+    free(result);
+}
+
+size_t ll_result_count(const ll_result *result) { return result ? result->n_matches : 0; }
+
+const ll_match *ll_result_get(const ll_result *result, size_t index) {
+    if (!result || index >= result->n_matches) return NULL;
+    return &result->matches[index];
+}

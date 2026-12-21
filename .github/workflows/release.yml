@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  LL_DATA_REPO: liblanguage/liblanguage-data
+  LL_DATA_TAG: data-2026.12
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned language data
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LL_DATA_REPO }}
+          ref: ${{ env.LL_DATA_TAG }}
+          path: .data-repo
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libpcre2-dev libxml2-dev zlib1g-dev python3
+      - name: Install and verify language data
+        run: python3 scripts/fetch_data.py --repo .data-repo
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Build language bundles
+        run: |
+          mkdir -p dist
+          for lang in es gl it da sk ro en fr; do
+            ./build/ll-data bundle "data/$lang" "dist/$lang.llpack" --compress \
+              --language "$lang" --license "See data/$lang license files" \
+              --provenance "LanguageTool 6.6 data ($LL_DATA_TAG)" \
+              --source "https://github.com/languagetool-org/languagetool"
+          done
+      - name: Verify language bundles
+        run: |
+          for lang in es gl it da sk ro en fr; do
+            ./build/ll-conformance --lang "$lang" --data-dir "dist/$lang.llpack" --max-fail 1
+          done
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "liblanguage $TAG" --generate-notes
+          gh release upload "$TAG" dist/*.llpack --clobber

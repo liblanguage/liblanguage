@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "liblanguage"
+version = "0.2.0"
+description = "Python ctypes bindings for liblanguage, a native grammar-checking C library based on LanguageTool data"
+requires-python = ">=3.10"
+license = { text = "LGPL-2.1-or-later" }
+
+[tool.setuptools]
+py-modules = ["liblanguage"]

@@ -1,0 +1,12 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+datadir=${prefix}/@CMAKE_INSTALL_DATADIR@/liblanguage
+
+Name: liblanguage
+Description: Native portable grammar checking library based on LanguageTool data
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -llanguage
+Libs.private: @LL_PC_PRIVATE_LIBS@
+Cflags: -I${includedir}

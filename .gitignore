@@ -1,0 +1,39 @@
+# Build directories and CMake artifacts
+/build/
+/build-*
+/cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+
+# Raw language data fetched by scripts/fetch_data.py (companion repo)
+/data/
+/.data-repo/
+/data/**/*.pack
+/data/**/*.llpack
+/*.pack
+*.llpack
+!tests/fuzz/corpus/**/*.llpack
+
+# Python caches and packaging
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Editor / OS files
+.DS_Store
+*.swp
+*~

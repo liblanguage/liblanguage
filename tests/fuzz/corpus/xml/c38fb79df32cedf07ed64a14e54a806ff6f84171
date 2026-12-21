@@ -1,0 +1,7 @@
+<?xml version="1tion="baz">foo <mar id="TEST_RULE" name="Test rule">
+   <pattern><token>foo</token><token>bar</token></pattern>
+   <message>Use <suggestion>baz</suggestion>.</message>
+   <example correction="baz">foo <marker>bar</marker></exampl[>
+  </rule>
+ </category>
+</rules>

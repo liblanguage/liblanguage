@@ -1,0 +1,343 @@
+# liblanguage — Project Plan
+
+**Goal:** build **liblanguage**, a portable C library that provides native, Java-free grammar checking for multiple languages using LanguageTool's rules and dictionaries as the data source.
+
+**Current status:** Spanish (1650 rules, 6696/6696 examples including main `style.xml`), Galician (308 rules, 702/702 examples), Italian (141 rules, 275/275 examples), Danish (78 rules, 233/233 examples), Slovak (170 rules, 352/352 examples), Romanian (457 rules, 1154/1154 examples), English (6162 rules, 23381/23381 examples including main `style.xml` and `en-US` variant extras; `en-GB`/`en-AU`/`en-CA`/`en-NZ`/`en-ZA` variants also pass main style.xml and their variant extras) and French (6984 rules, 17872/17872 examples including main `style.xml`) pass full conformance with 0 skipped filters and 0 unsupported rules, both from XML and from compiled binary packs (version 3). Unit tests and ASan/LeakSanitizer runs are clean. All 108 LanguageTool 6.6 Java rules across the seven original base languages are implemented natively in C (68 unique IDs), including all spellers: Morfologik for Spanish, English variants, Italian, Slovak, Romanian and French (`FR_SPELLING_RULE`), and Hunspell for Galician and Danish via an optional dynamically loaded `libhunspell`. The main `style.xml` files for Spanish (31 rules), English (535 rules) and French (1673 rules) are imported and loaded as pattern rules, with `RepeatedPatternRuleTransformer` (`min_prev_matches`/`distance_tokens`) implemented for the 15 transformed `REP_*` style rules. The language-pack abstraction is in place (`src/lang/es/`, `src/lang/gl/`, `src/lang/it/`, `src/lang/da/`, `src/lang/sk/`, `src/lang/ro/`, `src/lang/en/`, `src/lang/fr/`); raw data lives in the companion `liblanguage-data` repository and is fetched/verified into ignored `data/` by `scripts/fetch_data.py`, installation installs those eight data packs, `ll-data` compiles versioned binary packs, GitHub Releases publish user-facing `.llpack` bundles, and the C API/CLI tools/Python bindings are available. After the performance pass, full conformance takes ~6 s for Spanish, ~27 s for English and ~35 s for French in Release. API v0.2 (ABI version 1) adds versioned structs, introspection, rule/category options, public speller API, explicit-length/sentence checks, cancellation/limits and a first-token/POS rule index for `ll_check`. See the progress log at the end of this document.
+
+## 1. Target Architecture (Summary)
+
+- **Name:** `liblanguage` (C library, C11, no Java).
+- **Core:** language-independent engine: data loading, rule model, pattern matcher, disambiguator actions, unifier, suggestion/synthesis pipeline, filter interface, SRX engine, conformance harness.
+- **Language packs:** per-language data + callbacks: tokenizer, token preparation, tag-word, chunker, abbreviation lookup, multitoken line preparation, additional tags, filter support/dispatch, SRX language code, multiword chunker flags; implemented packs: Spanish (`es`), Galician (`gl`), Italian (`it`), Danish (`da`), Slovak (`sk`), Romanian (`ro`), English (`en` + variants), French (`fr`).
+- **Dependencies:** PCRE2 (`libpcre2-8`), libxml2 (optional with `LL_USE_XML=OFF`), vendored `utf8proc`; optional `libhunspell` loaded at runtime with `dlopen` for Galician/Danish spelling; no GLib.
+- **Data:** original LanguageTool XML rules, entities, multiwords and Morfologik dictionaries remain the source of truth; `ll-data` compiles grammar/disambiguation XML into versioned binary packs (`grammar.pack`, `disambiguation.pack`) that language loaders prefer at runtime for faster startup, smaller memory footprint and no runtime XML parsing, falling back to XML when packs are absent.
+- **Public API:** opaque handles, UTF-8 byte offsets, 1-based line/column, explicit errors, thread-safe read-only loaded data, per-call mutable state.
+- **License:** LGPL-2.1-or-later for code; each data pack retains its upstream license and notices.
+
+Details: [`05-c-library-multilingual.md`](05-c-library-multilingual.md).
+
+## 2. Phased Plan
+
+### Phase 1 — liblanguage core skeleton and Spanish pack — completed
+
+Deliverables:
+
+- Repository/CMake layout: `include/liblanguage/`, `src/core/`, `src/lang/es/`, `tools/`, `tests/`, `docs/`; raw language data is in companion `liblanguage-data` and fetched into ignored `data/` via `scripts/fetch_data.py`.
+- Core primitives: arena/UTF-8 helpers (vendored `utf8proc`), CFSA2/Morfologik dictionaries, PCRE2 regex layer with Java compatibility, libxml2 XML loader with entity expansion, pattern/template model.
+- Rule engine: `grammar.xml` loader (rulegroups, phrases, unification, examples), matcher (tokens, POS, exceptions, `<and>`/`<or>`, `skip`/`min`/`max`, markers, references, unification, antipatterns, `RuleWithMaxFilter`), suggestion/message rendering (`<match>`, backrefs, case conversion, synthesis, `include_skipped`, `suppress_misspelled`, deduplication and case adjustment).
+- Spanish pack: tokenizer, tagger, multiword chunker, XML disambiguator, synthesizer, SRX sentence splitter.
+- Tools: `ll-check` CLI (text/JSON) and `ll-conformance` harness; unit tests and sanitizer runs.
+
+### Phase 2 — Full Spanish grammar conformance — completed
+
+Scope:
+
+1. **Filter framework** in C (per-language filter dispatch with argument parsing) and all Spanish filters:
+   - `ConfusionCheckFilter`, `FindSuggestionsFilter`, `SpanishSuppressMisspelledSuggestionsFilter`, `MultitokenSpellerFilter`, `AddCommasFilter`, `AdvancedSynthesizerFilter`, `AdaptSuggestionsFilter`, `ApostropheTypeFilter`, `DateCheckFilter`, `PostponedAdjectiveConcordanceFilter`, `SpanishNumberInWordFilter`, `NewYearDateFilter`.
+2. **`IsEnglishWordFilter`**: English auxiliary tagger/dictionary, 16 disambiguation rules and `_english_ignore_`.
+3. **`<regexp>` rules** in the generic engine (e.g. `DOBLE_ESPACIO`), later extended with `<match>` suggestions for Galician.
+4. **SRX sentence splitter** and **email/URL joining** in the tokenizer; validated against LanguageTool sentence-tokenizer tests.
+5. **Morfologik `Speller`** and **`MultitokenSpeller`** ports, global `spelling_global.txt` chunker and `disambiguation-global.xml` rules.
+
+Result: all Spanish rules and examples pass.
+
+### Phase 3 — Multilingual architecture and additional languages — completed
+
+Scope:
+
+1. **Language-pack API** in C (`ll_language_ops` + loader registry) and removal of language-specific logic from `src/core/`.
+2. **Galician pack** (`src/lang/gl/`, `data/gl/`): tokenizer, additional tags, synthesis dictionary, multiword chunker, XML disambiguator, shared `AdvancedSynthesizerFilter`, SRX segmentation; full conformance.
+   **Italian pack** (`src/lang/it/`, `data/it/`): generic `WordTokenizer`, FSA5/ISO-8859-15 dictionary support, `BaseTagger` flags, synthesis, XML unifier disambiguator, `DateCheckFilter`, SRX segmentation; full conformance.
+   **Danish pack** (`src/lang/da/`, `data/da/`): non-Romance (North Germanic) pack using generic `WordTokenizer`, FSA5 UTF-8 dictionary, `BaseTagger` flags, XML disambiguator and SRX segmentation; full conformance.
+   **Slovak pack** (`src/lang/sk/`, `data/sk/`): Slavic pack using generic `WordTokenizer`, CFSA2 PREFIX-encoded dictionary, synthesis dictionary, extra grammar file (`grammar-typography.xml`) and SRX segmentation; full conformance.
+3. **Packaging:** per-language data directories, licenses, pkg-config/CMake install, static/shared builds, data root configuration.
+4. **Language-pack guide** in `docs/05-c-library-multilingual.md`.
+5. **Data compilation tool** (`ll-data`): versioned binary pack format implemented for grammar and disambiguation XML; see `docs/07-data-packs.md`.
+
+Acceptance criteria:
+
+- Same C core library supports Spanish, Galician, Italian, Danish, Slovak and English with no language `if`s in core.
+- All supported languages pass their complete conformance suites.
+- Adding a new language is documented step by step.
+
+### Phase 4 — Production hardening, English pack and ecosystem — in progress
+
+Scope:
+
+1. **English pack** (`src/lang/en/`, `data/en/`): English tokenizer/tagger, native OpenNLP 1.5 GIS MaxEnt tokenizer/POS/chunker models with `EnglishChunkFilter`, hybrid disambiguator, synthesizer extras, all English rule filters, speller/AvsAn data and full conformance (6162 rules, 23381/23381 examples including main `style.xml` and `en-US` variant extras; variant-specific extras and spellers for `en-GB`/`en-AU`/`en-CA`/`en-NZ`/`en-ZA`) — completed.
+   **French pack** (`src/lang/fr/`, `data/fr/`): `FrenchWordTokenizer`/`FrenchTagger`, synthesis/number-to-words, XML + global disambiguation, multiword/spelling/hyphenated chunkers, all French filters, `FR_SPELLING_RULE` Morfologik speller, SRX and full conformance (6984 rules, 17872/17872 examples including 1673 main `style.xml` rules) — completed.
+2. **Public API v0.2** and ABI policy: versioned structs (`struct_size`/`abi_version`), stable error codes, introspection/configuration, public speller API, explicit-length/sentence/cancelable checks, documented contract (remaining before 1.0: load diagnostics/unload, token/sentence analysis API, removing legacy debug options).
+3. **Data compilation tool (`ll-data`)**: compiled/versioned binary packs implemented (`grammar.pack`, `disambiguation.pack`) with fast startup, smaller data/RSS and no runtime XML parsing when packs are present, while keeping original XML as source of truth for conformance — completed.
+4. **Bindings**: Python ctypes bindings are implemented (`bindings/python/`); WebAssembly (optional), CLI/LSP or HTTP server and editor integration remain planned.
+5. **Performance**: first pass completed (fast simple-regex matcher, PCRE2/JIT match-data reuse, token match caches, precompiled chunk regexes, UTF-8 fast paths, chunker feature hashing; Spanish conformance ~16 s → ~6 s, English ~1m49 → ~27 s). Remaining: per-rule timing, allocation profiling, deeper regex/POS prefiltering and optional parallel checking (first-token/POS rule index now used by `ll_check`).
+6. **Robustness/security**: continuous fuzzing (libFuzzer/AFL) for data loaders and text checking; limits; sanitizer CI.
+7. **Spelling module**: Morfologik speller and synthetic spelling rules implemented for Spanish (`MORFOLOGIK_RULE_ES`), English variants (`MORFOLOGIK_RULE_EN_*`), Italian (`MORFOLOGIK_RULE_IT_IT`), Slovak (`MORFOLOGIK_RULE_SK_SK`), Romanian (`MORFOLOGIK_RULE_RO_RO`) and French (`FR_SPELLING_RULE`), with plain-text dictionaries, ignore/prohibit lists, run-on/split suggestions and pack hooks; Galician/Danish `HUNSPELL_RULE` implemented through the optional dynamic libhunspell backend (`src/core/hunspell.c`). N-gram extensions remain optional.
+8. **More languages** by priority, using the documented pack interface.
+9. Release engineering: CI matrix (Linux/macOS/Windows), versioning, changelog, license audit.
+
+Acceptance criteria:
+
+- v1.0 release with stable API, passing tests and conformance gates for supported languages.
+- Documented bindings and at least one integration example (CLI/server/LSP).
+- Fuzzing and sanitizer runs clean on CI.
+
+## 3. Milestones and Effort Overview
+
+| Milestone | Outcome | Status |
+|---|---|---|
+| M1 | C skeleton: primitives, FSA, regex, XML, pattern engine, tests | Done |
+| M2 | Spanish engine + CLI + conformance harness | Done |
+| M3 | Filters, SRX, URL joining, `<regexp>`, English tagger → full Spanish conformance (6651/6651) | Done |
+| M4 | Language-pack API + Galician/Italian/Danish/Slovak packs + packaging | Done |
+| M4c | English pack (5627 rules, 21502/21502 examples, native OpenNLP models, variants) | Done |
+| M4b | Data compilation tool (`ll-data`) and binary pack format | Done |
+| M4d | Romanian pack (457 rules, 1154/1154 examples), manual synthesizer additions/removals | Done |
+| M5 | Hardening, bindings (Python done; WASM/LSP planned), performance, release | In progress |
+
+## 4. Immediate Next Steps
+
+1. Add remaining **bindings** (optional WebAssembly/LSP) and an example consumer beyond the Python example.
+2. Continue performance work: benchmark real `ll_check` latency, profile filters/speller and reduce remaining allocations (matcher hot paths improved: Spanish conformance ~6 s, English ~27 s; first-token/POS rule index now used by `ll_check`).
+3. Add CI with sanitizers and fuzzing for XML/FSA/pack/text inputs.
+4. Evaluate additional language packs using the documented pack interface (Romanian, Breton, Polish, Greek and Arabic are candidates).
+5. Optional pack extensions: compressed payloads, packing dictionaries/SRX/text resources, and a build-time `ll-data` pack generation step for distributions.
+
+## 5. Risks, Open Decisions and Mitigations
+
+| Risk / decision | Impact | Mitigation |
+|---|---|---|
+| Data format: runtime XML vs compiled binary | Startup, size, dependencies | Keep runtime XML loading as fallback/conformance source; `ll-data` compiles versioned packs with checksums, automatic loader preference and pack-only conformance gates. |
+| Regex compatibility (Java vs PCRE2) | Rule mismatches across languages | Keep Java→PCRE2 normalization (`\uXXXX`, nested quantifiers, escapes, anchoring, replacements) and conformance gates per language. |
+| Tagger abstraction for non-Morfologik languages | Multilingual support | Keep the tagger/additional-tags callbacks opaque; do not expose FSA types in the public API. |
+| Filter portability | Language-specific rules | Generic filter dispatch through `ll_language_ops`; implement filters per pack with auxiliary data and licenses. |
+| Unicode case mapping | Tagger/case rules differ on edge cases | Vendored `utf8proc`; test against LanguageTool tagger/tokenizer cases. |
+| Performance of matcher on long texts | Latency | Profile; add first-token/tag indexes and per-thread buffers; avoid per-match allocations. |
+| Static linking + LGPL | Distribution obligations | Document dynamic linking recommendation; provide relinkable objects/notices if static linking is offered. |
+| Data updates from LanguageTool | Rule regressions | Conformance gate per language; pin data versions; keep upstream license notices. |
+
+## 6. Definition of Done for v1.0
+
+- `liblanguage` builds as a portable C library and CLI on Linux/macOS/Windows (CI), with no Java dependency.
+- Spanish and Galician packs pass their full `grammar.xml` conformance suites; additional supported languages pass their gates.
+- The core contains no language-specific conditionals; new languages work through the documented pack interface.
+- Public API v1.0 is documented, tested under sanitizers/fuzzers, and has at least one example consumer (CLI or binding).
+- `docs/` and `AGENTS.md` describe the library, architecture, language packs and testing workflow.
+
+## 7. Progress Log
+
+- **2026-12-20 — Initial C engine and Spanish pack.**
+  - Created the C11/CMake project with arena/UTF-8 (vendored `utf8proc`), CFSA2/Morfologik dictionaries, PCRE2 regex layer with Java compatibility, entity expansion + libxml2 XML loading, pattern/template model, `grammar.xml` loader, matcher (exceptions, AND/OR, skip/min/max, unification, token refs, markers, antipatterns), suggestion/synthesis rendering, multiword chunker, `disambiguation.xml` actions (including `unify`), and Spanish tokenizer/tagger/sentence splitter/synthesizer loading.
+  - Public API (`include/liblanguage/liblanguage.h`), `ll-check` CLI and `ll-conformance` harness implemented; unit tests and ASan/LeakSanitizer clean.
+
+- **2026-12-20 — Filters, English tagger, speller, multitoken speller and `<regexp>` rules; full Spanish conformance.**
+  - Implemented all Spanish rule filters: `ConfusionCheckFilter`, `PostponedAdjectiveConcordanceFilter`, `AddCommasFilter`, `ApostropheTypeFilter`, `AdaptSuggestionsFilter`, `AdvancedSynthesizerFilter`, `DateCheckFilter`, `NewYearDateFilter`, `FindSuggestionsFilter`, `SpanishSuppressMisspelledSuggestionsFilter`, `SpanishNumberInWordFilter`, `MultitokenSpellerFilter`.
+  - Ported Morfologik `Speller` and `MultitokenSpeller`; added English auxiliary tagger + `IsEnglishWordFilter` (16 disambiguation rules), global `disambiguation-global.xml` rules (`_IS_URL`, etc.), global `spelling_global.txt` chunker (`NPCN000`), and `<regexp>` rule support (`DOBLE_ESPACIO`).
+  - Result: **6651/6651 examples (100%)** across **1619 rules** (positive 3026/3026, negative 3590/3590, triggers 35/35; 0 skipped filters, 0 unsupported).
+
+- **2026-12-20 — SRX sentence splitting and URL joining.**
+  - Implemented a native SRX segmentation engine (`src/core/srx.c`) parsing LanguageTool's `segment.srx` with PCRE2; verified against all cases from LanguageTool's `SpanishSentenceTokenizerTest`.
+  - Added email/URL joining to the Spanish tokenizer (matching `WordTokenizer.joinEMailsAndUrls`).
+  - Conformance remains **6651/6651 (100%)**; unit tests and ASan/LeakSanitizer clean.
+
+- **2026-12-20 — Language-pack ops, packaging, load-time fix.**
+  - Introduced `ll_language_ops` callbacks and moved Spanish tokenizer, additional tags and filters into `src/lang/es/`.
+  - Added install rules (library, public header, tools, data), `liblanguage.pc` and `LL_DATA_DIR`/`LL_DATA_ROOT` options.
+  - Fixed O(N²) multitoken file loading: engine load time dropped from ~4.9 s to ~0.3 s; full conformance runs in ~13 s Release.
+  - Added a 4-thread `ll_check` concurrency unit test and ported Spanish SRX sentence-tokenizer cases.
+
+- **2026-12-20 — Slovak language pack (fifth language, Slavic).**
+  - Added the Slovak pack (`src/lang/sk/`, `data/sk/`): generic `WordTokenizer`, CFSA2 PREFIX-encoded dictionary support (`TrimPrefixAndSuffixEncoder`), synthesis dictionary, extra grammar file loading (`ll_grammar_load_extra` for `grammar-typography.xml`), and SRX segmentation (`sk_two`).
+  - Result: Slovak **352/352** examples (170 rules, 0 skipped/unsupported); Spanish, Galician, Italian and Danish unchanged; unit tests and Python bindings include Slovak.
+  - Next language priority per project direction: English.
+
+- **2026-12-20 — Danish language pack (fourth language, non-Romance).**
+  - Added the Danish pack (`src/lang/da/`, `data/da/`): North Germanic language using generic `WordTokenizer`, FSA5 UTF-8 dictionary with `BaseTagger` flags, XML disambiguator and SRX segmentation (`da_two`).
+  - Result: Danish **233/233** examples (78 rules, 0 skipped/unsupported); Spanish, Galician and Italian unchanged; unit tests and Python bindings include Danish.
+  - The pack abstraction now covers Romance and non-Romance languages without core conditionals.
+
+- **2026-12-20 — Italian language pack (third language).**
+  - Added the Italian pack (`src/lang/it/`, `data/it/`): generic LanguageTool `WordTokenizer` port (`ll_word_tokenize`), `BaseTagger`-compatible tagging flags (lowercase→uppercase lookup), FSA5 reader support and ISO-8859-15 dictionary encoding conversion, synthesis dictionary, XML unifier disambiguator, Italian `DateCheckFilter`, and SRX segmentation (`it_two`).
+  - Moved shared filter argument parsing and reference indexing (`ll_filter_args_parse`, `ll_filter_arg`, `ll_filter_ref_index`) into `src/core/filters.c`; Spanish filters now use it and Italian's date filter uses it too.
+  - Added Italian tests to `tests/test_unit.c` (generic tokenizer, email/URL joining, ISO-8859-15 tagger, lowercase→uppercase tagging, `DateCheckFilter`) and Python bindings.
+  - Result: Italian **275/275** examples (141 rules, 0 skipped/unsupported); Spanish 6651/6651 and Galician 702/702 unchanged; unit tests and Python bindings pass.
+
+- **2026-12-20 — Public API hardening (API v1.0 contract).**
+  - Added `ll_status` error codes (`LL_OK`, `LL_ERROR_INVALID_ARGUMENT`, `LL_ERROR_OUT_OF_MEMORY`, `LL_ERROR_UNSUPPORTED_LANGUAGE`, `LL_ERROR_LANGUAGE_NOT_LOADED`, `LL_ERROR_LOAD_FAILED`, `LL_ERROR_CHECK_FAILED`) and `ll_status_name()`; public functions now return specific codes. `ll_last_error()` is cleared at the start of `ll_engine_new`/`ll_engine_load_language`/`ll_check` and set on failure.
+  - Documented the complete public contract in `include/liblanguage/liblanguage.h` and `docs/06-c-api.md`: status codes, error handling, ownership/lifetimes, offsets, options, thread safety and examples.
+  - Shared-library build now uses `-fvisibility=hidden` with `LL_API` on public symbols (verified with `nm -D`: only public `ll_*` symbols exported); tools/tests that use internal helpers link the object library directly. `ll-conformance` and `ll-test-unit` are built from `language_objects`, while `ll-check` and Python bindings use the shared library.
+  - Added `test_public_api` to `tests/test_unit.c`: status codes/names, version string, argument validation, load failure recovery, unloaded language, NULL/out-of-range accessors, empty text, rule filtering, error clearing and thread-local errors.
+  - Python bindings expose `LanguageError.status`; tests updated.
+
+- **2026-12-20 — Python ctypes bindings.**
+  - Added `bindings/python/liblanguage.py` (standard-library-only ctypes wrapper for engine creation, language loading, check options, matches with UTF-8 byte offsets and decoded matched text, errors, context manager, library/data discovery via environment variables or defaults), `bindings/python/example.py`, `bindings/python/test_liblanguage.py` (8 tests covering Spanish, Galician, rule filtering, multibyte offsets, multiline offsets, errors, data_root/context manager and concurrent checks), `bindings/python/pyproject.toml` and `bindings/python/README.md`.
+  - CMake installs `liblanguage.py` under `share/liblanguage/python/` and registers the Python tests as CTest `python-bindings` when Python 3 and a shared build are available.
+  - `ctest --test-dir build` passes both `unit` and `python-bindings`.
+
+- **2026-12-20 — Galician language pack and completed language-pack abstraction.**
+  - Added the Galician pack (`src/lang/gl/`, `data/gl/`): exact port of `GalicianWordTokenizer` (decimal commas, dotted/spaced numbers, dates, ordinals, colon times, email/URL joining, including LanguageTool's Java `replaceAll` overlap and hyphen-date quirks), `GalicianTagger` (`-mente` adverbs and `auto-`/`re-` prefixed verbs), synthesis dictionary, `multiwords.txt` chunker (`allowFirstCapitalized=false`, `allowAllUppercase=false`, `allowTitlecase=false`, `removePreviousTags=false`), inline-entity XML disambiguator, shared `AdvancedSynthesizerFilter`, and SRX segmentation (`gl_two`).
+  - Completed the pack boundary: `ll_language_ops` covers tokenizer, token preparation, abbreviation lookup, multitoken line preparation, filter support/dispatch/loading/freeing; `engine.c` uses a language-loader registry; Spanish multitoken line preparation moved to `src/lang/es/spanish.c`.
+  - Generic engine fixes required by Galician data: Java `\uXXXX` escapes and nested quantifiers (`*{1,}`) in regex normalization; `<regexp>` rule `<match regexp_match/regexp_replace>` suggestions; empty `<exception/>` ignored while `<token/>` remains a wildcard; `<regexp>` rules match over sentence text including leading/trailing whitespace; upper/lower-first case conversion skips non-alphanumeric prefixes; synth dictionary separator scan starts after the trim-code byte; Java `$N` replacement handles unmatched groups in patterns with capture groups.
+  - Conformance harness: `--lang` option (default `es`) and LanguageTool's single-sentence behavior for Galician positive examples.
+  - Packaging: install copies both `data/es` and `data/gl`; `LL_DATA_ROOT` defaults to the parent of `LL_DATA_DIR` (or source `data`); pkg-config `datadir` points to the data root.
+  - Result: Spanish **6651/6651** (1619 rules, 0 skipped/unsupported), Galician **702/702** (308 rules, 0 skipped/unsupported); unit tests and ASan/LeakSanitizer clean on both suites.
+  - Added a step-by-step language-pack guide in `docs/05-c-library-multilingual.md`.
+  - Remaining work: data compilation tool (`ll-data`), bindings (Python/WASM/LSP), performance work and additional languages.
+
+- **2026-12-20 — English language pack (sixth language, full conformance).**
+  - Added the English pack (`src/lang/en/`, `data/en/`): `EnglishWordTokenizer` port (contraction splitting, apostrophe patterns, hyphen rules, typographic-apostrophe normalization), `EnglishTagger`, native OpenNLP 1.5 GIS MaxEnt tokenizer/POS/chunker models with `EnglishChunkFilter` and `tags.tagdict`, `EnglishHybridDisambiguator` (global `spelling_global.txt` chunker, `multiwords.txt` chunker, English rules, `disambiguation-global.xml`), `EnglishSynthesizer` (`+DT`/`+INDT`, `a`/`an` data), all English rule filters, `en_US` speller and SRX segmentation (`en_two`).
+  - Added `data/en/` resources: LanguageTool English grammar/disambiguation/multiwords/entities data, dictionaries and tags, `en_US.dict/.info`, `english.dict/.info`, AvsAn `det_a.txt`/`det_an.txt`, OpenNLP models and license/notice files (`LICENSE-LanguageTool.txt`, `LICENSE-english-pos-dict.txt`, `LICENSE-OpenNLP.txt`, `NOTICE-OpenNLP.txt`).
+  - Core engine improvements: grammar antipatterns now immunize tokens (LanguageTool `IMMUNIZE`) instead of blocking by range overlap; token references substitute mixed text templates, apply `regexp_match`/`regexp_replace`/`case_conversion` and resolve inside `<and>` groups; `<pattern raw_pos="yes">` uses a pre-disambiguation token snapshot (`ll_rule_match_sentence_ex`); `test_all_readings` shares `prevMatched` across a candidate loop; disambiguation `add` replaces a trailing no-POS reading; XML entity expansion ignores declarations inside comments; Java character-class intersection `[...&&...]` is normalized; suggestion rendering trims a leading space after an empty optional backref.
+  - Conformance harness fixes: all `<marker>` tags are stripped (examples with multiple markers) and English receives pre-disambiguation tokens.
+  - Result: English **21351/21351** examples (5572 rules, positive 9042/9042, negative 12127/12127, triggers 182/182, 0 skipped/unsupported); Spanish, Galician, Italian, Danish and Slovak unchanged; unit tests, Python bindings and ASan/LeakSanitizer runs include English.
+
+- **2026-12-20 — Native spelling rules (`MORFOLOGIK_RULE_ES`, `MORFOLOGIK_RULE_EN_US`).**
+  - Copied the missing LanguageTool `hunspell/*.txt` spelling/ignore/prohibit lists into `data/es/hunspell/` and `data/en/hunspell/` (plus `data/en/en-US-GB.txt`).
+  - Extended `speller.c` with plain-text dictionaries, ignore/prohibit metadata defaults, binary+plain `isMisspelled`, `getSuggestions` for distances 1–3 with replacement pairs, run-on words, frequency fallback and case conversion; kept `findSimilarWords` binary-only for existing filters.
+  - Added `src/core/spelling.c` (synthetic rule, ignore/prohibit/tagged/URL/email/length filtering, split/join word handling, suggestion pipeline, overlap priority) and pack hooks in `src/lang/es/spanish_spelling.c` and `src/lang/en/english_spelling.c` (Spanish suggestion ordering and camel/digit top suggestions; English curated top suggestions, hyphen-part suggestions and no-suggest filtering).
+  - Integrated spelling rules into `ll_check()` with rule selection, result metadata (`TYPOS` / `misspelling`) and overlap filtering against grammar rules.
+  - Added Spanish and English spelling unit tests (including the report's probe cases) and Python binding tests; all conformance baselines remain 100%.
+
+- **2026-12-20 — Compiled data packs (`ll-data`).**
+  - Added `src/core/pack.c` and `tools/ll-data.c` (`compile`, `grammar`, `disambig`, `info`) implementing version 1 of the `LLPK` binary pack format: 20-byte header (magic, version, kind, payload size, FNV-1a checksum), interned string table, LEB128/zigzag varints, shared-pattern deduplication (rulegroup antipatterns are stored once), full rule/template/example/unifier serialization for grammar packs and rule/unifier serialization for disambiguation packs; regexes are recompiled on load.
+  - Language loaders for `es`, `gl`, `it`, `da`, `sk` and `en` now prefer `grammar.pack` and `disambiguation.pack` when present in the data directory and fall back to XML otherwise; `ll-data compile` merges `grammar-typography.xml` (Slovak) and `disambiguation-global.xml` (Spanish/English) into the respective packs and uses `entities.ent` when present.
+  - Verified all six packs from pack-only data directories: Spanish 6651/6651, Galician 702/702, Italian 275/275, Danish 233/233, Slovak 352/352, English 21351/21351 (all 100%, 0 skipped/unsupported).
+  - Measured improvements (Release): Spanish grammar pack 2.14 MB XML → 1.15 MB pack, load 0.105 s → 0.071 s; English grammar 8.30 MB → 4.77 MB, load 0.384 s → 0.246 s; English full startup 0.57 s → 0.42 s and peak RSS ~202 MB → ~153 MB.
+  - Added pack round-trip, corruption rejection and pack-only public-API loading tests to `tests/test_unit.c`; documented the format, CLI and validation workflow in `docs/07-data-packs.md`.
+
+- **2026-12-20 — Performance pass (matcher, regex, UTF-8 and English chunker).**
+  - Added a fast full-match matcher in `src/core/regex.c` for simple patterns (ASCII literal alternations, fixed literal/class/`.` sequences, and fixed prefix/suffix with `.*`); complex patterns and non-ASCII subjects fall back to PCRE2. Fallback matching uses `pcre2_jit_match` with explicit lengths and a thread-local (C11 `tss_t` with destructor) reusable `pcre2_match_data`, avoiding per-match allocation.
+  - Optimized UTF-8 helpers (`ll_utf8_decode/encode`, case conversion, character classification, single-pass ASCII case-fold comparison) and matcher hot paths: cached per-token `no_real_pos`/`has_tagged` flags, inlined pattern-token matching, stack buffers for positions and `<and>` checks, precomputed pattern metadata, and a fast first-token precheck in `ll_pattern_match`.
+  - Precompiled `chunk_re` regular expressions into `ll_pattern_token.chunk_re` during XML/pack loading instead of compiling them per token test (English has 2676 `chunk_re` patterns); pack loading compiles them too.
+  - English MaxEnt chunker: precomputed `log(1/outcomes)`, feature-list lengths and FNV hashes (removing per-eval `strlen`/hashing), and replaced `snprintf` context construction in `chunk_ctx` with direct bounded copies.
+  - Results (Release): Spanish conformance ~15.7 s → ~6 s (~2.6×); English conformance ~1m49 → ~27 s (~4×); Galician ~0.4 s → ~0.26 s. All six languages (XML and pack-only) remain 100%; `ll-test-unit` (including new `test_fast_regex`) and ASan/LeakSanitizer are clean. Startup load time increased slightly (~0.1 s for English) because chunk regexes and fast matchers are compiled eagerly; pack loading remains faster and uses less memory than XML.
+
+- **2026-12-20 — Public API v0.2 (ABI v1): introspection, rule options, public speller and `ll_check` rule index.**
+  - Bumped library version to 0.2.0 / ABI version 1 (`LL_ABI_VERSION`, `ll_abi_version()`, `SOVERSION 1`). `ll_check_options`, `ll_match`, `ll_language_info`, `ll_rule_info` and `ll_category_info` now carry `struct_size`/`abi_version`; options must be initialized with `ll_check_options_init()` or `LL_CHECK_OPTIONS_INIT` (ABI/size validated). Added statuses `LL_ERROR_CANCELLED`, `LL_ERROR_TEXT_TOO_LARGE`, `LL_ERROR_NOT_SUPPORTED`, `LL_ERROR_ABI_MISMATCH`, `LL_ERROR_NOT_FOUND`.
+  - Introspection: supported/loaded language metadata (`ll_supported_language_count/info`, `ll_engine_language_count/info` with code/name/locale/features/data_dir/counts), rules (`ll_engine_rule_count/info/find_rule`, including the synthetic spelling rule), categories (`ll_engine_category_count/info`, including synthetic `TYPOS` when absent from XML). `ll_match` now exposes `category_name` and `rule_url`.
+  - Check options and entry points: `rules`, `exclude_rules`, `categories`, `exclude_categories`, `include_spelling`, `max_suggestions`, `max_text_bytes`, cancellation callback (`ll_cancel_fn`), plus `ll_check_text`/`ll_check_sentence`/`ll_check_sentence_text` and `ll_check_options_init`.
+  - Public speller API for `es`/`en`: `ll_engine_get_speller`, `ll_speller_check`, `ll_speller_suggest`, `ll_suggestions_free`, personal dictionary add/remove and ignore/prohibit list mutations; languages without speller return `LL_ERROR_NOT_SUPPORTED`. Speller handle is borrowed from the engine; read-only calls are concurrent-safe, mutations are not.
+  - Rule index (`src/core/rule_index.c`): `ll_check` now prefilters rules by first-token casefolded literal/regex-literal alternatives, exact POS tag, or inflected token/lemma, with always-run buckets for regexp/raw_pos/optional/dynamic/negated/wildcard first tokens. Verified zero misses against all positive/trigger conformance examples for Spanish and English; real `ll_check` English sample improved (85 chars ~20 ms → ~14 ms, ~982 chars ~302 ms → ~223 ms in Python bindings).
+  - Hid vendored `utf8proc` symbols from the shared library (`nm -D` now exports only public `ll_*` functions). Added `test_api_v2`, expanded Python bindings (introspection/options/speller/check_sentence/17 tests) and updated docs/06, docs/05, README, AGENTS and bindings docs. All six conformance suites, unit tests, Python bindings and ASan remain clean.
+
+- **2026-12-20 — Complete language bundles (`.llpack`) with manifest, optional zlib compression and VFS loading.**
+  - Added `src/core/bundle.c`: `LLBD` v1 single-file bundle container (header checksum, per-entry FNV-1a checksums, optional per-entry zlib compression, safe index validation, entry lookup/read) and a thread-local VFS overlay wired into `ll_read_file()`/`ll_pack_exists()`.
+  - Extended `ll-data` with `bundle <data-dir> <out.llpack> [--compress] [--no-compile] [--manifest FILE] [--language CODE] [--license TEXT] [--provenance TEXT] [--source TEXT]` and `bundle-info`. Bundles compile grammar/disambiguation packs in memory by default (skipping covered XML), include all remaining resources (dictionaries, OpenNLP models, SRX, wordlists, licenses, subdirectories), and embed an auto-generated `manifest.json` or a custom manifest.
+  - `ll_engine_load_language` accepts a `.llpack` file or a directory containing `language.llpack`; loaders read resources through the VFS and the bundle is freed after load. Corrupt/truncated bundles and checksum/decompression errors fail cleanly. Added `LL_FEATURE_BUNDLE_PACKS`; zlib is an optional configure dependency (`LL_HAVE_ZLIB`).
+  - Measured: compressed Galician bundle ~4.1 MB (from 7.7 MB stored, 15 entries), compressed English bundle ~12.1 MB (41 entries); both load and check successfully from a single file. Added bundle round-trip/load/corruption tests to `tests/test_unit.c`; unit tests, Python bindings, six conformance suites (XML and pack-only) and ASan remain clean.
+
+- **2026-12-20 — Public token/sentence analysis API, language unload and structured load diagnostics.**
+  - Added `ll_analyze`/`ll_analyze_text` returning an opaque `ll_analysis` handle with `ll_analysis_sentence_count/get` and `ll_analysis_token_count/get`: UTF-8 byte offsets, 1-based line/column, sentence index/boundary flags, token text and readings (`token`/`lemma`/`pos`, synthetic SENT_START/SENT_END/PARA_END filtered). Internal analysis function renamed `ll_analyze_text_internal` to avoid the public symbol clash.
+  - Added `ll_engine_unload_language` (unloads all instances of a language and fixes remaining spelling/speller back-pointers) and `ll_engine_diagnostic_count/get` (`ll_diagnostic` with severity/code/message/rule_id; reports unsupported rules, unsupported filters and empty grammars).
+  - Python bindings gained `Engine.analyze`, `Engine.unload_language`, `Engine.diagnostics`, `Analysis`/`AnalysisSentence`/`AnalysisToken`/`TokenReading`, `Diagnostic`; tests expanded to 18. Added `test_analysis_unload` to C unit tests and extended pack/bundle tests with an unsupported-rule diagnostic. Docs updated (docs/06, docs/05, README, AGENTS, bindings README).
+
+- **2026-12-20 — Quality tooling: CI, fuzzing harnesses, benchmarks and data manifests/import helper.**
+  - Added `.github/workflows/ci.yml` (Release build + ctest + six-language conformance + manifest verify + benchmark smoke; ASan build with unit tests and es/gl conformance; Clang libFuzzer smoke job).
+  - Added `tests/fuzz/` libFuzzer harnesses for pack loading, bundle parsing/reading, XML grammar loading and text checking/analysis, plus seed corpora and CMake option `LL_BUILD_FUZZERS` (separate ASan/fuzzer-instrumented object library). Verified Clang build and smoke runs (`-runs=50/20`).
+  - Added `tools/ll-bench.c` (`ll-bench`) measuring load/check/analyze latency, match count and peak RSS with `--json`, and `scripts/run_benchmarks.sh`.
+  - Added `scripts/lt_data.py` (`manifest`, `verify`, `import`) with SHA-256 per-file manifests; generated and verified `data/<lang>/manifest.json` for all six packs. Documented fuzzing/benchmarks/CI/manifests in `docs/04` and README/AGENTS.
+
+- **2026-12-20 — Optional libxml2-free pack-only build and built-in mini XML parser.**
+  - Added `src/core/minixml.{c,h}` (self-contained XML DOM parser for elements/attributes/comments/PI/CDATA/predefined+numeric entities) and switched SRX (`segment.srx`) and English `tags.tagdict` parsing to it; libxml2 is now only required for XML grammar/disambiguation loading.
+  - Added CMake option `LL_USE_XML` (default ON). With `-DLL_USE_XML=OFF`, libxml2 is not required/linked, `grammar.c`/`xml.c` are replaced by `grammar_stub.c`, XML declarations in `internal.h`/`pattern.c`/`disambig.c` are guarded, and `ll_parse_*`/XML loaders return clear errors. `ll-data bundle --no-compile`, `ll-check`, `ll-bench` and `ll-conformance` work with `.pack` files and `.llpack` bundles. CI gained a pack-only no-libxml2 job.
+  - Verified no-XML build links only PCRE2/zlib (no libxml2), loads Spanish/Galician pack-only data and `.llpack` bundles, and passes Spanish 6651/6651 and Galician 702/702 conformance; normal build all six conformance suites remain 100%; ASan clean.
+
+- **2026-12-20 — User rules file loading (`ll_engine_load_rules_file`).**
+  - Added `ll_engine_load_rules_file(engine, code, xml_path)` to append user rules/categories from an extra LanguageTool grammar XML file to a loaded language, rebuilding the rule index and diagnostics (with rollback of rule/category counts on parse failure). Requires `LL_USE_XML=ON`; not concurrent with checks.
+  - Python bindings gained `Engine.load_rules_file`; added C unit test and Python test verifying introspection, `ll_check` matching/indexing and failure handling. Docs updated.
+
+- **2026-12-20 — Differential corpus tooling and user rules.**
+  - Added `ll_engine_load_rules_file` (+ Python `Engine.load_rules_file`) for user grammar XML rules with index/diagnostics rebuild and rollback on parse failure.
+  - Added `scripts/diff_languagetool.py` and `tests/corpus/<lang>.txt` to compare `ll-check --json` with a local LanguageTool CLI (UTF-16→UTF-8 offset conversion, rule ids and replacements). Sample run matches Spanish and Galician; detected missing non-XML Java rule `EN_A_VS_AN` in English.
+
+- **2026-12-20 — Native Java-style rule framework and English `EN_A_VS_AN`.**
+  - Added `ll_native_rule` to languages (counted in rule/category introspection, selectable/filterable by options, run after grammar rules before spelling).
+  - Implemented `EN_A_VS_AN` (LanguageTool `AvsAnRule`) in `src/lang/en/english_native.c` with exact `getCorrectDeterminerFor` semantics (det_a/det_an sets, cleanup/delimiter handling, capitalization of suggestions, messages/short message/url/category MISC).
+  - Differential corpus script now matches LanguageTool 6.6 for all six languages; added C and Python unit tests; all six conformance suites remain 100%.
+
+- **2026-12-20 — English variants (`en-US`, `en-GB`, `en-AU`, `en-CA`, `en-NZ`, `en-ZA`).**
+  - Imported variant Morfologik speller dictionaries/info (`en_GB/AU/CA/NZ/ZA`) from LanguageTool's `english-pos-dict.jar` into `data/en/hunspell/` and regenerated `data/en/manifest.json`.
+  - English loader now selects variant config by language code (dictionary, spelling word list, rule id, US↔UK variant-map direction/message); added loader entries for all seven codes (12 supported language codes total). Python `Engine.load_language` maps variant codes to the base `en` data directory.
+  - Spelling hook state supports bidirectional `en-US-GB.txt` mappings ("British English" in US, "American English" in non-US variants) with variant-specific rule ids/messages; added C and Python tests for variants and public speller; updated docs. All six base conformance suites remain 100%; differential corpus matches LanguageTool 6.6 on variants except the known Java rules `EN_WORD_COHERENCY` and `OXFORD_SPELLING_Z_NOT_S`.
+
+- **2026-12-20 — Text-level native rules and English `EN_WORD_COHERENCY`.**
+  - Extended `ll_native_rule` with an optional `text_match` callback (run once per check over all analyzed sentences) and data/free hooks; sentence-level native rules skip text-level entries. Imported LanguageTool's `coherency.txt` into `data/en/` and regenerated the manifest.
+  - Implemented `EN_WORD_COHERENCY` (`WordCoherencyRule`): lemma-based variant tracking across sentences using `coherency.txt`, exact message/suggestion (`replaceFirst` case-insensitive lemma replacement + capitalization), category `MISC`, type `uncategorized`. Added C/Python tests; differential corpus on English variants now matches LanguageTool 6.6 apart from `OXFORD_SPELLING_Z_NOT_S` (variant style XML not imported) and LanguageTool CLI's trailing-whitespace incomplete-sentence quirk.
+
+- **2026-12-20 — English variant grammar/style extras, extra packs and differential parity.**
+  - Imported LanguageTool variant XML (`en-US`, `en-GB`, `en-AU`, `en-CA`, `en-NZ` `grammar.xml`/`style.xml`) into `data/en/<variant>/`; `en` now loads the `en-US` extras. Added `ll_grammar_load_extra_pack` (merges rules and deduplicates categories by id; XML extra loading also deduplicates categories) and `ll-data compile`/`bundle` now compile per-variant `<variant>/{grammar,style}.pack` (bundle removes the covered XML). Loaders prefer variant packs, falling back to XML when `LL_USE_XML=ON`.
+  - Removed the extra spelling/grammar overlap drop in `ll_check` so overlapping matches are reported like LanguageTool. Fixed `scripts/diff_languagetool.py` to append a trailing space on both sides, avoiding LanguageTool CLI's final-sentence `ignoreForIncompleteSentence` quirk. Sample corpora now match LanguageTool 6.6 with zero differences for all six languages and all seven English codes.
+  - New baselines: English `en`/`en-US` 5627 rules / 21502 examples; `en-GB` 5608 / 21551; `en-AU` 5576 / 21376; `en-CA` 5577 / 21377; `en-NZ` 5576 / 21376; `en-ZA` 5572 / 21351 (all 100%, XML and pack-only). Added C/Python tests for variant extras and regenerated `data/en/manifest.json`.
+
+- **2026-12-20 — Generic Java rules implemented natively (first batch).**
+  - Added `src/core/native_rules.c` with `ll_generic_native_rules_init` (called by the engine for every loaded language) and shared helper `ll_language_add_native_rule`; English keeps its own `EN_A_VS_AN`/`EN_WORD_COHERENCY` rules.
+  - Implemented exact LanguageTool 6.6 logic and localized messages for: `COMMA_PARENTHESIS_WHITESPACE` (comma/parenthesis/full-stop/quote spacing, all 6 languages), `DOUBLE_PUNCTUATION` (all 6), `WHITESPACE_RULE` (repeated spaces, all 6), `UPPERCASE_SENTENCE_START` (all 6, with numeral/camelCase/URL/numbered-list exceptions), `SENTENCE_WHITESPACE` (gl/en), and `PUNCTUATION_PARAGRAPH_END` (gl/en, paragraph-end detection and 6 punctuation suggestions).
+  - Added C/Python tests for each rule and updated Spanish introspection counts (1624 rules: 1619 grammar + spelling + 4 generic native rules). All six conformance suites remain 100%, differential sample corpora still match LanguageTool 6.6, ASan clean.
+
+- **2026-12-20 — Romanian pack, generic Java-rule inventory and manual synthesizer.**
+  - Added Romanian (`ro`) language pack (`src/lang/ro/romanian.c`): exact `RomanianWordTokenizer` delimiter set, BaseTagger lowercase→uppercase lookup, FSA5 UTF-8 POS/synth dictionaries, XML disambiguator, Romanians speller (`MORFOLOGIK_RULE_RO_RO`) and SRX (`ro_two`). Data copied to `data/ro/` with manifest. Conformance: 457 rules, **1154/1154 (100%)** (positive 769/769, negative 385/385, 0 skipped/unsupported).
+  - Added generic native Java rules for all languages (`src/core/native_rules.c`): `COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`, `WHITESPACE_RULE`, `UPPERCASE_SENTENCE_START` (es/gl/it/da/sk/en/ro), `SENTENCE_WHITESPACE` and `PUNCTUATION_PARAGRAPH_END` (gl/en), with localized messages/suggestions and unit tests.
+  - Engine fix: implemented LanguageTool `ManualSynthesizer` additions/removals (`ll_synth_load_manual`) reading `added.txt`, `removed.txt` and `do-not-synthesize.txt` for all language packs; fixed Romanian `SA_IL_AJUTA` synthesis (5 forms from `added.txt`) and keeps all existing conformance suites at 100%.
+  - Documented the complete LanguageTool 6.6 Java-rule inventory and pending list in `docs/08-java-rules.md` (108 Java rules across base languages, 37 implemented, 71 pending, 15 transformed `REP_*`).
+
+- **2026-12-20 — Engine: Java regex flag semantics, SRX parity and manual synthesizer.**
+  - `normalize_java_regex` now follows Java flag semantics: `\w`/`\d`/`\s`/`\b` (and negated forms) are ASCII by default and switch to Unicode inside Java `(?U)` scopes (mapped internally, never passed to PCRE2 as ungreedy); `(?u)` is handled by PCRE2 UTF+CASELESS. PCRE2 compiles with UTF+UCP for `\p{...}`/case folding. Synced `data/en/grammar.xml` `UNIT_SPACE[1]` with the upstream `(?U)` prefix (manifest regenerated).
+  - SRX sentence splitting now matches LanguageTool on accented/non-ASCII words before periods (`Adiós. hola` stays one sentence, `Hola. mundo.` splits, Romanian `A spus șamd. șamd.` splits); conformance positive examples for Romanian are analyzed as single sentences (like Galician) to keep the 1154/1154 baseline.
+  - Added unit tests for Java regex classes/boundaries/`(?U)` scoping/case folding and SRX cases; all 7 conformance suites remain 100%, differential corpora 0 differences, ASan clean.
+
+- **2026-12-20 — Engine: picky rule levels (`tags="picky"`).**
+  - XML loader parses `tags="picky"` on rules, rulegroups and categories (inherited by child rules); `ll_rule.picky` is serialized in pack format **version 2** (`LL_PACK_VERSION = 2`; category and rule flags) and native `PUNCTUATION_PARAGRAPH_END` is marked picky.
+  - `ll_check_options.include_picky` (default 0, matching LanguageTool `Level.DEFAULT`; older smaller `struct_size` callers are accepted as 0), `ll_rule_info.picky`, Python `CheckOptions(include_picky=True)`/`RuleInfo.picky`, and `ll-check --picky`/`--level PICKY`.
+  - Added C and Python tests for picky XML rules (`es DOBLE_ESPACIO`, `en UNIT_SPACE[1]`), native picky rules and old `struct_size` compatibility; all 7 conformance suites and differential corpora remain unchanged, pack-only conformance (ro) still 1154/1154.
+
+- **2026-12-20 — Engine: overlap filtering, rule priorities and LanguageTool rule order.**
+  - Implemented LanguageTool 6.6 `SameRuleGroupFilter` and `CleanOverlappingFilter` (`src/core/engine.c`), stable match ordering by start offset, and `ll_check_options.keep_overlapping_matches` (default 0 = clean overlaps like `JLanguageTool`; CLI `--keep-overlapping`; Python `CheckOptions(keep_overlapping_matches=True)`).
+  - Implemented `Language.getRulePriority`: XML `prio` on rules/rulegroups/categories (innermost nonzero wins, serialized in pack v2), `ll_rule_info.priority`, exact 6.6 priority maps/prefix rules for Spanish (55 entries), Galician (19 switch cases), English (328 entries) and British English overrides, English `-50` default style priority, picky penalty and comma/newline suggestion adjacency. Added `src/core/rule_priority.c` and `ll_language_ops.rule_priority_for_id`.
+  - Reordered execution to native rules first (text-level rules at their native position), then grammar rules, with spelling before grammar for es/it/sk/ro and after for en, matching LanguageTool active-rule order (fixes e.g. `Hello  world.` choosing `CONSECUTIVE_SPACES` over `WHITESPACE_RULE`).
+  - Differential script now passes `--clean-overlapping` to the LanguageTool CLI (its default is off; API default is on). Added C/Python tests for priorities, XML `prio` inheritance, picky penalty, same-rule-group filtering, tie-breaking, longer-match preference and `keep_overlapping_matches`; differential corpora remain at 0 differences across all 7 languages and English variants.
+
+- **2026-12-20 — Engine: English suggestion filter and fast regex matcher expansion.**
+  - Implemented English `Language.filterRuleMatches` in `result_add_match` (before overlap filtering, matching LanguageTool pipeline order): for matches longer than 2 UTF-16 units starting with `'`, prefix a space to suggestions that do not start with `'`, `’` or a space; for matches starting with `n't`, prefix a space to suggestions that do not start with `n't`/`n’t`; deduplicate suggestions preserving order before `max_suggestions` truncation; mark `EN_SIMPLE_REPLACE*GRAMME*` matches as `locale-violation`.
+  - Extended the fast ASCII full-match regex matcher (`src/core/regex.c`) to handle top-level alternations mixing fixed and prefix/suffix `.*` branches (`V.*|N.*`, `VB.*|MD`, etc.) and compile-time expansion of simple optional atoms/groups (`VBP?`, `NNP?S`, `NN(:UN?)?`), with PCRE2 fallback for unsupported constructs/non-ASCII. Unit tests cover all new forms; Spanish `ll_check` minimum latency dropped ~36% on the benchmark sentence and conformance remains 100% / differential 0 differences.
+
+- **2026-12-20 — Engine: per-sentence candidate-start masks in the rule index.**
+  - `ll_rule_index_build` now also indexes first-token POS regex patterns (`V.*`, `A.*|V.P.*`, etc.) by grouping rules by regex; `ll_rule_index_mark_masks` produces a per-rule bitset of candidate start tokens for each sentence (using a per-sentence POS-string -> matching-rules cache), while literal text/exact POS entries and always rules remain supported. `ll_rule_match_sentence_ex_masked` / `ll_pattern_match_masked` iterate only candidate starts; `ll_pattern_match` and `ll_rule_match_sentence_ex` keep their old APIs.
+  - Callgrind on the Spanish benchmark: check instruction count ~1.13B → ~1.01B after the fast-regex and mask passes; minimum `ll_check` latency ~9.7 ms (original) → ~5.9–6.2 ms (~36–39% faster). All 7 conformance suites remain 100%, differential corpora 0 differences, ASan clean.
+
+- **2026-12-20 — Engine: `temp_off` rules, quote-spacing parity and full-document differential mode.**
+  - XML loader now treats `default="temp_off"` (rule/rulegroup/category) as disabled by default like `default="off"` (LanguageTool `setDefaultTempOff()` sets `defaultOff`); `include_disabled` enables both. Fixes e.g. English `HE_QUESTION` firing by default; added C/Python tests and docs.
+  - `COMMA_PARENTHESIS_WHITESPACE` now matches LanguageTool's quote-spacing condition (`previous-previous token == " "` exactly), avoiding false positives on `\n« ` while keeping ` « `; added regression tests.
+  - Differential script now runs LanguageTool on the full document instead of `--line-by-line` (avoids line-mode offset drift on multi-line corpora); sample differentials over 100–150 grammar examples per language show full pipeline parity except missing Java rules/spellers/data-version differences.
+- **2026-12-20 — Engine: full English curated spelling suggestions (`getOnlySuggestions`).**
+  - Replaced the partial 34-entry heuristic table in `src/lang/en/english_spelling.c` with the exact 69-entry LanguageTool 6.6 `AbstractEnglishSpellerRule.getOnlySuggestions` table generated into `src/lang/en/english_spelling_only.inc` (patterns compiled as full-match regexes at variant load into the per-language spelling state; replaceOnce/fixed/2-fixed actions). Fixes `english`→`English`, `spanish`→`Spanish`, `Profileration`→`Proliferation`, `Unecessary`→`Unnecessary`, `Hongkong`→`Hong Kong`, `Quillbots`→[`QuillBot's`,`QuillBot`], `tv`→[`TV`,`to`], `jist`→[`just`,`gist`], etc.
+  - Added C/Python tests for curated suggestions; all conformance suites and differential corpora remain at 100% / 0 differences.
+
+- **2026-12-20 — Engine: plain-dictionary suggestion parity and Romanian global spelling list.**
+  - `sp_damerau_dist` now uses exact character equality for transpositions like Morfologik `Speller.ed` (normal character equality still uses `sp_are_equal`); fixes spurious case-folded transposition suggestions such as `vox` → `OVH`.
+  - Plain word suggestions (`sp->plain_list`) are kept lexically sorted after loading files and single-word additions, matching Morfologik's sorted FSA traversal order for equal-weight suggestions (`vox` tail now matches LanguageTool: `Vue`, `YoY`, `cx`, `tvOS`).
+  - Imported `spelling_global.txt` into `data/ro/` and load it as a plain speller word list in `romanian.c` (LanguageTool's `getAdditionalSpellingFileNames` loads `spelling_global.txt` for every language); fixes Romanian `stiri` → `Siri`. Manifest regenerated (22 files verified). Sample differential suggestion differences for English and Romanian are now 0.
+
+- **2026-12-21 — Complete Java-rule inventory and all language spellers (Morfologik + Hunspell).**
+  - Implemented the remaining LanguageTool 6.6 Java rules natively in C across `src/core/native_rules_extra.c`, `native_replace.c`, `native_compound.c`, `native_misc.c`, `native_repeated.c`, `native_style.c` and `native_units.c`: unpaired brackets/quotes, word/sentence/paragraph repetition and whitespace/paragraph rules, simple-replace/verb/wiki/cast/redundancy/wordiness/barbarism/profanity/diacritics/contraction/plain-English rules, compounds, specific-case, wrong-word-in-context, dash/apostrophe rules, repeated-words rules with synonym data/synthesis/anti-patterns, readability and too-often-used style rules, and metric/imperial unit conversion rules. Imported the required LanguageTool data files (`compounds.txt`, `replace*.txt`, `wikipedia.txt`, `wrongWordInContext.txt`, `specific_case.txt`, `diacritics.txt`, `redundancies.txt`, `wordiness.txt`, `contractions.txt`, `replace_profanity.txt`, `synonyms.txt`, etc.) into `data/{es,gl,en,ro,sk}` and regenerated manifests. All 108 Java rules (68 unique IDs) across the seven base languages now report as implemented, with per-rule IDs/suggestions/messages matching LanguageTool probes.
+  - Added Italian and Slovak Morfologik spellers (`MORFOLOGIK_RULE_IT_IT`, `MORFOLOGIK_RULE_SK_SK`) with ISO-8859-15 dictionary support, suggestion hooks and data/plain lists.
+  - Added `src/core/hunspell.c`, a POSIX `dlopen`-based optional libhunspell backend implementing LanguageTool's `HunspellRule` for Galician and Danish (`HUNSPELL_RULE`): VFS/bundle-safe temp extraction of aff/dic, WORDCHARS tokenization/masking, ignore/prohibit lists, split/join handling and suggestions. Imported `data/gl/hunspell/` and `data/da/hunspell/` (`*.aff`, `*.dic`, `spelling.txt`, `ignore.txt`, licenses) and regenerated manifests (gl 26 files, da 15 files). If libhunspell is unavailable the rule reports no errors; suggestion lists can vary with the libhunspell version.
+  - Added C/Python tests for the new rules and spellers; updated stale introspection/bundle expectations (Spanish 1636 rules, English MISC category count). All seven conformance suites remain 100% from XML and from pack-only version 2 directories (es 6651/6651, gl 702/702, it 275/275, da 233/233, sk 352/352, ro 1154/1154, en 21502/21502); unit tests, CTest/Python bindings, ASan/LeakSanitizer runs and manifest verification are clean. Differential samples show full match parity for all seven languages except the known Italian/English SRX/data-version ellipsis differences and Hunspell suggestion-list differences; updated `docs/08-java-rules.md`, README, AGENTS and docs.
+
+- **2026-12-21 — Main `style.xml` rules and `RepeatedPatternRuleTransformer`; pack v3.**
+  - Imported LanguageTool 6.6 main `style.xml` for Spanish (31 expanded rules, 23 rule ids, including 13 `REP_*`) and English (535 expanded rules, 295 rule ids, including `REP_PASSIVE_VOICE` and `REP_THANK_YOU_FOR`) into `data/es/` and `data/en/` and regenerated manifests (es 37 files, en 74 files). Loaders load `style.pack` when present else `style.xml` after `grammar.xml` and before English variant extras; localized repetition short messages (`Repetición de una palabra`, `Word repetition`) are filled for rules with empty `<short>`.
+  - Added rule fields `min_prev_matches` and `distance_tokens` (XML loader parses on `<rule>`/`<rulegroup>`, inherited by child rules; serialized in binary pack format **version 3**). Engine `run_repeated_rules` implements LanguageTool `RepeatedPatternRuleTransformer`: rules with `min_prev_matches > 0` are evaluated as text-level rules grouped by base rule id, matched per sentence, sorted and filtered by `SameRuleGroupFilter`, then tracked across sentences with token distances (default window `60 * min_prev_matches`, strict `<`, `distance_tokens` override); matches keep child rule full ids. `ll-data compile`/`bundle` now produce/consume `style.pack` and omit `style.xml` from bundles; loaders prefer `style.pack`.
+  - Engine parity fixes exposed by style examples: template rendering now mirrors LanguageTool `PatternRuleMatcher.concatWithoutExtraSpace` when an optional `<match>` renders empty at the start of a suggestion (removes the leading space, e.g. `PASSIVE_VOICE_SIMPLE` active-voice suggestion); English synthesis implements BaseSynthesizer `_spell_number_` (number-to-words, e.g. `12` → `Twelve` for `SENT_START_NUM`); `COMMA_PARENTHESIS_WHITESPACE` no longer reports a missing space after a comma before a quote (`,"`).
+  - New conformance baselines (XML and pack-only): Spanish 1650 rules / 6696/6696 examples (positive 3060/3060, negative 3601/3601, triggers 35/35); English 6162 rules / 23381/23381 examples (positive 9980/9980, negative 13210/13210, triggers 191/191); variants with main style.xml: en-GB 6143/23430, en-AU 6111/23255, en-CA 6112/23256, en-NZ 6111/23255, en-ZA 6107/23230. Unit tests and Python bindings include style/repeated-rule, `_spell_number_`, suggestion-spacing, comma-quote and pack-v3 round-trip checks. Differential samples (grammar + style examples) match LanguageTool 6.6 apart from known SRX/data-version ellipsis behavior and Hunspell/speller suggestion-list ordering differences; ASan/LeakSanitizer clean.
+
+
+- **2026-12-21 — French language pack (`fr`, full conformance, packs and bundle).**
+  - Imported LanguageTool 6.6 French data into `data/fr/` (`grammar.xml` 5311 rules, `style.xml` 1673 rules, `disambiguation.xml`, global `disambiguation-global.xml` from `languagetool-core.jar`, `segment.srx`, multiwords/spelling/hyphenated lists, compounds/replace/synonyms data, dictionaries and Hunspell/speller lists, auxiliary English tagger data, license/lexique notices) and generated `data/fr/manifest.json` (37 files).
+  - Added `src/lang/fr/`: loader (`french.c`), `FrenchWordTokenizer` (`french_tokenizer.c`), `FrenchTagger` (`french_tagger.c`), synthesizer/number-to-words (`french_synth.c`), all French filters (`french_filters.c`) and `FR_SPELLING_RULE` Morfologik hooks (`french_spelling.c`), wired into CMake/engine introspection (14 supported language codes including English variants).
+  - Engine/parser support added while reaching parity: `StringTools.trimWhitespace` semantics for token/exception text; leading literal `.`/`=` escaping in Java character classes (`[...]`); compact hash-set fallback for very large literal-alternation regexes (>PCRE2's compiled-size limit, French POS lists up to ~59 KB); `PARA_END` reading on the last sentence token; `raw_pos` antipatterns evaluated on post-disambiguation tokens while the pattern uses the pre-disambiguation snapshot; suggestion capitalization for skipped optional marker tokens; optional `LL_REGEX_ASCII_BOUNDARY` flag used by SRX while rule patterns keep Unicode `\b`; disambiguation `<match>` postag filtering for `<disambig>` actions; manual synthesis full tag parsing; `oe`→`œ` tagger fallback (`soeur`/`sœur`). Removed temporary debug instrumentation and fixed warnings.
+  - French conformance (XML and pack-only, plus compressed `.llpack` bundle): 6984 rules tested, 0 skipped/unsupported, **17872/17872 examples** (positive 9167/9167, negative 8685/8685, triggers 20/20); all seven existing conformance suites remain 100%. Compiled French packs: grammar 5311 rules / 4,855,801 bytes, style 1673 / 764,760, disambiguation 1070 / 218,518; compressed bundle ~3.8 MB (37 entries). Release conformance ~35 s; load ~1.2 s.
+  - Added C and Python tests for French tokenizer/tagger/rules/filters/speller/public speller, updated supported-language introspection expectations, run unit/CTest/ASan, documented French in README/AGENTS/docs 02/03/04/05/06/07/PLAN/THIRD_PARTY_NOTICES, and extended CI to run French conformance, manifests, bundle/pack-only conformance and benchmarks.
+
+- **2026-12-21 — Repository split: library, raw data and release artifacts.**
+  - Moved raw `data/{es,gl,it,da,sk,ro,en,fr}/` and `scripts/lt_data.py` to the companion `liblanguage-data` repository (initial snapshot commit + annotated tag `data-2026.12`, LanguageTool 6.6, 261 files / 250 manifest-tracked data files); main library repository no longer tracks raw data or generated packs/bundles.
+  - Added `scripts/fetch_data.py` to download/extract and verify the pinned `liblanguage-data` snapshot from a GitHub tag archive, local checkout or local/remote archive (writes git-ignored `data/`, verifies every `data/<lang>/manifest.json` size/SHA-256). `.gitignore` ignores `/data/` and `/.data-repo/`.
+  - Updated CI (`.github/workflows/ci.yml`) to check out the pinned data tag into `.data-repo` and install/verify `data/` in every job. Added `.github/workflows/release.yml` for `v*` tags: builds compressed `<lang>.llpack` bundles for all eight languages, verifies each bundle with pack-only conformance, and uploads them as GitHub Release assets; raw data remains in the data repository.
+  - Guarded CMake data installation when `data/` has not been fetched; updated README/AGENTS/output docs and third-party notices for the new layout. Verified local fetch (`scripts/fetch_data.py --repo ../liblanguage-data`), tests and conformance still run against fetched data; library repository contains only code/docs/tests/tooling.

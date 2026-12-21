@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  LL_DATA_REPO: liblanguage/liblanguage-data
+  LL_DATA_TAG: data-2026.12
+
+jobs:
+  build-and-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned language data
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LL_DATA_REPO }}
+          ref: ${{ env.LL_DATA_TAG }}
+          path: .data-repo
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libpcre2-dev libxml2-dev zlib1g-dev python3
+      - name: Install and verify language data
+        run: python3 scripts/fetch_data.py --repo .data-repo
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Unit tests and Python bindings
+        run: ctest --test-dir build --output-on-failure
+      - name: Conformance (all languages)
+        run: |
+          ./build/ll-conformance
+          ./build/ll-conformance --lang gl
+          ./build/ll-conformance --lang it
+          ./build/ll-conformance --lang da
+          ./build/ll-conformance --lang sk
+          ./build/ll-conformance --lang ro --data-dir data/ro
+          ./build/ll-conformance --lang en --data-dir data/en
+          ./build/ll-conformance --lang fr --data-dir data/fr
+      - name: Data manifests
+        run: |
+          for lang in es gl it da sk en ro fr; do python3 .data-repo/scripts/lt_data.py verify data/$lang; done
+      - name: Benchmark smoke
+        run: |
+          ./build/ll-bench --lang gl --iterations 2 --json
+          ./build/ll-bench --lang es --iterations 1 --json
+
+  asan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned language data
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LL_DATA_REPO }}
+          ref: ${{ env.LL_DATA_TAG }}
+          path: .data-repo
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libpcre2-dev libxml2-dev zlib1g-dev python3
+      - name: Install and verify language data
+        run: python3 scripts/fetch_data.py --repo .data-repo
+      - name: Configure ASan
+        run: |
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS='-fsanitize=address -fno-omit-frame-pointer' \
+            -DLL_BUILD_SHARED=OFF
+      - name: Build ASan
+        run: cmake --build build-asan
+      - name: ASan unit tests
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+        run: ./build-asan/ll-test-unit
+      - name: ASan conformance smoke
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+        run: |
+          ./build-asan/ll-conformance --lang gl --data-dir data/gl --max-fail 1
+          ./build-asan/ll-conformance --lang es --data-dir data/es --max-fail 1
+
+  pack-only-no-xml:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned language data
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LL_DATA_REPO }}
+          ref: ${{ env.LL_DATA_TAG }}
+          path: .data-repo
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libpcre2-dev zlib1g-dev python3
+      - name: Install and verify language data
+        run: python3 scripts/fetch_data.py --repo .data-repo
+      - name: Build bundle producer (XML enabled)
+        run: |
+          cmake -S . -B build-xml -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-xml --target ll-data
+          ./build-xml/ll-data bundle data/gl /tmp/gl.llpack --compress
+          ./build-xml/ll-data bundle data/es /tmp/es.llpack --compress
+          ./build-xml/ll-data bundle data/en /tmp/en.llpack --compress
+          ./build-xml/ll-data bundle data/ro /tmp/ro.llpack --compress
+          ./build-xml/ll-data bundle data/fr /tmp/fr.llpack --compress
+      - name: Configure pack-only build (no libxml2)
+        run: |
+          cmake -S . -B build-noxml -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DLL_USE_XML=OFF -DLL_BUILD_SHARED=OFF -DLL_BUILD_TESTS=OFF
+      - name: Build pack-only
+        run: cmake --build build-noxml
+      - name: Pack-only conformance and check
+        run: |
+          ./build-noxml/ll-conformance --lang gl --data-dir /tmp/gl.llpack --max-fail 1
+          ./build-noxml/ll-conformance --lang es --data-dir /tmp/es.llpack --max-fail 1
+          ./build-noxml/ll-conformance --lang en-GB --data-dir /tmp/en.llpack --max-fail 1
+          ./build-noxml/ll-conformance --lang ro --data-dir /tmp/ro.llpack --max-fail 1
+          ./build-noxml/ll-conformance --lang fr --data-dir /tmp/fr.llpack --max-fail 1
+          printf 'Os can está no prado.\n' | ./build-noxml/ll-check --lang gl --data-dir /tmp/gl.llpack
+          printf 'I love organise.\n' | ./build-noxml/ll-check --lang en-GB --data-dir /tmp/en.llpack --rules OXFORD_SPELLING_Z_NOT_S
+
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned language data
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LL_DATA_REPO }}
+          ref: ${{ env.LL_DATA_TAG }}
+          path: .data-repo
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libpcre2-dev libxml2-dev zlib1g-dev python3 clang
+      - name: Install and verify language data
+        run: python3 scripts/fetch_data.py --repo .data-repo
+      - name: Configure fuzzers
+        run: |
+          CC=clang cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DLL_BUILD_FUZZERS=ON -DLL_BUILD_SHARED=OFF -DLL_BUILD_TOOLS=OFF -DLL_BUILD_TESTS=OFF
+      - name: Build fuzzers
+        run: cmake --build build-fuzz
+      - name: Fuzz smoke runs
+        env:
+          LL_FUZZ_LANG: gl
+          LL_FUZZ_DATA: data
+        run: |
+          ./build-fuzz/fuzz_pack tests/fuzz/corpus/pack -runs=200 -max_len=4096
+          ./build-fuzz/fuzz_bundle tests/fuzz/corpus/bundle -runs=200 -max_len=4096
+          ./build-fuzz/fuzz_xml tests/fuzz/corpus/xml -runs=200 -max_len=4096
+          ./build-fuzz/fuzz_text tests/fuzz/corpus/text -runs=50 -max_len=1024

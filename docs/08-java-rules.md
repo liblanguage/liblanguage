@@ -1,0 +1,172 @@
+# LanguageTool Java rules: inventory and implementation
+
+LanguageTool implements some rules as Java classes rather than `grammar.xml`
+patterns (spellers, punctuation/whitespace rules, repetition/coherence rules,
+compound/simple-replace rules, and a few language-specific rules). This
+document tracks those rules and how they are implemented natively in
+**liblanguage**.
+
+The snapshot below was obtained from LanguageTool 6.6 by enumerating
+`JLanguageTool.getAllRules()` for each base language and classifying rules as:
+
+- **Java (real)**: hand-written `Rule` subclasses (not `AbstractPatternRule`).
+- **Pattern**: XML rules loaded from `grammar.xml`, `style.xml` or variant
+  grammar/style XML files (not counted here).
+- **Transformed (`REP_*`)**: XML rules with `min_prev_matches` transformed at
+  runtime by `RepeatedPatternRuleTransformer` into Java rule objects
+  (`REPEATED_PATTERN_RULE_TRANSFORMER` in class names). These come from
+  `style.xml` and are listed separately because they are not independent Java
+  rule implementations.
+
+Rule counts include only base language codes (`en-US` for English); English
+variant codes (`en-GB`, `en-AU`, `en-CA`, `en-NZ`, `en-ZA`) have the same Java
+rules with variant-specific speller IDs (`MORFOLOGIK_RULE_EN_XX`) and are
+covered by the same generic implementations plus the speller.
+
+## Summary (snapshot 2026-12-21)
+
+| Language | Java rules | Active | Off | Implemented | Missing | Missing active | Transformed `REP_*` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `es` Spanish | 17 | 15 | 2 | 17 | 0 | 0 | 13 |
+| `gl` Galician | 20 | 15 | 5 | 20 | 0 | 0 | 0 |
+| `it` Italian | 8 | 8 | 0 | 8 | 0 | 0 | 0 |
+| `da` Danish | 6 | 6 | 0 | 6 | 0 | 0 | 0 |
+| `sk` Slovak | 8 | 8 | 0 | 8 | 0 | 0 | 0 |
+| `en-US` English | 39 | 25 | 14 | 39 | 0 | 0 | 2 |
+| `ro` Romanian | 10 | 10 | 0 | 10 | 0 | 0 | 0 |
+| **Total** | **108** | **87** | **21** | **108** | **0** | **0** | **15** |
+
+Unique Java rule IDs across the base languages: **68**; implemented **68**,
+missing **0**.
+
+## Implemented natively in C
+
+### Generic rules (`src/core/native_rules.c`)
+
+Registered automatically for every language by `ll_generic_native_rules_init`
+(with localized messages and metadata from LanguageTool 6.6):
+
+| Rule ID | Languages | Notes |
+|---|---|---|
+| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro | `CommaWhitespaceRule` |
+| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro | `DoublePunctuationRule` |
+| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro | `MultipleWhitespaceRule` |
+| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro | `UppercaseSentenceStartRule` |
+| `SENTENCE_WHITESPACE` | gl, en variants | `SentenceWhitespaceRule` |
+| `PUNCTUATION_PARAGRAPH_END` | gl, en variants | `PunctuationMarkAtParagraphEnd` (picky) |
+
+### Additional native rule implementations
+
+| File | Rules |
+|---|---|
+| `src/core/native_rules_extra.c` | `UNPAIRED_BRACKETS` (gl/it/da/sk/ro), `ES_UNPAIRED_BRACKETS`, `EN_UNPAIRED_BRACKETS`, `EN_UNPAIRED_QUOTES`, `SPANISH_WORD_REPEAT_RULE`, `ITALIAN_WORD_REPEAT_RULE`, `ENGLISH_WORD_REPEAT_RULE`, `WORD_REPEAT_RULE` (sk/ro), `SPANISH_WORD_REPEAT_BEGINNING_RULE`, `ENGLISH_WORD_REPEAT_BEGINNING_RULE`, `ROMANIAN_WORD_REPEAT_BEGINNING_RULE`, `ES_QUESTION_MARK`, `WHITESPACE_PUNCTUATION` (it), `TOO_LONG_SENTENCE` (es/gl/en), `TOO_LONG_PARAGRAPH`, `WHITESPACE_PARAGRAPH`, `WHITESPACE_PARAGRAPH_BEGIN`, `EMPTY_LINE`, `PARAGRAPH_REPEAT_BEGINNING_RULE`, `PUNCTUATION_PARAGRAPH_END2` (en) |
+| `src/core/native_replace.c` | `ES_SIMPLE_REPLACE_SIMPLE`, `ES_SIMPLE_REPLACE_VERBS`, `ES_WIKIPEDIA_COMMON_ERRORS`, `GL_SIMPLE_REPLACE`, `GL_CAST_WORDS`, `GL_REDUNDANCY_REPLACE`, `GL_WORDINESS_REPLACE`, `GL_BARBARISM_REPLACE`, `GL_WIKIPEDIA_COMMON_ERRORS`, `RO_SIMPLE_REPLACE`, `EN_SIMPLE_REPLACE`, `PROFANITY`, `EN_DIACRITICS_REPLACE_ORTHOGRAPHY`, `EN_PLAIN_ENGLISH_REPLACE`, `EN_REDUNDANCY_REPLACE`, `EN_CONTRACTION_SPELLING`, `EN_US_SIMPLE_REPLACE`, `EN_GB_SIMPLE_REPLACE`, `EN_NZ_SIMPLE_REPLACE` |
+| `src/core/native_compound.c` | `ES_COMPOUNDS`, `EN_COMPOUNDS`, `SK_COMPOUNDS`, `RO_COMPOUND` |
+| `src/core/native_misc.c` | `EN_SPECIFIC_CASE`, `SPANISH_WRONG_WORD_IN_CONTEXT`, `ENGLISH_WRONG_WORD_IN_CONTEXT`, `EN_DASH_RULE`, `EN_CONSISTENT_APOS` |
+| `src/core/native_repeated.c` | `ES_REPEATEDWORDS`, `EN_REPEATEDWORDS` (synonyms data, synthesis, language-specific anti-patterns) |
+| `src/core/native_style.c` | `READABILITY_RULE_DIFFICULT`, `READABILITY_RULE_SIMPLE`, `TOO_OFTEN_USED_VERB_EN`, `TOO_OFTEN_USED_NOUN_EN`, `TOO_OFTEN_USED_ADJECTIVE_EN` |
+| `src/core/native_units.c` | `METRIC_UNITS_EN_US`, `METRIC_UNITS_EN_IMPERIAL` (unit families, naturalness sorting, number parsing/formatting, converted-in-text checks and anti-patterns) |
+
+### Spellers
+
+| Rule ID | Language | Implementation |
+|---|---|---|
+| `MORFOLOGIK_RULE_ES` | es | synthetic speller rule (`src/core/spelling.c` + `src/lang/es/spanish_spelling.c`, Morfologik dictionary + plain lists) |
+| `MORFOLOGIK_RULE_EN_US` / `_EN_GB` / `_EN_AU` / `_EN_CA` / `_EN_NZ` / `_EN_ZA` | en variants | synthetic speller rule (`src/core/spelling.c` + `src/lang/en/english_spelling.c`, variant dictionaries/lists/messages) |
+| `MORFOLOGIK_RULE_IT_IT` | it | synthetic speller rule (`src/core/spelling.c` + `src/lang/it/italian.c` hooks) |
+| `MORFOLOGIK_RULE_SK_SK` | sk | synthetic speller rule (`src/core/spelling.c` + `src/lang/sk/slovak.c` hooks) |
+| `MORFOLOGIK_RULE_RO_RO` | ro | synthetic speller rule (`src/core/spelling.c` + `src/lang/ro/romanian.c` hooks) |
+| `FR_SPELLING_RULE` | fr | synthetic speller rule (`src/core/spelling.c` + `src/lang/fr/french_spelling.c` hooks, French Morfologik dictionary + plain lists) |
+| `HUNSPELL_RULE` | gl, da | `src/core/hunspell.c`: optional `libhunspell` backend loaded dynamically with `dlopen` (`LIBLANGUAGE_HUNSPELL_LIBRARY` overrides the library path); implements `HunspellRule` tokenization/masking, ignore/prohibit lists, split/join handling and suggestions. If libhunspell is not installed the rule reports no errors. |
+
+Hunspell suggestion lists depend on the installed libhunspell version (and
+LanguageTool's bundled libhunspell behaves statefully/nondeterministically for
+some words), so gl/da matches are expected to agree with LanguageTool while
+suggestion lists may differ slightly.
+
+### Language-specific rules and remaining notes
+
+| Rule ID | Language | Notes |
+|---|---|---|
+| `EN_A_VS_AN` | en variants | `src/lang/en/english_native.c` (`AvsAnRule`) |
+| `EN_WORD_COHERENCY` | en variants | `src/lang/en/english_native.c` (`WordCoherencyRule`, text-level, `data/en/coherency.txt`) |
+
+All Java (real) rules from the 6.6 inventory are now implemented. The counts
+below include the four generic rules (`COMMA_PARENTHESIS_WHITESPACE`,
+`DOUBLE_PUNCTUATION`, `WHITESPACE_RULE`, `UPPERCASE_SENTENCE_START`, plus
+Galician/English `SENTENCE_WHITESPACE` and `PUNCTUATION_PARAGRAPH_END`) and the
+speller shown in the tables above. Language-specific rules:
+
+- **Spanish (`es`, 17)** (4 generic + `MORFOLOGIK_RULE_ES` + 12): active — `ES_UNPAIRED_BRACKETS`, `ES_QUESTION_MARK`,
+  `SPANISH_WORD_REPEAT_RULE`, `SPANISH_WRONG_WORD_IN_CONTEXT`,
+  `TOO_LONG_SENTENCE`, `ES_SIMPLE_REPLACE_SIMPLE`, `ES_SIMPLE_REPLACE_VERBS`,
+  `SPANISH_WORD_REPEAT_BEGINNING_RULE`, `ES_COMPOUNDS`, `ES_REPEATEDWORDS`;
+  off by default — `ES_WIKIPEDIA_COMMON_ERRORS`, `TOO_LONG_PARAGRAPH`.
+- **Galician (`gl`, 20)**: active — `UNPAIRED_BRACKETS`, `HUNSPELL_RULE`,
+  `TOO_LONG_SENTENCE`, `GL_SIMPLE_REPLACE`, `GL_CAST_WORDS`,
+  `GL_REDUNDANCY_REPLACE`, `GL_WORDINESS_REPLACE`, `GL_BARBARISM_REPLACE`,
+  `GL_WIKIPEDIA_COMMON_ERRORS`; off by default — `TOO_LONG_PARAGRAPH`,
+  `WHITESPACE_PARAGRAPH`, `WHITESPACE_PARAGRAPH_BEGIN`, `EMPTY_LINE`,
+  `PARAGRAPH_REPEAT_BEGINNING_RULE`.
+- **Italian (`it`, 8)**: `WHITESPACE_PUNCTUATION`, `UNPAIRED_BRACKETS`,
+  `MORFOLOGIK_RULE_IT_IT`, `ITALIAN_WORD_REPEAT_RULE`.
+- **Danish (`da`, 6)**: `UNPAIRED_BRACKETS`, `HUNSPELL_RULE`.
+- **Slovak (`sk`, 8)**: `UNPAIRED_BRACKETS`, `WORD_REPEAT_RULE`, `SK_COMPOUNDS`,
+  `MORFOLOGIK_RULE_SK_SK`.
+- **English (`en-US`, 39)**: active — `TOO_LONG_SENTENCE`, `EN_SPECIFIC_CASE`,
+  `EN_UNPAIRED_BRACKETS`, `EN_UNPAIRED_QUOTES`, `ENGLISH_WORD_REPEAT_RULE`,
+  `ENGLISH_WORD_REPEAT_BEGINNING_RULE`, `EN_COMPOUNDS`,
+  `EN_CONTRACTION_SPELLING`, `ENGLISH_WRONG_WORD_IN_CONTEXT`, `EN_DASH_RULE`,
+  `EN_DIACRITICS_REPLACE_ORTHOGRAPHY`, `EN_SIMPLE_REPLACE`, `PROFANITY`,
+  `EN_REPEATEDWORDS`, `EN_US_SIMPLE_REPLACE`, `METRIC_UNITS_EN_US`; off by
+  default — `WHITESPACE_PARAGRAPH`, `WHITESPACE_PARAGRAPH_BEGIN`, `EMPTY_LINE`,
+  `TOO_LONG_PARAGRAPH`, `PARAGRAPH_REPEAT_BEGINNING_RULE`,
+  `PUNCTUATION_PARAGRAPH_END2`, `EN_CONSISTENT_APOS`,
+  `EN_PLAIN_ENGLISH_REPLACE`, `EN_REDUNDANCY_REPLACE`,
+  `READABILITY_RULE_DIFFICULT`, `READABILITY_RULE_SIMPLE`,
+  `TOO_OFTEN_USED_VERB_EN`, `TOO_OFTEN_USED_NOUN_EN`,
+  `TOO_OFTEN_USED_ADJECTIVE_EN`. Variants additionally use
+  `EN_GB_SIMPLE_REPLACE` (en-GB), `EN_NZ_SIMPLE_REPLACE` (en-NZ) and
+  `METRIC_UNITS_EN_IMPERIAL` (en-GB/AU/CA/NZ).
+- **Romanian (`ro`, 10)**: `UNPAIRED_BRACKETS`, `WORD_REPEAT_RULE`,
+  `ROMANIAN_WORD_REPEAT_BEGINNING_RULE`, `RO_SIMPLE_REPLACE`, `RO_COMPOUND`.
+
+Transformed `REP_*` style rules are not independent Java classes and are not
+part of the 108 Java-rule count above. The main `style.xml` files for Spanish
+(31 rules, including 13 `REP_*`), English (535 rules, including 2 `REP_*`) and
+French (1673 rules) are imported as `data/es/style.xml`, `data/en/style.xml`
+and `data/fr/style.xml` (plus `style.pack` in packs/bundles), and the engine
+implements `RepeatedPatternRuleTransformer` (`min_prev_matches`/`distance_tokens`)
+at runtime. All 15 transformed rules
+are supported; English variant style XML (`data/en/en-US/style.xml`,
+`data/en/en-GB/style.xml`) is also imported and passes conformance.
+
+## Notes
+
+- **Generic rules with wide coverage**: `UNPAIRED_BRACKETS` (gl, it, da, sk,
+  ro) and `WORD_REPEAT_RULE` (sk, ro) are shared by several languages, with
+  language-specific bracket/quote configuration.
+- **Spellers**: all eight languages have spelling rules — Morfologik for
+  Spanish, English variants, Italian, Slovak, Romanian and French
+  (`FR_SPELLING_RULE`); Hunspell for Galician and Danish through the optional
+  dynamic libhunspell backend. The French pack focuses on the XML grammar and
+  style rules and has no additional Java grammar rules in scope; its speller
+  and filters are ported natively.
+- **Overlap/priority filtering**: `SameRuleGroupFilter`, `CleanOverlappingFilter` and `Language.getRulePriority` (including the 6.6 Spanish/Galician/English priority maps, British overrides, picky penalty and XML `prio` inheritance) are implemented. `LanguageDependentRuleMatchFilter` is implemented for English (`English.filterRuleMatches`: apostrophe/`n't` suggestion space prefix, deduplication, `EN_SIMPLE_REPLACE*GRAMME*` locale-violation type). The Spanish override only adjusts `AI_ES_GGEC*` remote/AI matches, which are not present in the imported data.
+- **Picky rules**: LanguageTool CLI only activates rules tagged `picky` with
+  `--level PICKY`; liblanguage mirrors this: `picky` tags on rules,
+  rulegroups and categories are parsed from XML and stored in packs (version 2),
+  `ll_rule_info.picky` exposes them, and rules are skipped by default unless
+  `ll_check_options.include_picky` (Python `CheckOptions(include_picky=True)`,
+  CLI `--picky`/`--level PICKY`) is set. Native `PUNCTUATION_PARAGRAPH_END` is
+  marked picky.
+- **Style rules**: `style.xml` is loaded after `grammar.xml` (and before
+  variant extras), matching LanguageTool's rule-file order. `picky` and
+  `default="off"`/`temp_off` flags are inherited as for grammar rules;
+  `min_prev_matches` rules are grouped by base rule id and evaluated as
+  text-level repeated rules with the default 60-token window per previous
+  match unless `distance_tokens` is set.
+- **Method**: enumerate `getAllRules()` from LanguageTool 6.6, exclude
+  `AbstractPatternRule`, separate `RepeatedPatternRuleTransformer` inner rules,
+  and compare IDs with `ll_engine_find_rule`/`ll_engine_rule_info` for each
+  loaded language.
