@@ -1,0 +1,523 @@
+{
+  "language": "sk",
+  "corpus": "sk.txt",
+  "matches": [
+    {
+      "rule": "POCITACOVE_UVODZOVKY[1]",
+      "from": 9,
+      "to": 10,
+      "text": "\"",
+      "suggestions": [
+        "„"
+      ],
+      "message": "Na tomto mieste by mali byť dolné (uvádzacie) úvodzovky: „.",
+      "short": "Typografická chyba. Zameňte počítačové úvodzovky za slovenské"
+    },
+    {
+      "rule": "POCITACOVE_UVODZOVKY[3]",
+      "from": 14,
+      "to": 15,
+      "text": "\"",
+      "suggestions": [
+        "“"
+      ],
+      "message": "Na tomto mieste by mali byť horné (ukončovacie) úvodzovky: “.",
+      "short": "Typografická chyba. Zameňte počítačové úvodzovky za slovenské"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 442,
+      "to": 450,
+      "text": "slnečny",
+      "suggestions": [
+        "slnečný",
+        "slečny",
+        "slnečno",
+        "slnečná",
+        "slnečné",
+        "slneční",
+        "slnečnú",
+        "slnečným"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 471,
+      "to": 476,
+      "text": "robit",
+      "suggestions": [
+        "robiť",
+        "Robot",
+        "dobiť",
+        "drobiť",
+        "obiť",
+        "orbít",
+        "pobiť",
+        "robia",
+        "robil",
+        "robin",
+        "robot",
+        "robí",
+        "robím",
+        "robíte",
+        "robíš",
+        "robôt",
+        "rodit",
+        "rodiť",
+        "rojiť",
+        "roniť",
+        "rosiť",
+        "rozbiť",
+        "urobiť",
+        "zrobiť",
+        "rob it"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 479,
+      "to": 484,
+      "text": "tymto",
+      "suggestions": [
+        "týmto",
+        "tamto",
+        "tomto",
+        "týmito"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 485,
+      "to": 494,
+      "text": "problemom",
+      "suggestions": [
+        "problémom",
+        "problémov"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 510,
+      "to": 515,
+      "text": "velmi",
+      "suggestions": [
+        "veľmi",
+        "gélmi",
+        "kelmi",
+        "peľmi",
+        "valmi",
+        "vekmi",
+        "velme",
+        "velí",
+        "vezmi",
+        "veľkí",
+        "veľme",
+        "volmi",
+        "vôlmi"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 516,
+      "to": 525,
+      "text": "zaujimava",
+      "suggestions": [
+        "zaujímavá",
+        "zaujímala",
+        "zaujímave",
+        "zaujímavo",
+        "zaujímavé",
+        "zaujímaví",
+        "zaujímavú",
+        "zaujímavý"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 527,
+      "to": 532,
+      "text": "Vcera",
+      "suggestions": [
+        "Včera",
+        "Cera",
+        "Dcéra",
+        "Vera",
+        "Večera",
+        "Viera",
+        "Včela",
+        "V cera"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 550,
+      "to": 559,
+      "text": "priatelmi",
+      "suggestions": [
+        "priateľmi",
+        "priateli",
+        "priatelme",
+        "priatelí",
+        "priateľme"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 569,
+      "to": 574,
+      "text": "hraju",
+      "suggestions": [
+        "hrajú",
+        "haju",
+        "hrabu",
+        "hrabú",
+        "hradu",
+        "hraj",
+        "hraje",
+        "hrajúc",
+        "hranu",
+        "hranú",
+        "hratú",
+        "hravú",
+        "hrejú",
+        "hrkajú",
+        "háju",
+        "ihrajú",
+        "kraju",
+        "ohrajú",
+        "prajú",
+        "raju",
+        "uhrajú",
+        "zhrajú",
+        "h raju",
+        "hra ju",
+        "hraj u"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 596,
+      "to": 602,
+      "text": "Musime",
+      "suggestions": [
+        "Musíme",
+        "Búšime",
+        "Dusíme",
+        "Dušíme",
+        "Musme",
+        "Musím",
+        "Musíte",
+        "Mučíme",
+        "Mušie",
+        "Muším",
+        "Mušími",
+        "Mútime",
+        "Rušíme",
+        "Sušíme",
+        "Tušíme",
+        "Ušime",
+        "Čušíme"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 603,
+      "to": 611,
+      "text": "dokoncit",
+      "suggestions": [
+        "dokončiť",
+        "Dokončite",
+        "dokonči",
+        "dokončia",
+        "dokončil",
+        "dokončite",
+        "dokončí",
+        "dokončím",
+        "dokončíte",
+        "dokončíš",
+        "pokončiť"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 631,
+      "to": 636,
+      "text": "Kupil",
+      "suggestions": [
+        "Kúpil",
+        "Kopil",
+        "Kupol",
+        "Kupčil",
+        "Kutil",
+        "Kúpal",
+        "Kúpeľ",
+        "Kúpi",
+        "Kúpia",
+        "Kúpila",
+        "Kúpili",
+        "Kúpilo",
+        "Kúpim",
+        "Kúpiš",
+        "Kúpiť",
+        "Kúril",
+        "Lúpil",
+        "Skúpil",
+        "Tupil",
+        "Upil",
+        "Čupil",
+        "K upil",
+        "Ku pil"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 675,
+      "to": 680,
+      "text": "vylet",
+      "suggestions": [
+        "vyleť",
+        "výlet",
+        "vleť",
+        "vpleť",
+        "vylej",
+        "vylep",
+        "vyletí",
+        "vylez",
+        "vylešť",
+        "vylež",
+        "vymeť",
+        "vypleť",
+        "vzlet",
+        "výlete",
+        "výletu",
+        "výlety",
+        "výlev",
+        "výmet",
+        "výplet",
+        "vy let",
+        "vyl et"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 691,
+      "to": 697,
+      "text": "buduci",
+      "suggestions": [
+        "budúci",
+        "Budči",
+        "budiči",
+        "budúc",
+        "budúca",
+        "budúce",
+        "budúcim",
+        "budúco",
+        "budúcu",
+        "budu ci"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 698,
+      "to": 704,
+      "text": "tyzden",
+      "suggestions": [
+        "týždeň",
+        "týždne"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 712,
+      "to": 717,
+      "text": "velmi",
+      "suggestions": [
+        "veľmi",
+        "gélmi",
+        "kelmi",
+        "peľmi",
+        "valmi",
+        "vekmi",
+        "velme",
+        "velí",
+        "vezmi",
+        "veľkí",
+        "veľme",
+        "volmi",
+        "vôlmi"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 718,
+      "to": 723,
+      "text": "dobry",
+      "suggestions": [
+        "dobrý",
+        "bobry",
+        "dobra",
+        "dobre",
+        "dobro",
+        "dobru",
+        "dobrá",
+        "dobré",
+        "dobrí",
+        "dobrú",
+        "dobrým",
+        "doby",
+        "dobý",
+        "dohry",
+        "dorby",
+        "dory",
+        "hobry",
+        "kobry",
+        "obry",
+        "obrý",
+        "d obry"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_SK_SK",
+      "from": 724,
+      "to": 729,
+      "text": "napad",
+      "suggestions": [
+        "nápad",
+        "Napa",
+        "najád",
+        "nalaď",
+        "napadá",
+        "napar",
+        "napas",
+        "naprd",
+        "napáda",
+        "napáľ",
+        "napáš",
+        "napäl",
+        "napäť",
+        "naraď",
+        "nasaď",
+        "navaď",
+        "nazad",
+        "nálad",
+        "nápade",
+        "nápadu",
+        "nápady",
+        "násad",
+        "západ",
+        "nap ad"
+      ],
+      "message": "Nájdený pravdepodobný preklep",
+      "short": "Preklep"
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 870,
+      "to": 871,
+      "text": "(",
+      "suggestions": [],
+      "message": "Nepárový symbol: zdá sa, že chýba '')''",
+      "short": ""
+    },
+    {
+      "rule": "WORD_REPEAT_RULE",
+      "from": 885,
+      "to": 890,
+      "text": "je je",
+      "suggestions": [
+        "je"
+      ],
+      "message": "Možný preklep: zopakovali ste slovo",
+      "short": "Opakovanie slov"
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 920,
+      "to": 922,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Vložte medzeru za čiarku, ale nie pred čiarku",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 956,
+      "to": 958,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Možný preklep: zopakovali ste \"biely znak\" (whitespace)",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 960,
+      "to": 962,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Možný preklep: zopakovali ste \"biely znak\" (whitespace)",
+      "short": ""
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 989,
+      "to": 995,
+      "text": "zajtra",
+      "suggestions": [
+        "Zajtra"
+      ],
+      "message": "Táto veta nezačína s veľkým písmenom",
+      "short": "Veľké a malé písmená"
+    },
+    {
+      "rule": "SK_COMPOUNDS",
+      "from": 1016,
+      "to": 1033,
+      "text": "česko slovenský",
+      "suggestions": [
+        "česko-slovenský"
+      ],
+      "message": "Toto slovo sa zvyčajne píše so spojovníkom.",
+      "short": "Problém spájania slov"
+    }
+  ]
+}

@@ -2,8 +2,9 @@
 """Differential corpus check against a local LanguageTool installation.
 
 Requires Java and a LanguageTool standalone directory (the directory containing
-languagetool-commandline.jar and libs/). Example:
+languagetool-commandline.jar and libs/). Examples:
 
+  scripts/diff_languagetool.py --all --lt-root /opt/LanguageTool-6.8
   scripts/diff_languagetool.py --lang es --lt-root /opt/LanguageTool-6.8 \
       --corpus tests/corpus/es.txt
 
@@ -41,6 +42,8 @@ LT_LANG = {
     "en-ZA": "en-ZA",
 }
 
+ALL_LANGS = ["es", "gl", "it", "da", "sk", "ro", "en", "en-GB", "fr"]
+
 
 def parse_json_stream(text: str):
     dec = json.JSONDecoder()
@@ -72,7 +75,7 @@ def utf16_to_byte(text: str, units: int) -> int:
     return b
 
 
-def run_lt(lt_root: Path, lt_lang: str, corpus_text: str):
+def run_lt(lt_root: Path, lt_lang: str, corpus_text: str, picky: bool = False):
     cp = f"{lt_root}:{lt_root / 'languagetool-commandline.jar'}:{lt_root / 'libs' / '*'}"
     # LanguageTool's CLI treats the final sentence as incomplete when the input
     # ends immediately after sentence punctuation (ignoreForIncompleteSentence),
@@ -84,8 +87,11 @@ def run_lt(lt_root: Path, lt_lang: str, corpus_text: str):
     try:
         cmd = [
             "java", "-cp", cp, "org.languagetool.commandline.Main",
-            "--json", "--clean-overlapping", "-l", lt_lang, tmp_path,
+            "--json", "--clean-overlapping", "-l", lt_lang,
         ]
+        if picky:
+            cmd += ["--level", "PICKY"]
+        cmd.append(tmp_path)
         proc = subprocess.run(cmd, capture_output=True, text=True)
     finally:
         os.unlink(tmp_path)
@@ -108,11 +114,11 @@ def run_lt(lt_root: Path, lt_lang: str, corpus_text: str):
     return matches
 
 
-def run_ll(ll_check: Path, lang: str, text: str):
-    proc = subprocess.run(
-        [str(ll_check), "--lang", lang, "--json"],
-        input=text, capture_output=True, text=True,
-    )
+def run_ll(ll_check: Path, lang: str, text: str, picky: bool = False):
+    cmd = [str(ll_check), "--lang", lang, "--json"]
+    if picky:
+        cmd.append("--picky")
+    proc = subprocess.run(cmd, input=text, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or "ll-check failed")
     data = json.loads(proc.stdout)
@@ -133,22 +139,11 @@ def key(m):
     return (m["rule"], m["offset"], m["length"])
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lang", required=True, choices=sorted(LT_LANG))
-    parser.add_argument("--lt-lang", default=None)
-    parser.add_argument("--lt-root", default=os.environ.get("LANGUAGETOOL_ROOT"))
-    parser.add_argument("--corpus", required=True)
-    parser.add_argument("--ll-check", default="build/ll-check")
-    parser.add_argument("--max-diffs", type=int, default=30)
-    args = parser.parse_args()
-    if not args.lt_root:
-        print("error: --lt-root or LANGUAGETOOL_ROOT is required", file=sys.stderr)
-        return 2
-    corpus = Path(args.corpus)
+def check_one(lang: str, corpus: Path, lt_root: Path, lt_lang: str | None,
+              ll_check: Path, max_diffs: int, picky: bool) -> bool:
     text = corpus.read_text(encoding="utf-8")
-    lt_matches = run_lt(Path(args.lt_root), args.lt_lang or LT_LANG[args.lang], text)
-    ll_matches = run_ll(Path(args.ll_check), args.lang, text + " ")
+    lt_matches = run_lt(lt_root, lt_lang or LT_LANG[lang], text, picky=picky)
+    ll_matches = run_ll(ll_check, lang, text + " ", picky=picky)
     lt_map = {key(m): m for m in lt_matches}
     ll_map = {key(m): m for m in ll_matches}
     only_lt = sorted(set(lt_map) - set(ll_map))
@@ -162,18 +157,73 @@ def main() -> int:
     print(f"common: {len(common)}; only LanguageTool: {len(only_lt)}; only liblanguage: {len(only_ll)}")
     print(f"common matches with suggestion-list differences: {len(suggestion_diffs)}")
     shown = 0
-    for k in only_lt[: args.max_diffs]:
+    for k in only_lt[:max_diffs]:
         m = lt_map[k]
         print(f"ONLY-LT {k[0]} [{k[1]}:{k[1] + k[2]}] {m['message'][:80]!r}")
         shown += 1
-    for k in only_ll[: max(0, args.max_diffs - shown)]:
+    for k in only_ll[:max(0, max_diffs - shown)]:
         m = ll_map[k]
         print(f"ONLY-LL {k[0]} [{k[1]}:{k[1] + k[2]}] {m['message'][:80]!r}")
         shown += 1
-    for k in suggestion_diffs[: max(0, args.max_diffs - shown)]:
+    for k in suggestion_diffs[:max(0, max_diffs - shown)]:
         print(f"SUGGEST {k[0]} [{k[1]}:{k[1] + k[2]}] LT={lt_map[k]['suggestions'][:4]} LL={ll_map[k]['suggestions'][:4]}")
         shown += 1
-    return 0 if not (only_lt or only_ll or suggestion_diffs) else 1
+    return not (only_lt or only_ll or suggestion_diffs)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lang", choices=sorted(LT_LANG),
+                        help="language code to check (required unless --all)")
+    parser.add_argument("--all", action="store_true",
+                        help="check every supported language corpus under --corpus-dir")
+    parser.add_argument("--lt-lang", default=None)
+    parser.add_argument("--lt-root", default=os.environ.get("LANGUAGETOOL_ROOT"))
+    parser.add_argument("--corpus", help="corpus file (default: <corpus-dir>/<lang>.txt)")
+    parser.add_argument("--corpus-dir",
+                        help="directory with <lang>.txt corpora for --all "
+                             "(default: tests/corpus next to this script)")
+    parser.add_argument("--ll-check", default="build/ll-check")
+    parser.add_argument("--max-diffs", type=int, default=30)
+    parser.add_argument("--picky", action="store_true",
+                        help="enable picky-level rules on both sides")
+    args = parser.parse_args()
+    if not args.lt_root:
+        print("error: --lt-root or LANGUAGETOOL_ROOT is required", file=sys.stderr)
+        return 2
+    if args.all and args.lang:
+        print("error: --all and --lang are mutually exclusive", file=sys.stderr)
+        return 2
+    if not args.all and not args.lang:
+        print("error: --lang or --all is required", file=sys.stderr)
+        return 2
+    corpus_dir = Path(args.corpus_dir) if args.corpus_dir else (
+        Path(__file__).resolve().parent.parent / "tests" / "corpus"
+    )
+    lt_root = Path(args.lt_root)
+    ll_check = Path(args.ll_check)
+    langs = ALL_LANGS if args.all else [args.lang]
+    clean = 0
+    for idx, lang in enumerate(langs):
+        corpus = Path(args.corpus) if (args.corpus and not args.all) else corpus_dir / f"{lang}.txt"
+        if not corpus.exists():
+            print(f"error: corpus not found: {corpus}", file=sys.stderr)
+            return 2
+        if args.all:
+            if idx:
+                print()
+            print(f"===== {lang} =====")
+        try:
+            ok = check_one(lang, corpus, lt_root, args.lt_lang, ll_check,
+                           args.max_diffs, args.picky)
+        except RuntimeError as exc:
+            print(f"error ({lang}): {exc}", file=sys.stderr)
+            ok = False
+        if ok:
+            clean += 1
+    if args.all:
+        print(f"\nsummary: {clean}/{len(langs)} corpora clean")
+    return 0 if clean == len(langs) else 1
 
 
 if __name__ == "__main__":

@@ -229,6 +229,12 @@ if(LL_BUILD_TESTS AND LL_USE_XML)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/bindings/python;LIBLANGUAGE_LIBRARY=$<TARGET_FILE:language>;LIBLANGUAGE_DATA_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/data")
     endif()
+    if(Python3_Interpreter_FOUND AND LL_BUILD_TOOLS)
+        add_test(NAME corpus-regression
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_corpus.py
+                    --ll-check $<TARGET_FILE:ll-check>
+                    --corpus-dir ${CMAKE_CURRENT_SOURCE_DIR}/tests/corpus)
+    endif()
 endif()
 
 if(LL_BUILD_FUZZERS)

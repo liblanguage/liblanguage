@@ -1,0 +1,476 @@
+{
+  "language": "fr",
+  "corpus": "fr.txt",
+  "matches": [
+    {
+      "rule": "PRONSUJ_NONVERBE[60]",
+      "from": 33,
+      "to": 36,
+      "text": "pas",
+      "suggestions": [
+        "N'a",
+        "N'est"
+      ],
+      "message": "Un verbe conjugué est généralement attendu.",
+      "short": ""
+    },
+    {
+      "rule": "D_N[1]",
+      "from": 49,
+      "to": 59,
+      "text": "Les enfant",
+      "suggestions": [
+        "L'enfant",
+        "Les enfants"
+      ],
+      "message": "Le déterminant s'accorde avec le nom \"enfant\".",
+      "short": ""
+    },
+    {
+      "rule": "CE_SE[11]",
+      "from": 84,
+      "to": 86,
+      "text": "ce",
+      "suggestions": [
+        "se"
+      ],
+      "message": "Le pronom réfléchi \"se\" est attendu devant le verbe pronominal \"ce\".",
+      "short": ""
+    },
+    {
+      "rule": "ECRITURE_INCLUSIVE[1]",
+      "from": 135,
+      "to": 158,
+      "text": "étudiant ou étudiante",
+      "suggestions": [
+        "étudiante ou étudiant",
+        "étudiant·e"
+      ],
+      "message": "Par politesse, le féminin précède le masculin en français.",
+      "short": ""
+    },
+    {
+      "rule": "FR_SPELLING_RULE",
+      "from": 177,
+      "to": 185,
+      "text": "etudiant",
+      "suggestions": [
+        "étudiant",
+        "étudiants",
+        "étudiante",
+        "étudiait",
+        "étudient",
+        "étudiât"
+      ],
+      "message": "Faute de frappe possible trouvée.",
+      "short": "Faute de frappe"
+    },
+    {
+      "rule": "FR_SPELLING_RULE",
+      "from": 207,
+      "to": 213,
+      "text": "canape",
+      "suggestions": [
+        "canapé",
+        "canapés",
+        "canope",
+        "cannage",
+        "cannaie"
+      ],
+      "message": "Faute de frappe possible trouvée.",
+      "short": "Faute de frappe"
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 222,
+      "to": 224,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Insérez une espace après la virgule et non avant.",
+      "short": ""
+    },
+    {
+      "rule": "DOUBLE_PUNCTUATION",
+      "from": 235,
+      "to": 237,
+      "text": "..",
+      "suggestions": [
+        ".",
+        "…"
+      ],
+      "message": "Deux points consécutifs",
+      "short": "Deux points consécutifs"
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 238,
+      "to": 241,
+      "text": "non",
+      "suggestions": [
+        "Non"
+      ],
+      "message": "Cette phrase ne commence pas par une majuscule.",
+      "short": "Majuscules"
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 243,
+      "to": 244,
+      "text": "x",
+      "suggestions": [
+        "X"
+      ],
+      "message": "Cette phrase ne commence pas par une majuscule.",
+      "short": "Majuscules"
+    },
+    {
+      "rule": "DOUBLES_ESPACES",
+      "from": 244,
+      "to": 246,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Il semblerait qu'une espace surnuméraire s'est glissée entre ces deux mots.",
+      "short": ""
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 257,
+      "to": 262,
+      "text": "monde",
+      "suggestions": [
+        "Monde"
+      ],
+      "message": "Cette phrase ne commence pas par une majuscule.",
+      "short": "Majuscules"
+    },
+    {
+      "rule": "FRENCH_WHITESPACE",
+      "from": 264,
+      "to": 272,
+      "text": "Bonjour!",
+      "suggestions": [
+        "Bonjour !"
+      ],
+      "message": "Le point d'exclamation est précédé d'une espace fine insécable.",
+      "short": "Insérer une espace insécable"
+    },
+    {
+      "rule": "SENTENCE_WHITESPACE",
+      "from": 272,
+      "to": 277,
+      "text": "Monde",
+      "suggestions": [
+        " Monde"
+      ],
+      "message": "Ajoutez une espace entre les phrases.",
+      "short": ""
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 292,
+      "to": 293,
+      "text": ")",
+      "suggestions": [],
+      "message": "Pas de correspondance fermante ou ouvrante pour le caractère « ( »",
+      "short": ""
+    },
+    {
+      "rule": "FRENCH_WHITESPACE",
+      "from": 295,
+      "to": 303,
+      "text": "Bonjour?",
+      "suggestions": [
+        "Bonjour ?"
+      ],
+      "message": "Le point d'interrogation est précédé d'une espace fine insécable.",
+      "short": "Insérer une espace insécable"
+    },
+    {
+      "rule": "FRENCH_WHITESPACE",
+      "from": 304,
+      "to": 315,
+      "text": "«Bonjour»",
+      "suggestions": [
+        "« Bonjour »"
+      ],
+      "message": "Les guillemets sont toujours accompagnés d'une espace insécable.",
+      "short": "Insérer une espace insécable"
+    },
+    {
+      "rule": "FR_SIMPLE_REPLACE_SIMPLE_JAI",
+      "from": 316,
+      "to": 319,
+      "text": "jai",
+      "suggestions": [
+        "j'ai"
+      ],
+      "message": "Vouliez-vous dire « j'ai » ?",
+      "short": "Mot incorrect"
+    },
+    {
+      "rule": "FR_COMPOUNDS_PILE_POIL",
+      "from": 340,
+      "to": 349,
+      "text": "pile poil",
+      "suggestions": [
+        "pile-poil"
+      ],
+      "message": "Écrivez avec un trait d’union.",
+      "short": "Erreur de trait d’union"
+    },
+    {
+      "rule": "FR_REPEATEDWORDS_NOTAMMENT",
+      "from": 381,
+      "to": 390,
+      "text": "notamment",
+      "suggestions": [
+        "particulièrement",
+        "spécialement",
+        "singulièrement",
+        "surtout",
+        "spécifiquement"
+      ],
+      "message": "Ce mot apparaît déjà dans l'une des phrases précédant immédiatement celle-ci. Utilisez un synonyme pour apporter plus de variété à votre texte, excepté si la répétition est intentionnelle.",
+      "short": "Style : Mot répété"
+    },
+    {
+      "rule": "FR_COMPOUNDS_PILE_POIL",
+      "from": 397,
+      "to": 406,
+      "text": "Pile poil",
+      "suggestions": [
+        "Pile-poil"
+      ],
+      "message": "Écrivez avec un trait d’union.",
+      "short": "Erreur de trait d’union"
+    },
+    {
+      "rule": "FR_COMPOUNDS_PRIMO_ACCÉDANT",
+      "from": 408,
+      "to": 423,
+      "text": "Primo accédant",
+      "suggestions": [
+        "Primo-accédant"
+      ],
+      "message": "Écrivez avec un trait d’union.",
+      "short": "Erreur de trait d’union"
+    },
+    {
+      "rule": "FR_COMPOUNDS_ARGELÈS_GAZOST",
+      "from": 425,
+      "to": 440,
+      "text": "Argelès Gazost",
+      "suggestions": [
+        "Argelès-Gazost"
+      ],
+      "message": "Écrivez avec un trait d’union.",
+      "short": "Erreur de trait d’union"
+    },
+    {
+      "rule": "DEUX_POINTS_ESPACE",
+      "from": 444,
+      "to": 445,
+      "text": ":",
+      "suggestions": [
+        ": "
+      ],
+      "message": "Une espace est requise.",
+      "short": ""
+    },
+    {
+      "rule": "DEUX_POINTS_ESPACE",
+      "from": 447,
+      "to": 448,
+      "text": ":",
+      "suggestions": [
+        ": "
+      ],
+      "message": "Une espace est requise.",
+      "short": ""
+    },
+    {
+      "rule": "FR_SPELLING_RULE",
+      "from": 451,
+      "to": 456,
+      "text": "snews",
+      "suggestions": [
+        "news",
+        "CNews"
+      ],
+      "message": "Faute de frappe possible trouvée.",
+      "short": "Faute de frappe"
+    },
+    {
+      "rule": "DEUX_POINTS_ESPACE",
+      "from": 456,
+      "to": 457,
+      "text": ":",
+      "suggestions": [
+        ": "
+      ],
+      "message": "Une espace est requise.",
+      "short": ""
+    },
+    {
+      "rule": "FR_SPELLING_RULE",
+      "from": 457,
+      "to": 460,
+      "text": "foo",
+      "suggestions": [
+        "faut",
+        "faux",
+        "foi",
+        "photo",
+        "fou",
+        "cou",
+        "zoo",
+        "foot",
+        "flou",
+        "fléau",
+        "mou",
+        "sou",
+        "fol",
+        "pou",
+        "foc",
+        "fox",
+        "hou",
+        "phono",
+        "féaux",
+        "zou",
+        "FAO",
+        "FO₂",
+        "Faux",
+        "Fos",
+        "Fox",
+        "F₂O",
+        "Oô",
+        "for",
+        "phot",
+        "Bou",
+        "Lou",
+        "Vou",
+        "phéon",
+        "Foy"
+      ],
+      "message": "Faute de frappe possible trouvée.",
+      "short": "Faute de frappe"
+    },
+    {
+      "rule": "DEUX_POINTS_ESPACE",
+      "from": 462,
+      "to": 463,
+      "text": ":",
+      "suggestions": [
+        ": "
+      ],
+      "message": "Une espace est requise.",
+      "short": ""
+    },
+    {
+      "rule": "PRONOMS_PERSONNELS_MINUSCULE[1]",
+      "from": 463,
+      "to": 467,
+      "text": "d\nJe",
+      "suggestions": [
+        "d. Je",
+        "d je",
+        "d, je"
+      ],
+      "message": "La majuscule n’est employée qu’au début d’une phrase ou pour les noms propres (noms, toponymes, etc.).",
+      "short": ""
+    },
+    {
+      "rule": "ACCORD_R_PERS_VERBE[2]",
+      "from": 1163,
+      "to": 1167,
+      "text": "fait",
+      "suggestions": [
+        "fais"
+      ],
+      "message": "Vérifiez l’accord entre le pronom « tu » et le verbe « fait ».",
+      "short": ""
+    },
+    {
+      "rule": "MARCHE_MARCHER",
+      "from": 1202,
+      "to": 1209,
+      "text": "marcher",
+      "suggestions": [
+        "marché"
+      ],
+      "message": "Voulez-vous écrire marché ?",
+      "short": ""
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 1254,
+      "to": 1256,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Insérez une espace après la virgule et non avant.",
+      "short": ""
+    },
+    {
+      "rule": "FRENCH_WHITESPACE",
+      "from": 1284,
+      "to": 1292,
+      "text": "Bonjour!",
+      "suggestions": [
+        "Bonjour !"
+      ],
+      "message": "Le point d'exclamation est précédé d'une espace fine insécable.",
+      "short": "Insérer une espace insécable"
+    },
+    {
+      "rule": "SENTENCE_WHITESPACE",
+      "from": 1292,
+      "to": 1299,
+      "text": "Comment",
+      "suggestions": [
+        " Comment"
+      ],
+      "message": "Ajoutez une espace entre les phrases.",
+      "short": ""
+    },
+    {
+      "rule": "FRENCH_WHITESPACE",
+      "from": 1304,
+      "to": 1307,
+      "text": "va?",
+      "suggestions": [
+        "va ?"
+      ],
+      "message": "Le point d'interrogation est précédé d'une espace fine insécable.",
+      "short": "Insérer une espace insécable"
+    },
+    {
+      "rule": "ETRE_VPPA_OU_ADJ[84]",
+      "from": 1334,
+      "to": 1340,
+      "text": "partis",
+      "suggestions": [
+        "parti",
+        "partie"
+      ],
+      "message": "Vérifiez l'accord entre le participe passé et le sujet.",
+      "short": ""
+    },
+    {
+      "rule": "ETRE_VPPA_OU_ADJ[13]",
+      "from": 1354,
+      "to": 1359,
+      "text": "allé",
+      "suggestions": [
+        "allés"
+      ],
+      "message": "Le mot singulier « allé » n’est pas accordé en nombre avec le mot pluriel « Nous ».",
+      "short": ""
+    }
+  ]
+}

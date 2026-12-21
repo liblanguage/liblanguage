@@ -1,0 +1,319 @@
+{
+  "language": "gl",
+  "corpus": "gl.txt",
+  "matches": [
+    {
+      "rule": "GENERAL_NUMBER_AGREEMENT_ERRORS[1]",
+      "from": 0,
+      "to": 6,
+      "text": "Os can",
+      "suggestions": [
+        "O can",
+        "Os cans"
+      ],
+      "message": "Posíbel erro de concordancia de número.",
+      "short": ""
+    },
+    {
+      "rule": "GL_WIKIPEDIA_COMMON_ERRORS",
+      "from": 468,
+      "to": 472,
+      "text": "Hola",
+      "suggestions": [
+        "Ola"
+      ],
+      "message": "'Hola' é un erro. Considere utilizar <suggestion>ola</suggestion>",
+      "short": "Erro gramatical ou de normativa"
+    },
+    {
+      "rule": "HUNSPELL_RULE",
+      "from": 830,
+      "to": 833,
+      "text": "hoy",
+      "suggestions": [
+        "ho",
+        "hoc",
+        "hGy"
+      ],
+      "message": "Atopouse un posíbel erro ortográfico",
+      "short": "Erro ortográfico"
+    },
+    {
+      "rule": "GENERAL_VERB_AGREEMENT_ERRORS[3]",
+      "from": 859,
+      "to": 868,
+      "text": "El equipo",
+      "suggestions": [
+        "El equipa"
+      ],
+      "message": "Posíbel erro de concordancia verbal.",
+      "short": ""
+    },
+    {
+      "rule": "GENERAL_GENDER_AGREEMENT_ERRORS[1]",
+      "from": 878,
+      "to": 892,
+      "text": "partido grazas",
+      "suggestions": [
+        "partida grazas",
+        "partido (grazas)"
+      ],
+      "message": "Posíbel erro de concordancia de xénero.",
+      "short": ""
+    },
+    {
+      "rule": "SPACE_BEFORE_PUNCTUATION[1]",
+      "from": 964,
+      "to": 970,
+      "text": "Hoxe ,",
+      "suggestions": [
+        "Hoxe,"
+      ],
+      "message": "Retire o espazo antes deste sinal de puntuación.",
+      "short": ""
+    },
+    {
+      "rule": "GL_WIKIPEDIA_COMMON_ERRORS",
+      "from": 971,
+      "to": 980,
+      "text": "fai frío",
+      "suggestions": [
+        "hai frío"
+      ],
+      "message": "'fai frío' é un erro. Considere utilizar <suggestion>hai frío</suggestion>",
+      "short": "Erro gramatical ou de normativa"
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1005,
+      "to": 1007,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Posíbel erro tipográfico: repetiu un espazo en branco",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1009,
+      "to": 1011,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Posíbel erro tipográfico: repetiu un espazo en branco",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1013,
+      "to": 1015,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Posíbel erro tipográfico: repetiu un espazo en branco",
+      "short": ""
+    },
+    {
+      "rule": "GL_WIKIPEDIA_COMMON_ERRORS",
+      "from": 1026,
+      "to": 1033,
+      "text": "fai sol",
+      "suggestions": [
+        "hai sol"
+      ],
+      "message": "'fai sol' é un erro. Considere utilizar <suggestion>hai sol</suggestion>",
+      "short": "Erro gramatical ou de normativa"
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 1035,
+      "to": 1041,
+      "text": "mañá",
+      "suggestions": [
+        "Mañá"
+      ],
+      "message": "Esta oración non comeza cunha letra maiúscula.",
+      "short": "Maiúsculas e minúsculas"
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 1066,
+      "to": 1067,
+      "text": "(",
+      "suggestions": [],
+      "message": "Símbolo desemparellado: Parece que falta «)»",
+      "short": ""
+    },
+    {
+      "rule": "GL_SIMPLE_REPLACE",
+      "from": 1079,
+      "to": 1087,
+      "text": "Alomenos",
+      "suggestions": [
+        "Polo menos"
+      ],
+      "message": "'Alomenos' non existe en galego. Talvez quería vostede dicir: polo menos.",
+      "short": "Erros léxicos"
+    },
+    {
+      "rule": "GL_SIMPLE_REPLACE",
+      "from": 1117,
+      "to": 1124,
+      "text": "ambente",
+      "suggestions": [
+        "ambiente"
+      ],
+      "message": "'ambente' non existe en galego. Talvez quería vostede dicir: ambiente.",
+      "short": "Erros léxicos"
+    },
+    {
+      "rule": "GL_CAST_WORDS",
+      "from": 1150,
+      "to": 1155,
+      "text": "acera",
+      "suggestions": [
+        "beirarrúa"
+      ],
+      "message": "'acera' é un castelanismo. Empregue no seu sitio: beirarrúa.",
+      "short": "Castelanismos léxicos"
+    },
+    {
+      "rule": "GL_CAST_WORDS",
+      "from": 1194,
+      "to": 1202,
+      "text": "aceituna",
+      "suggestions": [
+        "oliva"
+      ],
+      "message": "'aceituna' é un castelanismo. Empregue no seu sitio: oliva.",
+      "short": "Castelanismos léxicos"
+    },
+    {
+      "rule": "GL_REDUNDANCY_REPLACE",
+      "from": 1230,
+      "to": 1245,
+      "text": "abismo profundo",
+      "suggestions": [
+        "abismo"
+      ],
+      "message": "'abismo profundo' é un pleonasmo. É preferible dicir <suggestion>abismo</suggestion>",
+      "short": "Pleonasmo"
+    },
+    {
+      "rule": "GL_REDUNDANCY_REPLACE",
+      "from": 1266,
+      "to": 1289,
+      "text": "ao seu criterio persoal",
+      "suggestions": [
+        "ao seu criterio"
+      ],
+      "message": "'ao seu criterio persoal' é un pleonasmo. É preferible dicir <suggestion>ao seu criterio</suggestion>",
+      "short": "Pleonasmo"
+    },
+    {
+      "rule": "GL_WORDINESS_REPLACE",
+      "from": 1304,
+      "to": 1317,
+      "text": "a cor amarela",
+      "suggestions": [
+        "amarelo"
+      ],
+      "message": "'a cor amarela' é unha expresión innecesariamente complexa. É preferíbel dicir <suggestion>amarelo</suggestion>",
+      "short": "Expresión prolixa"
+    },
+    {
+      "rule": "GL_BARBARISM_REPLACE",
+      "from": 1332,
+      "to": 1348,
+      "text": "curriculum vitae",
+      "suggestions": [
+        "currículo"
+      ],
+      "message": "'curriculum vitae' é un xenismo. É preferíbel dicir <suggestion>currículo</suggestion>",
+      "short": "Xenismo"
+    },
+    {
+      "rule": "GL_WIKIPEDIA_COMMON_ERRORS",
+      "from": 1373,
+      "to": 1381,
+      "text": "abandoar",
+      "suggestions": [
+        "abandonar"
+      ],
+      "message": "'abandoar' é un erro. Considere utilizar <suggestion>abandonar</suggestion>",
+      "short": "Erro gramatical ou de normativa"
+    },
+    {
+      "rule": "GL_WIKIPEDIA_COMMON_ERRORS",
+      "from": 1413,
+      "to": 1419,
+      "text": "abatir",
+      "suggestions": [
+        "abater"
+      ],
+      "message": "'abatir' é un erro. Considere utilizar <suggestion>abater</suggestion>",
+      "short": "Erro gramatical ou de normativa"
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 1430,
+      "to": 1434,
+      "text": "duna",
+      "suggestions": [
+        "Duna"
+      ],
+      "message": "Esta oración non comeza cunha letra maiúscula.",
+      "short": "Maiúsculas e minúsculas"
+    },
+    {
+      "rule": "GL_SIMPLE_REPLACE",
+      "from": 1443,
+      "to": 1452,
+      "text": "achádego",
+      "suggestions": [
+        "achado"
+      ],
+      "message": "'achádego' non existe en galego. Talvez quería vostede dicir: achado.",
+      "short": "Erros léxicos"
+    },
+    {
+      "rule": "HUNSPELL_RULE",
+      "from": 1453,
+      "to": 1458,
+      "text": "casaa",
+      "suggestions": [
+        "cásaa",
+        "casas",
+        "casa",
+        "casaba",
+        "casaca",
+        "casada",
+        "casala",
+        "casara",
+        "césaa",
+        "cósaa",
+        "casca",
+        "casal",
+        "casan",
+        "caspa",
+        "casar"
+      ],
+      "message": "Atopouse un posíbel erro ortográfico",
+      "short": "Erro ortográfico"
+    },
+    {
+      "rule": "GENERAL_VERB_AGREEMENT_ERRORS[4]",
+      "from": 1707,
+      "to": 1718,
+      "text": "nós sabía",
+      "suggestions": [
+        "nós sabiamos"
+      ],
+      "message": "Posíbel erro de concordancia verbal.",
+      "short": ""
+    }
+  ]
+}

@@ -1,0 +1,559 @@
+{
+  "language": "es",
+  "corpus": "es.txt",
+  "matches": [
+    {
+      "rule": "MAYUSCULAS_INICIO_FRASE",
+      "from": 0,
+      "to": 2,
+      "text": "LA",
+      "suggestions": [
+        "La"
+      ],
+      "message": "Revise las mayúsculas a principio de frase.",
+      "short": "Mayúsculas y minúsculas"
+    },
+    {
+      "rule": "DIACRITICS_02[3]",
+      "from": 41,
+      "to": 49,
+      "text": "Capitulo",
+      "suggestions": [
+        "Capítulo"
+      ],
+      "message": "Si es adjetivo o nombre, se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "CONTRA_MAS",
+      "from": 64,
+      "to": 75,
+      "text": "contra más",
+      "suggestions": [
+        "cuanto más"
+      ],
+      "message": "La forma correcta es cuanto más excepto en el contexto de litigar o luchar y no en el contexto de sumar.",
+      "short": "Expresión incorrecta excepto en el contexto de luchar o litigar."
+    },
+    {
+      "rule": "HABER_AVER[2]",
+      "from": 184,
+      "to": 192,
+      "text": "Haber si",
+      "suggestions": [
+        "A ver si"
+      ],
+      "message": "¿Quería decir a ver si?",
+      "short": ""
+    },
+    {
+      "rule": "SE[12]",
+      "from": 226,
+      "to": 228,
+      "text": "se",
+      "suggestions": [
+        "sé"
+      ],
+      "message": "Si es del v. 'saber' o 'ser' se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "SI_AFIRMACION2[2]",
+      "from": 277,
+      "to": 279,
+      "text": "si",
+      "suggestions": [
+        "sí"
+      ],
+      "message": "Como adverbio de afirmación, se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_ES",
+      "from": 378,
+      "to": 385,
+      "text": "proximo",
+      "suggestions": [
+        "próximo",
+        "próxima",
+        "próximos",
+        "prójimo",
+        "aproximó",
+        "aproximo"
+      ],
+      "message": "Se ha encontrado un posible error ortográfico.",
+      "short": "Error de ortografía"
+    },
+    {
+      "rule": "ES_SIMPLE_REPLACE_SIMPLE_GUSTARIA",
+      "from": 397,
+      "to": 405,
+      "text": "gustaria",
+      "suggestions": [
+        "gustaría"
+      ],
+      "message": "¿Quería decir «gustaría»?",
+      "short": "Palabra incorrecta"
+    },
+    {
+      "rule": "ESTA_TILDE[3]",
+      "from": 418,
+      "to": 422,
+      "text": "esta",
+      "suggestions": [
+        "está"
+      ],
+      "message": "Si es del verbo 'estar', se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_ES",
+      "from": 426,
+      "to": 434,
+      "text": "estacion",
+      "suggestions": [
+        "estación",
+        "gestación",
+        "estaciona",
+        "estacionó",
+        "estacón",
+        "estacione",
+        "estaciono",
+        "estacioné",
+        "Estacio",
+        "estacioná",
+        "testación"
+      ],
+      "message": "Se ha encontrado un posible error ortográfico.",
+      "short": "Error de ortografía"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_ES",
+      "from": 519,
+      "to": 526,
+      "text": "opinion",
+      "suggestions": [
+        "opinión",
+        "opilion",
+        "opilión"
+      ],
+      "message": "Se ha encontrado un posible error ortográfico.",
+      "short": "Error de ortografía"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_ES",
+      "from": 686,
+      "to": 698,
+      "text": "ortograficos",
+      "suggestions": [
+        "ortográficos",
+        "ortográficas",
+        "ortográfico",
+        "orográficos",
+        "ortografiaos",
+        "ortografíeos"
+      ],
+      "message": "Se ha encontrado un posible error ortográfico.",
+      "short": "Error de ortografía"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_ES",
+      "from": 741,
+      "to": 749,
+      "text": "pelicula",
+      "suggestions": [
+        "película",
+        "películas",
+        "pelicular",
+        "Felícula"
+      ],
+      "message": "Se ha encontrado un posible error ortográfico.",
+      "short": "Error de ortografía"
+    },
+    {
+      "rule": "FRIO",
+      "from": 840,
+      "to": 844,
+      "text": "frio",
+      "suggestions": [
+        "frío"
+      ],
+      "message": "Si es un nombre, se escribe con tilde. Correcto si es del v. 'freír' en pasado (él frio).",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_ES",
+      "from": 850,
+      "to": 853,
+      "text": "asi",
+      "suggestions": [
+        "así",
+        "si",
+        "casi",
+        "sí",
+        "ahí",
+        "Asia",
+        "as",
+        "Asís",
+        "asa",
+        "ANSI",
+        "ay",
+        "asir",
+        "asía",
+        "asó",
+        "asió",
+        "aso",
+        "asé",
+        "AI",
+        "API",
+        "ASIN",
+        "Aly",
+        "Alí",
+        "Amy",
+        "Ani",
+        "Asp",
+        "Asti",
+        "Asín",
+        "RSI",
+        "Yasy",
+        "acid",
+        "ají",
+        "ali",
+        "ami",
+        "ansí",
+        "ase",
+        "asid",
+        "asá",
+        "asín",
+        "asís",
+        "psi",
+        "tasi",
+        "a si",
+        "as i",
+        "AVI"
+      ],
+      "message": "Se ha encontrado un posible error ortográfico.",
+      "short": "Error de ortografía"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_ES",
+      "from": 912,
+      "to": 916,
+      "text": "cafe",
+      "suggestions": [
+        "café",
+        "cabe",
+        "cae",
+        "cafés",
+        "case",
+        "casé",
+        "rafe",
+        "cafre",
+        "cale",
+        "cave",
+        "gafe",
+        "cace",
+        "calé",
+        "cape",
+        "cate",
+        "zafe",
+        "cavé",
+        "caté",
+        "CFE",
+        "Cage",
+        "Cefe",
+        "Mafe",
+        "cabé",
+        "cacé",
+        "cake",
+        "cané",
+        "capé",
+        "caé",
+        "chafe",
+        "chafé",
+        "gafé",
+        "zafé",
+        "ca fe"
+      ],
+      "message": "Se ha encontrado un posible error ortográfico.",
+      "short": "Error de ortografía"
+    },
+    {
+      "rule": "SE_CREO2[1]",
+      "from": 928,
+      "to": 932,
+      "text": "gano",
+      "suggestions": [
+        "ganó"
+      ],
+      "message": "Si el verbo está en pasado, se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "INTERROGATIVOS_CON_TILDE_OS[2]",
+      "from": 1143,
+      "to": 1148,
+      "text": "Donde",
+      "suggestions": [
+        "Dónde"
+      ],
+      "message": "Si es interrogativo o exclamativo, se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "ESTAS_TILDE2[5]",
+      "from": 1149,
+      "to": 1154,
+      "text": "estas",
+      "suggestions": [
+        "estás"
+      ],
+      "message": "Si es del verbo 'estar', se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "QUE_TILDE2[4]",
+      "from": 1158,
+      "to": 1161,
+      "text": "Que",
+      "suggestions": [
+        "Qué"
+      ],
+      "message": "Como adjetivo exclamativo o interrogativo, se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "HOLA_COMO_ESTAS[1]",
+      "from": 1174,
+      "to": 1191,
+      "text": "Hola, como estas?",
+      "suggestions": [
+        "Hola, ¿cómo estás?"
+      ],
+      "message": "Error de ortografía.",
+      "short": ""
+    },
+    {
+      "rule": "MAS[2]",
+      "from": 1307,
+      "to": 1310,
+      "text": "mas",
+      "suggestions": [
+        "más"
+      ],
+      "message": "Si no equivale a 'pero' o 'sino', se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "ES_SIMPLE_REPLACE_SIMPLE_INFORMACION",
+      "from": 1311,
+      "to": 1322,
+      "text": "informacion",
+      "suggestions": [
+        "información"
+      ],
+      "message": "¿Quería decir «información»?",
+      "short": "Palabra incorrecta"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_ES",
+      "from": 1324,
+      "to": 1333,
+      "text": "Escribeme",
+      "suggestions": [
+        "Escríbeme",
+        "Descríbeme",
+        "Escribime",
+        "Escríbame",
+        "Escríbele",
+        "Escríbete",
+        "Estríbeme",
+        "Rescríbeme",
+        "Escribe me"
+      ],
+      "message": "Se ha encontrado un posible error ortográfico.",
+      "short": "Error de ortografía"
+    },
+    {
+      "rule": "DIACRITICS_02[3]",
+      "from": 1388,
+      "to": 1396,
+      "text": "Capitulo",
+      "suggestions": [
+        "Capítulo"
+      ],
+      "message": "Si es adjetivo o nombre, se escribe con tilde.",
+      "short": ""
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 1404,
+      "to": 1406,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Se deja un espacio después de coma y nunca antes del signo ortográfico.",
+      "short": ""
+    },
+    {
+      "rule": "DOUBLE_PUNCTUATION",
+      "from": 1418,
+      "to": 1420,
+      "text": "..",
+      "suggestions": [
+        ".",
+        "…"
+      ],
+      "message": "Dos puntos consecutivos",
+      "short": "Dos puntos consecutivos"
+    },
+    {
+      "rule": "DOUBLE_PUNCTUATION",
+      "from": 1424,
+      "to": 1426,
+      "text": ",,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Dos comas consecutivas",
+      "short": "Dos comas consecutivas"
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1431,
+      "to": 1433,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Posible error tipográfico: múltiples espacios en blanco",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1438,
+      "to": 1440,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Posible error tipográfico: múltiples espacios en blanco",
+      "short": ""
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 1471,
+      "to": 1478,
+      "text": "mañana",
+      "suggestions": [
+        "Mañana"
+      ],
+      "message": "Esta frase no empieza con mayúscula.",
+      "short": "Mayúsculas y minúsculas"
+    },
+    {
+      "rule": "ES_QUESTION_MARK",
+      "from": 1489,
+      "to": 1493,
+      "text": "Hola",
+      "suggestions": [
+        "¿Hola"
+      ],
+      "message": "Símbolo desparejado: Parece que falta un '¿'",
+      "short": ""
+    },
+    {
+      "rule": "ES_UNPAIRED_BRACKETS",
+      "from": 1499,
+      "to": 1500,
+      "text": ")",
+      "suggestions": [
+        "()",
+        ""
+      ],
+      "message": "Símbolo desparejado: Parece que falta un ‘(’.",
+      "short": ""
+    },
+    {
+      "rule": "SPANISH_WRONG_WORD_IN_CONTEXT_INFLIGIÓ_INFRINGIÓ",
+      "from": 1520,
+      "to": 1529,
+      "text": "infligió",
+      "suggestions": [
+        "infringió"
+      ],
+      "message": "¿Quería decir <suggestion>infringió</suggestion> (transgredir) en vez de \"infligió\" (causar daño, imponer un castigo)?",
+      "short": "Posible confusión"
+    },
+    {
+      "rule": "ES_SIMPLE_REPLACE_SIMPLE_FÚTSAL",
+      "from": 1544,
+      "to": 1551,
+      "text": "fútsal",
+      "suggestions": [
+        "futsal"
+      ],
+      "message": "¿Quería decir «futsal»?",
+      "short": "Palabra incorrecta"
+    },
+    {
+      "rule": "PER_CAPITA[1]",
+      "from": 1571,
+      "to": 1581,
+      "text": "per capita",
+      "suggestions": [
+        "per cápita"
+      ],
+      "message": "Esta expresión latina se suele escribir adaptada (sin comillas ni cursiva).",
+      "short": ""
+    },
+    {
+      "rule": "ES_COMPOUNDS_INTRA_MUROS",
+      "from": 1583,
+      "to": 1594,
+      "text": "intra muros",
+      "suggestions": [
+        "intramuros"
+      ],
+      "message": "Se escribe junto sin espacio ni guion.",
+      "short": "Error de palabra compuesta"
+    },
+    {
+      "rule": "ES_COMPOUNDS_MICRO_PISO",
+      "from": 1609,
+      "to": 1619,
+      "text": "micro piso",
+      "suggestions": [
+        "micropiso"
+      ],
+      "message": "Se escribe junto sin espacio ni guion.",
+      "short": "Error de palabra compuesta"
+    },
+    {
+      "rule": "SPANISH_WORD_REPEAT_RULE",
+      "from": 2085,
+      "to": 2090,
+      "text": "El el",
+      "suggestions": [
+        "El"
+      ],
+      "message": "Posible error: repetición de una palabra",
+      "short": "Repetición de una palabra"
+    },
+    {
+      "rule": "ES_SIMPLE_REPLACE_VERBS_LOGEAR",
+      "from": 2134,
+      "to": 2140,
+      "text": "logear",
+      "suggestions": [
+        "loguear",
+        "conectar",
+        "entrar",
+        "iniciar sesión"
+      ],
+      "message": "Verbo incorrecto: $match",
+      "short": "Verbo incorrecto"
+    }
+  ]
+}

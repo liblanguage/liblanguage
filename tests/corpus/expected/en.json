@@ -1,0 +1,303 @@
+{
+  "language": "en",
+  "corpus": "en.txt",
+  "matches": [
+    {
+      "rule": "HE_VERB_AGR[1]",
+      "from": 3,
+      "to": 5,
+      "text": "do",
+      "suggestions": [
+        "does",
+        "did"
+      ],
+      "message": "The pronoun 'He' is usually used with a third-person or a past tense verb.",
+      "short": "Agreement error"
+    },
+    {
+      "rule": "EN_A_VS_AN",
+      "from": 28,
+      "to": 30,
+      "text": "an",
+      "suggestions": [
+        "a"
+      ],
+      "message": "Use \"a\" instead of 'an' if the following word doesn't start with a vowel sound, e.g. 'a sentence', 'a university'.",
+      "short": "Wrong article"
+    },
+    {
+      "rule": "HE_VERB_AGR[1]",
+      "from": 41,
+      "to": 43,
+      "text": "go",
+      "suggestions": [
+        "goes",
+        "went"
+      ],
+      "message": "The pronoun 'She' is usually used with a third-person or a past tense verb.",
+      "short": "Agreement error"
+    },
+    {
+      "rule": "EN_A_VS_AN",
+      "from": 76,
+      "to": 77,
+      "text": "a",
+      "suggestions": [
+        "an"
+      ],
+      "message": "Use \"an\" instead of 'a' if the following word starts with a vowel sound, e.g. 'an article', 'an hour'.",
+      "short": "Wrong article"
+    },
+    {
+      "rule": "BEEN_PART_AGREEMENT[9]",
+      "from": 187,
+      "to": 192,
+      "text": "wrote",
+      "suggestions": [
+        "written",
+        "writing"
+      ],
+      "message": "Consider using either the past participle written or the present participle writing here.",
+      "short": "Possible agreement error"
+    },
+    {
+      "rule": "PERS_PRONOUN_AGREEMENT[11]",
+      "from": 212,
+      "to": 215,
+      "text": "was",
+      "suggestions": [
+        "are",
+        "were"
+      ],
+      "message": "Use a first-person plural verb with 'we'.",
+      "short": "Possible agreement error"
+    },
+    {
+      "rule": "VERY_UNIQUE",
+      "from": 253,
+      "to": 264,
+      "text": "very unique",
+      "suggestions": [
+        "unique"
+      ],
+      "message": "Consider using unique.",
+      "short": "Redundant phrase"
+    },
+    {
+      "rule": "MOST_COMPARATIVE[2]",
+      "from": 281,
+      "to": 292,
+      "text": "more better",
+      "suggestions": [
+        "better"
+      ],
+      "message": "Use only better (without 'more') when you use the comparative.",
+      "short": "Grammatical problem: unnecessary 'more'"
+    },
+    {
+      "rule": "COULD_CARE_LESS",
+      "from": 315,
+      "to": 330,
+      "text": "could care less",
+      "suggestions": [
+        "couldn't care less"
+      ],
+      "message": "Did you mean couldn't care less?",
+      "short": ""
+    },
+    {
+      "rule": "IT_IS[37]",
+      "from": 570,
+      "to": 573,
+      "text": "Its",
+      "suggestions": [
+        "It's"
+      ],
+      "message": "Did you mean it's (short for 'it is') instead of 'its' (possessive pronoun)?",
+      "short": "Possible typo"
+    },
+    {
+      "rule": "IT_IS[39]",
+      "from": 640,
+      "to": 643,
+      "text": "its",
+      "suggestions": [
+        "it's"
+      ],
+      "message": "Did you mean it's (short for 'it is') instead of 'its' (possessive pronoun)?",
+      "short": "Possible typo"
+    },
+    {
+      "rule": "EN_SPECIFIC_CASE",
+      "from": 931,
+      "to": 943,
+      "text": "Harry potter",
+      "suggestions": [
+        "Harry Potter"
+      ],
+      "message": "If the term is a proper noun, use initial capitals.",
+      "short": "Proper noun"
+    },
+    {
+      "rule": "EN_CONTRACTION_SPELLING",
+      "from": 948,
+      "to": 954,
+      "text": "havent",
+      "suggestions": [
+        "haven't"
+      ],
+      "message": "Possible spelling mistake found.",
+      "short": "Spelling mistake"
+    },
+    {
+      "rule": "EN_COMPOUNDS_AN_OTHER",
+      "from": 972,
+      "to": 980,
+      "text": "an other",
+      "suggestions": [
+        "another"
+      ],
+      "message": "This word is normally spelled as one.",
+      "short": "Compound"
+    },
+    {
+      "rule": "ENGLISH_WRONG_WORD_IN_CONTEXT_PROSCRIBED_PRESCRIBED",
+      "from": 1021,
+      "to": 1031,
+      "text": "proscribed",
+      "suggestions": [
+        "prescribed"
+      ],
+      "message": "Possibly confused word: Did you mean <suggestion>prescribed</suggestion> (= to recommend or authorize) instead of 'proscribed' (= to forbid, to limit or to banish)?",
+      "short": "Possibly confused word"
+    },
+    {
+      "rule": "ENGLISH_WRONG_WORD_IN_CONTEXT_MASSAGE_MESSAGE",
+      "from": 1065,
+      "to": 1072,
+      "text": "massage",
+      "suggestions": [
+        "message"
+      ],
+      "message": "Possibly confused word: Did you mean <suggestion>message</suggestion> (= communication, or what is communicated) instead of 'massage' (= action of rubbing, kneading or hitting someone's body)?",
+      "short": "Possibly confused word"
+    },
+    {
+      "rule": "EN_DIACRITICS_REPLACE_ORTHOGRAPHY_BLASE",
+      "from": 1106,
+      "to": 1111,
+      "text": "blase",
+      "suggestions": [
+        "Blasé"
+      ],
+      "message": "'blase' is an imported foreign name or expression, which originally has a diacritic.",
+      "short": "The original word has a diacritic"
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 1134,
+      "to": 1136,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Put a space after the comma, but not before the comma.",
+      "short": ""
+    },
+    {
+      "rule": "CONSECUTIVE_SPACES",
+      "from": 1177,
+      "to": 1179,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "It seems like there are too many consecutive spaces here.",
+      "short": ""
+    },
+    {
+      "rule": "CONSECUTIVE_SPACES",
+      "from": 1181,
+      "to": 1183,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "It seems like there are too many consecutive spaces here.",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1184,
+      "to": 1186,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Possible typo: you repeated a whitespace",
+      "short": ""
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 1213,
+      "to": 1216,
+      "text": "the",
+      "suggestions": [
+        "The"
+      ],
+      "message": "This sentence does not start with an uppercase letter.",
+      "short": "Capitalization"
+    },
+    {
+      "rule": "EN_UNPAIRED_BRACKETS",
+      "from": 1249,
+      "to": 1250,
+      "text": "(",
+      "suggestions": [],
+      "message": "Unpaired symbol: '')'' seems to be missing",
+      "short": ""
+    },
+    {
+      "rule": "EN_UNPAIRED_QUOTES",
+      "from": 1275,
+      "to": 1276,
+      "text": "\"",
+      "suggestions": [],
+      "message": "Unpaired symbol: ''\"'' seems to be missing",
+      "short": ""
+    },
+    {
+      "rule": "ENGLISH_WORD_REPEAT_RULE",
+      "from": 1283,
+      "to": 1290,
+      "text": "The the",
+      "suggestions": [
+        "The"
+      ],
+      "message": "Possible typo: you repeated a word.",
+      "short": "Word repetition"
+    },
+    {
+      "rule": "EN_CONTRACTION_SPELLING",
+      "from": 1334,
+      "to": 1338,
+      "text": "dont",
+      "suggestions": [
+        "don't"
+      ],
+      "message": "Possible spelling mistake found.",
+      "short": "Spelling mistake"
+    },
+    {
+      "rule": "EN_SIMPLE_REPLACE_BUSSINESS",
+      "from": 1355,
+      "to": 1364,
+      "text": "bussiness",
+      "suggestions": [
+        "business"
+      ],
+      "message": "Did you mean \"business\", a commercial activity?",
+      "short": "Wrong word"
+    }
+  ]
+}

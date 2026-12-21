@@ -1,0 +1,149 @@
+{
+  "language": "en-GB",
+  "corpus": "en-GB.txt",
+  "matches": [
+    {
+      "rule": "MORFOLOGIK_RULE_EN_GB",
+      "from": 24,
+      "to": 29,
+      "text": "color",
+      "suggestions": [
+        "colour"
+      ],
+      "message": "Possible spelling mistake. 'color' is American English.",
+      "short": "Spelling mistake"
+    },
+    {
+      "rule": "OXFORD_SPELLING_Z_NOT_S[2]",
+      "from": 46,
+      "to": 54,
+      "text": "organise",
+      "suggestions": [
+        "organize"
+      ],
+      "message": "Would you like to use the Oxford spelling organize? The spelling 'organise' is also correct.",
+      "short": "Oxford spelling: ~ise verbs"
+    },
+    {
+      "rule": "MISSING_TO_BEFORE_A_VERB[17]",
+      "from": 58,
+      "to": 71,
+      "text": "love organize",
+      "suggestions": [
+        "love to organize"
+      ],
+      "message": "The verb \"organize\" needs to be in the to-infinitive form.",
+      "short": "Possible grammar error"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_EN_GB",
+      "from": 109,
+      "to": 115,
+      "text": "center",
+      "suggestions": [
+        "centre"
+      ],
+      "message": "Possible spelling mistake. 'center' is American English.",
+      "short": "Spelling mistake"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_EN_GB",
+      "from": 128,
+      "to": 135,
+      "text": "theater",
+      "suggestions": [
+        "theatre"
+      ],
+      "message": "Possible spelling mistake. 'theater' is American English.",
+      "short": "Spelling mistake"
+    },
+    {
+      "rule": "OXFORD_SPELLING_Z_NOT_S[1]",
+      "from": 303,
+      "to": 315,
+      "text": "organisation",
+      "suggestions": [
+        "organization"
+      ],
+      "message": "Would you like to use the Oxford spelling organization? The spelling 'organisation' is also correct.",
+      "short": "Oxford spelling: nouns"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_EN_GB",
+      "from": 336,
+      "to": 341,
+      "text": "color",
+      "suggestions": [
+        "colour"
+      ],
+      "message": "Possible spelling mistake. 'color' is American English.",
+      "short": "Spelling mistake"
+    },
+    {
+      "rule": "EN_WORD_COHERENCY",
+      "from": 349,
+      "to": 361,
+      "text": "organization",
+      "suggestions": [
+        "organisation"
+      ],
+      "message": "Do not mix variants of the same word ('organization' and 'organisation') within a single text.",
+      "short": ""
+    },
+    {
+      "rule": "HOME_COMPOUNDS",
+      "from": 442,
+      "to": 451,
+      "text": "home work",
+      "suggestions": [
+        "homework"
+      ],
+      "message": "The word homework is normally spelled as one word.",
+      "short": ""
+    },
+    {
+      "rule": "EN_CONTRACTION_SPELLING",
+      "from": 548,
+      "to": 554,
+      "text": "havent",
+      "suggestions": [
+        "haven't"
+      ],
+      "message": "Possible spelling mistake found.",
+      "short": "Spelling mistake"
+    },
+    {
+      "rule": "EN_SPECIFIC_CASE",
+      "from": 586,
+      "to": 598,
+      "text": "Harry potter",
+      "suggestions": [
+        "Harry Potter"
+      ],
+      "message": "If the term is a proper noun, use initial capitals.",
+      "short": "Proper noun"
+    },
+    {
+      "rule": "EN_COMPOUNDS_AN_OTHER",
+      "from": 600,
+      "to": 608,
+      "text": "an other",
+      "suggestions": [
+        "another"
+      ],
+      "message": "This word is normally spelled as one.",
+      "short": "Compound"
+    },
+    {
+      "rule": "ENGLISH_WRONG_WORD_IN_CONTEXT_PROSCRIBED_PRESCRIBED",
+      "from": 616,
+      "to": 626,
+      "text": "proscribed",
+      "suggestions": [
+        "prescribed"
+      ],
+      "message": "Possibly confused word: Did you mean <suggestion>prescribed</suggestion> (= to recommend or authorize) instead of 'proscribed' (= to forbid, to limit or to banish)?",
+      "short": "Possibly confused word"
+    }
+  ]
+}

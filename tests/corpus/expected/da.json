@@ -1,0 +1,106 @@
+{
+  "language": "da",
+  "corpus": "da.txt",
+  "matches": [
+    {
+      "rule": "Ordgentagelse[1]",
+      "from": 7,
+      "to": 20,
+      "text": "hunden hunden",
+      "suggestions": [
+        "hunden"
+      ],
+      "message": "Ordgentagelse: Du har gentaget hunden.",
+      "short": "Ordgentagelse"
+    },
+    {
+      "rule": "HUNSPELL_RULE",
+      "from": 542,
+      "to": 548,
+      "text": "famlie",
+      "suggestions": [
+        "famle",
+        "familie"
+      ],
+      "message": "Mulig stavefejl fundet",
+      "short": "Stavefejl"
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 1065,
+      "to": 1067,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Indsæt ikke et mellemrum før komma, men efter det.",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1106,
+      "to": 1108,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Mulig slåfejl: du har gentaget et mellemrum",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1111,
+      "to": 1113,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Mulig slåfejl: du har gentaget et mellemrum",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 1114,
+      "to": 1116,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Mulig slåfejl: du har gentaget et mellemrum",
+      "short": ""
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 1140,
+      "to": 1141,
+      "text": "i",
+      "suggestions": [
+        "I"
+      ],
+      "message": "Denne sætning starter ikke med et stort begyndelsesbogstav",
+      "short": "STORE/små bogstaver"
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 1176,
+      "to": 1177,
+      "text": "(",
+      "suggestions": [],
+      "message": "Ikke parret symbol: \")\" ser ud til at mangle",
+      "short": ""
+    },
+    {
+      "rule": "HUNSPELL_RULE",
+      "from": 1213,
+      "to": 1222,
+      "text": "tegneboog",
+      "suggestions": [
+        "tegnebog",
+        "tegnebord",
+        "regnebog"
+      ],
+      "message": "Mulig stavefejl fundet",
+      "short": "Stavefejl"
+    }
+  ]
+}

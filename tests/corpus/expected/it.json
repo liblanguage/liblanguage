@@ -1,0 +1,184 @@
+{
+  "language": "it",
+  "corpus": "it.txt",
+  "matches": [
+    {
+      "rule": "DATE_WEEKDAY[1]",
+      "from": 0,
+      "to": 22,
+      "text": "Lunedì 7 ottobre 2014",
+      "suggestions": [],
+      "message": "Questa data non è un lunedì ma un martedì.",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_IT_IT",
+      "from": 590,
+      "to": 593,
+      "text": "pò",
+      "suggestions": [
+        "po",
+        "KO",
+        "PC",
+        "PD",
+        "PN",
+        "Poe",
+        "Vò",
+        "bo",
+        "co",
+        "do",
+        "go",
+        "ho",
+        "io",
+        "lo",
+        "mo",
+        "no",
+        "o",
+        "p",
+        "pi",
+        "pio",
+        "poc",
+        "poi",
+        "pop",
+        "por",
+        "pro",
+        "può",
+        "so",
+        "pH"
+      ],
+      "message": "Trovato un probabile errore di battitura.",
+      "short": "Errore di battitura"
+    },
+    {
+      "rule": "GR_04_001[2]",
+      "from": 619,
+      "to": 626,
+      "text": "Qual'è",
+      "suggestions": [
+        "Qual è"
+      ],
+      "message": "L'apostrofo non è richiesto in quanto non si tratta di elisione: qual è.",
+      "short": ""
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 876,
+      "to": 878,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Inserire lo spazio dopo la virgola e non prima",
+      "short": ""
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 928,
+      "to": 929,
+      "text": "(",
+      "suggestions": [],
+      "message": "Manca chiusura: \")\" sembra mancare",
+      "short": ""
+    },
+    {
+      "rule": "GR_09_003[2]",
+      "from": 952,
+      "to": 954,
+      "text": "??",
+      "suggestions": [
+        "?"
+      ],
+      "message": "Se ne mette uno solo: ?.",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 975,
+      "to": 977,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Probabile errore: ripetizione di spazio",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 979,
+      "to": 981,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Probabile errore: ripetizione di spazio",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_RULE",
+      "from": 983,
+      "to": 985,
+      "text": "  ",
+      "suggestions": [
+        " "
+      ],
+      "message": "Probabile errore: ripetizione di spazio",
+      "short": ""
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 1006,
+      "to": 1012,
+      "text": "domani",
+      "suggestions": [
+        "Domani"
+      ],
+      "message": "Questa frase non inizia con una maiuscola",
+      "short": "Uso delle maiuscole"
+    },
+    {
+      "rule": "ITALIAN_WORD_REPEAT_RULE",
+      "from": 1030,
+      "to": 1035,
+      "text": "è è",
+      "suggestions": [
+        "è"
+      ],
+      "message": "Possibile errore di battitura: parola ripetuta",
+      "short": "Ripetizione"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_IT_IT",
+      "from": 1096,
+      "to": 1105,
+      "text": "bellisimo",
+      "suggestions": [
+        "bellissimo",
+        "belli simo"
+      ],
+      "message": "Trovato un probabile errore di battitura.",
+      "short": "Errore di battitura"
+    },
+    {
+      "rule": "WHITESPACE_PUNCTUATION",
+      "from": 1136,
+      "to": 1138,
+      "text": " :",
+      "suggestions": [
+        ":"
+      ],
+      "message": "Non inserire uno spazio prima dei due punti",
+      "short": ""
+    },
+    {
+      "rule": "WHITESPACE_PUNCTUATION",
+      "from": 1154,
+      "to": 1156,
+      "text": " ;",
+      "suggestions": [
+        ";"
+      ],
+      "message": "Non inserire uno spazio prima del punto e virgola",
+      "short": ""
+    }
+  ]
+}
