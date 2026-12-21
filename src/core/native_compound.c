@@ -9,7 +9,7 @@
 /* Native AbstractCompoundRule: ES_COMPOUNDS, EN_COMPOUNDS, SK_COMPOUNDS,
  * RO_COMPOUND. */
 
-typedef enum { COMP_ES, COMP_EN, COMP_SK, COMP_RO } compound_kind;
+typedef enum { COMP_ES, COMP_EN, COMP_SK, COMP_RO, COMP_FR } compound_kind;
 
 static int comp_tok_is_sent_start(const ll_token *t) {
     if (!t) return 0;
@@ -298,7 +298,7 @@ static int compound_is_correct_spell(ll_language *lang, compound_data *d, const 
         if (!lang->speller) return 1;
         return !ll_speller_is_misspelled(lang->speller, word);
     }
-    if (d->kind == COMP_ES) {
+    if (d->kind == COMP_ES || d->kind == COMP_FR) {
         ll_reading *rs = NULL;
         size_t nr = 0;
         if (ll_tagger_tag_word(&lang->tagger, word, &rs, &nr) != 0) return 1;
@@ -549,7 +549,7 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
             size_t start_pos = first_match_tok ? first_match_tok->start : 0;
             size_t end_pos = atr ? atr->end : start_pos;
             char *rid = NULL;
-            int use_sub_ids = (d->kind == COMP_ES || d->kind == COMP_EN);
+            int use_sub_ids = (d->kind == COMP_ES || d->kind == COMP_EN || d->kind == COMP_FR);
             if (use_sub_ids) {
                 size_t rl = strlen(rule->id) + strlen(string_to_check) + 2;
                 char *tmp = (char *)malloc(rl);
@@ -663,6 +663,15 @@ int ll_compound_native_rules_init(ll_language *lang, const char *lang_code, cons
                             "Cuvântul se scrie legat sau cu cratimă.",
                             "Problemă de scriere (cratimă, spațiu, etc.)",
                             "Greșeală de scriere (cuvinte scrise legat sau cu cratimă)", err,
+                            errsz);
+    }
+    if (strcmp(lang_code, "fr") == 0) {
+        return add_compound(lang, data_dir, "FR_COMPOUNDS", "Mots avec trait d’union : $match",
+                            "MISC", "Règles de base", "misspelling", NULL, "compounds.txt", COMP_FR,
+                            "Écrivez avec un trait d’union.",
+                            "Écrivez avec un mot seul sans espace ni trait d’union.",
+                            "Écrivez avec un mot seul ou avec trait d’union.",
+                            "Erreur de trait d’union", "Mots avec trait d’union : $match", err,
                             errsz);
     }
     if (strncmp(lang_code, "en", 2) == 0 && (lang_code[2] == '\0' || lang_code[2] == '-')) {

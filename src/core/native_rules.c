@@ -39,6 +39,7 @@ typedef struct {
     const char *upper_url;
     const char *sent_ws_msg;  /* NULL when the rule is not enabled */
     const char *sent_ws_desc;
+    int comma_quotes_off; /* French constructs CommaWhitespaceRule with false */
 } generic_msgs;
 
 static const generic_msgs MSGS_ES = {
@@ -212,6 +213,32 @@ static const generic_msgs MSGS_EN = {
     .sent_ws_desc = "Missing space between sentences",
 };
 
+static const generic_msgs MSGS_FR = {
+    .comma_desc = "Espace devant « , », « ) » ou après « ( »",
+    .comma_space_before = "Insérez une espace après la virgule et non avant.",
+    .comma_missing_space = "Insérez une espace après la virgule.",
+    .comma_after_open = "Ne placez pas d'espace après une parenthèse ouvrante.",
+    .comma_before_close = "Ne placez pas d'espace avant une parenthèse fermante.",
+    .comma_before_dot = "Ne placez pas d'espace avant le point.",
+    .comma_quotes = "Ne placez pas des espaces autour des guillemets.",
+    .punct_cat = "Ponctuation",
+    .dp_desc = "Deux virgules ou points consécutifs",
+    .dp_dot = "Deux points consécutifs",
+    .dp_dot_short = "Deux points consécutifs",
+    .dp_comma = "Deux virgules consécutives",
+    .dp_comma_short = "Deux virgules consécutives",
+    .typography_cat = "Typographie",
+    .ws_msg = "Faute de frappe possible : une espace est répétée",
+    .ws_desc = "Plusieurs espaces vides (mauvais format)",
+    .casing_cat = "Majuscules",
+    .upper_msg = "Cette phrase ne commence pas par une majuscule.",
+    .upper_short = "Majuscules",
+    .upper_desc = "Absence de majuscule en début de phrase",
+    .sent_ws_msg = "Ajoutez une espace entre les phrases.",
+    .sent_ws_desc = "Espace manquante entre les phrases",
+    .comma_quotes_off = 1,
+};
+
 static const generic_msgs *msgs_for_code(const char *code) {
     if (!code) return NULL;
     if (strcmp(code, "es") == 0) return &MSGS_ES;
@@ -220,6 +247,7 @@ static const generic_msgs *msgs_for_code(const char *code) {
     if (strcmp(code, "da") == 0) return &MSGS_DA;
     if (strcmp(code, "sk") == 0) return &MSGS_SK;
     if (strcmp(code, "ro") == 0) return &MSGS_RO;
+    if (strcmp(code, "fr") == 0) return &MSGS_FR;
     if (strncmp(code, "en", 2) == 0 && (code[2] == '\0' || code[2] == '-')) return &MSGS_EN;
     return NULL;
 }
@@ -381,6 +409,18 @@ static int whitespace_rule_match(ll_language *lang, ll_rule *rule, const char *t
         uint32_t cp = 0;
         size_t k = ll_utf8_decode(text + pos, &cp);
         if (k == 0) break;
+        if (is_linebreak_cp(cp)) {
+            /* LanguageTool consumes the whitespace after a linebreak without
+             * reporting it (indentation is not a repeated-space error). */
+            pos += k;
+            while (pos < len) {
+                uint32_t ncp = 0;
+                size_t nk = ll_utf8_decode(text + pos, &ncp);
+                if (nk == 0 || !is_removable_white_cp(ncp)) break;
+                pos += nk;
+            }
+            continue;
+        }
         if (!is_first_white_cp(cp)) {
             pos += k;
             continue;
@@ -927,7 +967,7 @@ static int comma_whitespace_text_match(ll_language *lang, ll_rule *rule, const c
                     msg = m->comma_after_open;
                     suggestion = strndup(prev->s, prev->len);
                 } else if (prev_is_quote && prev_prev && prev_prev->len == 1 &&
-                           prev_prev->s[0] == ' ') {
+                           prev_prev->s[0] == ' ' && !m->comma_quotes_off) {
                     msg = m->comma_quotes;
                     suggestion = strndup(prev->s, prev->len);
                     two = 1;

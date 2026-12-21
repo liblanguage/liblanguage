@@ -854,6 +854,7 @@ int ll_french_synth_with_tag_regex(const ll_synth_dict *synth, const char *lemma
 int ll_french_spelling_init(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_french_spelling_word_suggestions(ll_language *lang, const char *word, ll_strvec *out);
 int ll_french_priority_for_id(ll_language *lang, const char *id);
+int ll_french_native_rules_init(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_french_filter_is_supported(const char *cls);
 int ll_french_rule_apply_filter(ll_rule *rule, ll_token *tokens, size_t n_tokens, const char *text,
                                 const ll_raw_match *m, ll_rule_match *rm, ll_language *lang);

@@ -16,6 +16,7 @@ typedef struct {
 
 typedef struct {
     int spanish;
+    int french;
     const char *rule_id;
     const char *message;
     const char *short_message;
@@ -50,13 +51,14 @@ static char *rep_path_join(const char *dir, const char *name) {
 
 static int rep_split(const char *s, char sep, ll_strvec *out) {
     if (!s) return 0;
+    /* Java String.split: an empty input yields one empty string, and
+     * trailing empty strings are dropped. */
+    if (!*s) return ll_strvec_push(out, "");
     const char *p = s;
     for (;;) {
         const char *q = strchr(p, sep);
         if (!q) {
-            if (*p || out->n > 0) {
-                if (ll_strvec_push(out, p) != 0) return -1;
-            }
+            if (ll_strvec_push(out, p) != 0) return -1;
             break;
         }
         char *part = strndup(p, (size_t)(q - p));
@@ -66,6 +68,10 @@ static int rep_split(const char *s, char sep, ll_strvec *out) {
             return -1;
         }
         p = q + 1;
+    }
+    while (out->n > 0 && out->items[out->n - 1][0] == '\0') {
+        free(out->items[out->n - 1]);
+        out->n--;
     }
     return 0;
 }
@@ -255,6 +261,23 @@ static char *adjust_postag_es(const char *postag) {
     return strdup(postag);
 }
 
+/* FrenchRepeatedWordsRule.adjustPostag: replace the first occurrence of the
+ * ending gender/number code with a regexp covering the possible forms. */
+static char *adjust_postag_fr(const char *postag) {
+    if (!postag) return strdup("");
+    static const char *const pairs[][2] = {
+        {"e sp", ". .*"}, {"m s", "[me] sp?"}, {"f s", "[fe] sp?"},
+        {"m p", "[me] s?p"}, {"f p", "[fe] s?p"}, {"e s", "[me] sp?"},
+        {"e p", "[me] s?p"}, {"m sp", "[me] s?p?"}, {"f sp", "[fe] s?p?"}};
+    size_t pl = strlen(postag);
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        size_t sl = strlen(pairs[i][0]);
+        if (pl >= sl && strcmp(postag + pl - sl, pairs[i][0]) == 0)
+            return rep_replace_first_literal(postag, pairs[i][0], pairs[i][1]);
+    }
+    return strdup(postag);
+}
+
 static int synth_regex_add(ll_language *lang, const char *lemma, const char *pattern, int spanish,
                            ll_strvec *out) {
     char *lemma_use = strdup(lemma);
@@ -318,6 +341,7 @@ static int rep_is_exception(const repeated_data *d, const ll_token *tok, int sen
     if (is_all_upper || (is_capitalized && !sent_start)) return 1;
     if (d->spanish)
         return rep_tok_has_pos_prefix(tok, "NP") || rep_tok_has_pos(tok, "_english_ignore_");
+    if (d->french) return rep_tok_has_pos_prefix(tok, "Z");
     return rep_tok_has_pos_prefix(tok, "NNP");
 }
 
@@ -535,6 +559,10 @@ static int repeated_text_match(ll_language *lang, ll_rule *rule, const char *tex
         ll_token *tokens = s->tokens;
         size_t nt = s->n_tokens;
         if (nt == 0) continue;
+        /* LanguageTool attaches PARA_END to the trailing whitespace token at
+         * the end of the input, so getTokensWithoutWhitespace() keeps it as the
+         * last token and the rule skips that sentence (last token isn't .!?). */
+        if (si + 1 == n_sentences && s->end > tokens[nt - 1].end) continue;
         const char *last_tok = tokens[nt - 1].text ? tokens[nt - 1].text : "";
         if (strcmp(last_tok, ".") != 0 && strcmp(last_tok, "!") != 0 &&
             strcmp(last_tok, "?") != 0)
@@ -582,6 +610,7 @@ static int repeated_text_match(ll_language *lang, ll_rule *rule, const char *tex
                     for (size_t q = 0; q < sd->synonyms.n; q++) {
                         const char *repl_lemma = sd->synonyms.items[q];
                         char *pat = d->spanish ? adjust_postag_es(pos ? pos : "")
+                                   : d->french ? adjust_postag_fr(pos ? pos : "")
                                                : strdup(pos ? pos : "");
                         ll_strvec forms = {0};
                         synth_regex_add(lang, repl_lemma, pat, d->spanish, &forms);
@@ -653,11 +682,12 @@ static int repeated_text_match(ll_language *lang, ll_rule *rule, const char *tex
 
 static int add_repeated(ll_language *lang, const char *lang_code, const char *data_dir,
                         const char *id, const char *name, const char *cat_id, const char *cat_name,
-                        const char *file, int spanish, const char *message, const char *short_msg,
-                        char *err, size_t errsz) {
+                        const char *file, int spanish, int french, int picky,
+                        const char *message, const char *short_msg, char *err, size_t errsz) {
     repeated_data *d = (repeated_data *)calloc(1, sizeof(*d));
     if (!d) return -1;
     d->spanish = spanish;
+    d->french = french;
     d->rule_id = id;
     d->message = message;
     d->short_message = short_msg;
@@ -667,7 +697,7 @@ static int add_repeated(ll_language *lang, const char *lang_code, const char *da
         ll_set_error(err, errsz, "cannot load synonyms data %s", file);
         return -1;
     }
-    if (ll_native_add_rule(lang, id, name, cat_id, cat_name, "style", NULL, 0, 1, NULL,
+    if (ll_native_add_rule(lang, id, name, cat_id, cat_name, "style", NULL, 0, picky, NULL,
                            repeated_text_match, d, repeated_data_free, err, errsz) != 0)
         return -1;
     (void)lang_code;
@@ -680,14 +710,21 @@ int ll_repeated_native_rules_init(ll_language *lang, const char *lang_code, cons
     if (strcmp(lang_code, "es") == 0) {
         return add_repeated(
             lang, lang_code, data_dir, "ES_REPEATEDWORDS", "Sinónimos para palabras repetidas.",
-            "REPETITIONS_STYLE", "Repeticiones (estilo)", "synonyms.txt", 1,
+            "REPETITIONS_STYLE", "Repeticiones (estilo)", "synonyms.txt", 1, 0, 1,
             "Esta palabra ya ha aparecido en una de las frases inmediatamente anteriores. Puede usar un sinónimo para hacer más interesante el texto, excepto si la repetición es intencionada.",
             "Estilo: palabra repetida", err, errsz);
+    }
+    if (strcmp(lang_code, "fr") == 0) {
+        return add_repeated(
+            lang, lang_code, data_dir, "FR_REPEATEDWORDS", "Synonymes de mots répétés.",
+            "REPETITIONS_STYLE", "Répétitions (Style)", "synonyms.txt", 0, 1, 0,
+            "Ce mot apparaît déjà dans l'une des phrases précédant immédiatement celle-ci. Utilisez un synonyme pour apporter plus de variété à votre texte, excepté si la répétition est intentionnelle.",
+            "Style : Mot répété", err, errsz);
     }
     if (strncmp(lang_code, "en", 2) == 0 && (lang_code[2] == '\0' || lang_code[2] == '-')) {
         return add_repeated(
             lang, lang_code, data_dir, "EN_REPEATEDWORDS", "Suggest synonyms for repeated words.",
-            "REPETITIONS_STYLE", "Repetitions (Style)", "synonyms.txt", 0,
+            "REPETITIONS_STYLE", "Repetitions (Style)", "synonyms.txt", 0, 0, 1,
             "This word has been used in one of the immediately preceding sentences. Using a synonym could make your text more interesting to read, unless the repetition is intentional.",
             "Style: repeated word", err, errsz);
     }

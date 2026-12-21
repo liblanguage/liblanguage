@@ -97,6 +97,7 @@ set(LL_SOURCES
     src/lang/en/english_filters.c
     src/lang/en/english_spelling.c
     src/lang/fr/french.c
+    src/lang/fr/french_native.c
     src/lang/fr/french_tokenizer.c
     src/lang/fr/french_tagger.c
     src/lang/fr/french_synth.c

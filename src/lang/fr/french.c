@@ -275,6 +275,7 @@ int ll_french_load_language(ll_language *lang, const char *data_dir, char *err, 
     }
     lang->srx = ll_srx_load(p_segment, "fr", err, errsz);
     if (!lang->srx) goto cleanup;
+    if (ll_french_native_rules_init(lang, data_dir, err, errsz) != 0) goto cleanup;
     lang->loaded = 1;
     rc = 0;
 cleanup:

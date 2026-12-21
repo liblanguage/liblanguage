@@ -39,6 +39,13 @@ covered by the same generic implementations plus the speller.
 Unique Java rule IDs across the base languages: **68**; implemented **68**,
 missing **0**.
 
+French (`fr`) is tracked separately because it was added after the seven
+languages above: LanguageTool 6.6 gives it **14** real Java rules (5 generic
+punctuation/whitespace rules, the `FR_SPELLING_RULE` speller, `UNPAIRED_BRACKETS`,
+both readability rules, the three data-driven French rules and the two
+`FRENCH_WHITESPACE` rules). All 14 are implemented natively; they are not part
+of the 108 count, which covers only es/gl/it/da/sk/en/ro.
+
 ## Implemented natively in C
 
 ### Generic rules (`src/core/native_rules.c`)
@@ -48,22 +55,23 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 
 | Rule ID | Languages | Notes |
 |---|---|---|
-| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro | `CommaWhitespaceRule` |
-| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro | `DoublePunctuationRule` |
-| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro | `MultipleWhitespaceRule` |
-| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro | `UppercaseSentenceStartRule` |
-| `SENTENCE_WHITESPACE` | gl, en variants | `SentenceWhitespaceRule` |
+| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro, fr | `CommaWhitespaceRule` |
+| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro, fr | `DoublePunctuationRule` |
+| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro, fr | `MultipleWhitespaceRule` |
+| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro, fr | `UppercaseSentenceStartRule` |
+| `SENTENCE_WHITESPACE` | gl, en variants, fr | `SentenceWhitespaceRule` |
 | `PUNCTUATION_PARAGRAPH_END` | gl, en variants | `PunctuationMarkAtParagraphEnd` (picky) |
 
 ### Additional native rule implementations
 
 | File | Rules |
 |---|---|
-| `src/core/native_rules_extra.c` | `UNPAIRED_BRACKETS` (gl/it/da/sk/ro), `ES_UNPAIRED_BRACKETS`, `EN_UNPAIRED_BRACKETS`, `EN_UNPAIRED_QUOTES`, `SPANISH_WORD_REPEAT_RULE`, `ITALIAN_WORD_REPEAT_RULE`, `ENGLISH_WORD_REPEAT_RULE`, `WORD_REPEAT_RULE` (sk/ro), `SPANISH_WORD_REPEAT_BEGINNING_RULE`, `ENGLISH_WORD_REPEAT_BEGINNING_RULE`, `ROMANIAN_WORD_REPEAT_BEGINNING_RULE`, `ES_QUESTION_MARK`, `WHITESPACE_PUNCTUATION` (it), `TOO_LONG_SENTENCE` (es/gl/en), `TOO_LONG_PARAGRAPH`, `WHITESPACE_PARAGRAPH`, `WHITESPACE_PARAGRAPH_BEGIN`, `EMPTY_LINE`, `PARAGRAPH_REPEAT_BEGINNING_RULE`, `PUNCTUATION_PARAGRAPH_END2` (en) |
-| `src/core/native_replace.c` | `ES_SIMPLE_REPLACE_SIMPLE`, `ES_SIMPLE_REPLACE_VERBS`, `ES_WIKIPEDIA_COMMON_ERRORS`, `GL_SIMPLE_REPLACE`, `GL_CAST_WORDS`, `GL_REDUNDANCY_REPLACE`, `GL_WORDINESS_REPLACE`, `GL_BARBARISM_REPLACE`, `GL_WIKIPEDIA_COMMON_ERRORS`, `RO_SIMPLE_REPLACE`, `EN_SIMPLE_REPLACE`, `PROFANITY`, `EN_DIACRITICS_REPLACE_ORTHOGRAPHY`, `EN_PLAIN_ENGLISH_REPLACE`, `EN_REDUNDANCY_REPLACE`, `EN_CONTRACTION_SPELLING`, `EN_US_SIMPLE_REPLACE`, `EN_GB_SIMPLE_REPLACE`, `EN_NZ_SIMPLE_REPLACE` |
-| `src/core/native_compound.c` | `ES_COMPOUNDS`, `EN_COMPOUNDS`, `SK_COMPOUNDS`, `RO_COMPOUND` |
+| `src/core/native_rules_extra.c` | `UNPAIRED_BRACKETS` (gl/it/da/sk/ro/fr), `ES_UNPAIRED_BRACKETS`, `EN_UNPAIRED_BRACKETS`, `EN_UNPAIRED_QUOTES`, `SPANISH_WORD_REPEAT_RULE`, `ITALIAN_WORD_REPEAT_RULE`, `ENGLISH_WORD_REPEAT_RULE`, `WORD_REPEAT_RULE` (sk/ro), `SPANISH_WORD_REPEAT_BEGINNING_RULE`, `ENGLISH_WORD_REPEAT_BEGINNING_RULE`, `ROMANIAN_WORD_REPEAT_BEGINNING_RULE`, `ES_QUESTION_MARK`, `WHITESPACE_PUNCTUATION` (it), `TOO_LONG_SENTENCE` (es/gl/en/fr), `TOO_LONG_PARAGRAPH`, `WHITESPACE_PARAGRAPH`, `WHITESPACE_PARAGRAPH_BEGIN`, `EMPTY_LINE`, `PARAGRAPH_REPEAT_BEGINNING_RULE`, `PUNCTUATION_PARAGRAPH_END2` (en) |
+| `src/core/native_replace.c` | `ES_SIMPLE_REPLACE_SIMPLE`, `FR_SIMPLE_REPLACE_SIMPLE`, `ES_SIMPLE_REPLACE_VERBS`, `ES_WIKIPEDIA_COMMON_ERRORS`, `GL_SIMPLE_REPLACE`, `GL_CAST_WORDS`, `GL_REDUNDANCY_REPLACE`, `GL_WORDINESS_REPLACE`, `GL_BARBARISM_REPLACE`, `GL_WIKIPEDIA_COMMON_ERRORS`, `RO_SIMPLE_REPLACE`, `EN_SIMPLE_REPLACE`, `PROFANITY`, `EN_DIACRITICS_REPLACE_ORTHOGRAPHY`, `EN_PLAIN_ENGLISH_REPLACE`, `EN_REDUNDANCY_REPLACE`, `EN_CONTRACTION_SPELLING`, `EN_US_SIMPLE_REPLACE`, `EN_GB_SIMPLE_REPLACE`, `EN_NZ_SIMPLE_REPLACE` |
+| `src/core/native_compound.c` | `ES_COMPOUNDS`, `EN_COMPOUNDS`, `SK_COMPOUNDS`, `RO_COMPOUND`, `FR_COMPOUNDS` |
 | `src/core/native_misc.c` | `EN_SPECIFIC_CASE`, `SPANISH_WRONG_WORD_IN_CONTEXT`, `ENGLISH_WRONG_WORD_IN_CONTEXT`, `EN_DASH_RULE`, `EN_CONSISTENT_APOS` |
-| `src/core/native_repeated.c` | `ES_REPEATEDWORDS`, `EN_REPEATEDWORDS` (synonyms data, synthesis, language-specific anti-patterns) |
+| `src/core/native_repeated.c` | `ES_REPEATEDWORDS`, `EN_REPEATEDWORDS`, `FR_REPEATEDWORDS` (synonyms data, synthesis, language-specific anti-patterns and postag adjustment) |
+| `src/lang/fr/french_native.c` | `FRENCH_WHITESPACE`, `FRENCH_WHITESPACE_STRICT` (`QuestionWhitespaceRule`/`QuestionWhitespaceStrictRule`, including their anti-patterns and thin/non-breaking space suggestions) |
 | `src/core/native_style.c` | `READABILITY_RULE_DIFFICULT`, `READABILITY_RULE_SIMPLE`, `TOO_OFTEN_USED_VERB_EN`, `TOO_OFTEN_USED_NOUN_EN`, `TOO_OFTEN_USED_ADJECTIVE_EN` |
 | `src/core/native_units.c` | `METRIC_UNITS_EN_US`, `METRIC_UNITS_EN_IMPERIAL` (unit families, naturalness sorting, number parsing/formatting, converted-in-text checks and anti-patterns) |
 
@@ -90,8 +98,10 @@ suggestion lists may differ slightly.
 |---|---|---|
 | `EN_A_VS_AN` | en variants | `src/lang/en/english_native.c` (`AvsAnRule`) |
 | `EN_WORD_COHERENCY` | en variants | `src/lang/en/english_native.c` (`WordCoherencyRule`, text-level, `data/en/coherency.txt`) |
+| `FRENCH_WHITESPACE` / `FRENCH_WHITESPACE_STRICT` | fr | `src/lang/fr/french_native.c` (`QuestionWhitespaceRule`; strict variant is picky and off by default) |
 
-All Java (real) rules from the 6.6 inventory are now implemented. The counts
+All Java (real) rules from the 6.6 inventory are now implemented for the
+seven base languages, and all 14 French Java rules are implemented too. The counts
 below include the four generic rules (`COMMA_PARENTHESIS_WHITESPACE`,
 `DOUBLE_PUNCTUATION`, `WHITESPACE_RULE`, `UPPERCASE_SENTENCE_START`, plus
 Galician/English `SENTENCE_WHITESPACE` and `PUNCTUATION_PARAGRAPH_END`) and the
@@ -130,6 +140,11 @@ speller shown in the tables above. Language-specific rules:
   `METRIC_UNITS_EN_IMPERIAL` (en-GB/AU/CA/NZ).
 - **Romanian (`ro`, 10)**: `UNPAIRED_BRACKETS`, `WORD_REPEAT_RULE`,
   `ROMANIAN_WORD_REPEAT_BEGINNING_RULE`, `RO_SIMPLE_REPLACE`, `RO_COMPOUND`.
+- **French (`fr`, 14, tracked separately)**: active — the 5 generic rules,
+  `FR_SPELLING_RULE`, `UNPAIRED_BRACKETS`, `TOO_LONG_SENTENCE`,
+  `FR_SIMPLE_REPLACE_SIMPLE`, `FR_COMPOUNDS`, `FR_REPEATEDWORDS`,
+  `FRENCH_WHITESPACE`; off by default — `TOO_LONG_PARAGRAPH`,
+  `FRENCH_WHITESPACE_STRICT` (both picky).
 
 Transformed `REP_*` style rules are not independent Java classes and are not
 part of the 108 Java-rule count above. The main `style.xml` files for Spanish
@@ -149,9 +164,9 @@ are supported; English variant style XML (`data/en/en-US/style.xml`,
 - **Spellers**: all eight languages have spelling rules — Morfologik for
   Spanish, English variants, Italian, Slovak, Romanian and French
   (`FR_SPELLING_RULE`); Hunspell for Galician and Danish through the optional
-  dynamic libhunspell backend. The French pack focuses on the XML grammar and
-  style rules and has no additional Java grammar rules in scope; its speller
-  and filters are ported natively.
+  dynamic libhunspell backend. The French pack has 14 Java rules
+  (`FR_SPELLING_RULE` plus the 13 native rules listed above), implemented in
+  `src/core/native_*.c` and `src/lang/fr/french_native.c`.
 - **Overlap/priority filtering**: `SameRuleGroupFilter`, `CleanOverlappingFilter` and `Language.getRulePriority` (including the 6.6 Spanish/Galician/English priority maps, British overrides, picky penalty and XML `prio` inheritance) are implemented. `LanguageDependentRuleMatchFilter` is implemented for English (`English.filterRuleMatches`: apostrophe/`n't` suggestion space prefix, deduplication, `EN_SIMPLE_REPLACE*GRAMME*` locale-violation type). The Spanish override only adjusts `AI_ES_GGEC*` remote/AI matches, which are not present in the imported data.
 - **Picky rules**: LanguageTool CLI only activates rules tagged `picky` with
   `--level PICKY`; liblanguage mirrors this: `picky` tags on rules,

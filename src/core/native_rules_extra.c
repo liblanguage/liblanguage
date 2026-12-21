@@ -278,6 +278,19 @@ static const extra_msgs EXTRA_EN = {
     .punct_para_msg = "Please add a punctuation mark at the end of paragraph.",
 };
 
+static const extra_msgs EXTRA_FR = {
+    .desc_unpaired_brackets =
+        "Guillemet, parenthèse ou autres symboles similaires fermants ou ouvrants manquants",
+    .unpaired_brackets = "Pas de correspondance fermante ou ouvrante pour le caractère « {0} »",
+    .long_sentence_desc = "Lisibilité : la phrase contient plus de {0} mots",
+    .long_sentence_msg =
+        "Cette phrase contient plus de {0} mots. Divisez-la afin d’obtenir une phrase plus "
+        "concise, et ainsi améliorer la lisibilité de votre texte.",
+    .long_paragraph_desc = "Lisibilité : le paragraphe contient plus de {0} mots",
+    .long_paragraph_msg =
+        "Ce paragraphe contient plus de {0} mots à la position marquée, pensez à le raccourcir.",
+};
+
 static const extra_msgs *extra_msgs_for_code(const char *code) {
     if (!code) return NULL;
     if (strcmp(code, "es") == 0) return &EXTRA_ES;
@@ -286,6 +299,7 @@ static const extra_msgs *extra_msgs_for_code(const char *code) {
     if (strcmp(code, "da") == 0) return &EXTRA_DA;
     if (strcmp(code, "sk") == 0) return &EXTRA_SK;
     if (strcmp(code, "ro") == 0) return &EXTRA_RO;
+    if (strcmp(code, "fr") == 0) return &EXTRA_FR;
     if (strncmp(code, "en", 2) == 0 && (code[2] == '\0' || code[2] == '-')) return &EXTRA_EN;
     return NULL;
 }
@@ -2124,6 +2138,18 @@ static int has_quoted_sentence_end(const char *text, const ll_sentence *s) {
     return 0;
 }
 
+/* Index in LongSentenceRule's OPENING_QUOTES / CLOSING_QUOTES lists (-1 if
+ * absent). */
+static int long_sentence_quote_index(const char *tok, int opening) {
+    static const char *const open[] = {"\"", "“", "„", "«", "(", "[", "{", "—"};
+    static const char *const close[] = {"\"", "”", "“", "»", ")", "]", "}", "—"};
+    const char *const *list = opening ? open : close;
+    size_t n = opening ? sizeof(open) / sizeof(open[0]) : sizeof(close) / sizeof(close[0]);
+    for (size_t i = 0; i < n; i++)
+        if (list[i] && strcmp(tok, list[i]) == 0) return (int)i;
+    return -1;
+}
+
 static int long_sentence_text_match(ll_language *lang, ll_rule *rule, const char *text,
                                     ll_sentence *sentences, size_t n_sentences,
                                     ll_rule_match_vec *out) {
@@ -2157,6 +2183,7 @@ static int long_sentence_text_match(ll_language *lang, ll_rule *rule, const char
         }
         (void)chunk_breaks;
         size_t i = 0;
+        int index_of_quote = -1;
         while (i < nt) {
             int num_words = 0;
             ll_token *from_tok = NULL;
@@ -2170,8 +2197,15 @@ static int long_sentence_text_match(ll_language *lang, ll_rule *rule, const char
                         if (text[p] == '\n' || text[p] == '\r') { nl = 1; break; }
                 }
                 if (nl) break;
+                int opening = long_sentence_quote_index(tok, 1);
+                int closing = long_sentence_quote_index(tok, 0);
+                if (index_of_quote == -1 && opening >= 0) {
+                    index_of_quote = opening;
+                } else if (index_of_quote > -1 && closing == index_of_quote) {
+                    index_of_quote = -1;
+                }
                 int is_word = str_first_is_letter(tok);
-                if (is_word) {
+                if (is_word && index_of_quote == -1) {
                     if (!from_tok) from_tok = &tokens[i];
                     if (num_words == cfg->max_words) {
                         ll_token *to_tok = NULL;
@@ -2714,6 +2748,12 @@ static const char *const EN_BRACKET_START[] = {"[", "(", "{"};
 static const char *const EN_BRACKET_END[] = {"]", ")", "}"};
 static const unpaired_cfg CFG_EN_BRACKETS = {EN_BRACKET_START, EN_BRACKET_END, 3, 0, &EXTRA_EN};
 
+/* French uses only square/round/curly brackets (French dialog can contain
+ * multiple sentences, so « » and ’ are deliberately not paired). */
+static const char *const FR_BRACKET_START[] = {"[", "(", "{"};
+static const char *const FR_BRACKET_END[] = {"]", ")", "}"};
+static const unpaired_cfg CFG_FR_BRACKETS = {FR_BRACKET_START, FR_BRACKET_END, 3, 0, &EXTRA_FR};
+
 static const quotes_cfg CFG_EN_QUOTES = {&EXTRA_EN};
 
 static const word_repeat_cfg WR_CFG_ES = {&EXTRA_ES, WR_SPANISH};
@@ -2729,10 +2769,12 @@ static const wrb_cfg WRB_CFG_RO = {&EXTRA_RO, WRB_ROMANIAN};
 static const long_sentence_cfg LS_CFG_ES = {&EXTRA_ES, 60};
 static const long_sentence_cfg LS_CFG_GL = {&EXTRA_GL, 50};
 static const long_sentence_cfg LS_CFG_EN = {&EXTRA_EN, 40};
+static const long_sentence_cfg LS_CFG_FR = {&EXTRA_FR, 40};
 
 static const long_paragraph_cfg LP_CFG_ES = {&EXTRA_ES, 220};
 static const long_paragraph_cfg LP_CFG_GL = {&EXTRA_GL, 220};
 static const long_paragraph_cfg LP_CFG_EN = {&EXTRA_EN, 220};
+static const long_paragraph_cfg LP_CFG_FR = {&EXTRA_FR, 220};
 
 int ll_generic_native_rules_init_extra(ll_language *lang, const char *lang_code,
                                        const char *data_dir, char *err, size_t errsz) {
@@ -2747,6 +2789,7 @@ int ll_generic_native_rules_init_extra(ll_language *lang, const char *lang_code,
     int is_sk = strcmp(lang_code, "sk") == 0;
     int is_ro = strcmp(lang_code, "ro") == 0;
     int is_en = strncmp(lang_code, "en", 2) == 0 && (lang_code[2] == '\0' || lang_code[2] == '-');
+    int is_fr = strcmp(lang_code, "fr") == 0;
 
     if (is_es) {
         if (ll_native_add_rule(lang, "ES_UNPAIRED_BRACKETS", m->desc_unpaired_brackets,
@@ -2848,6 +2891,20 @@ int ll_generic_native_rules_init_extra(ll_language *lang, const char *lang_code,
         if (ll_native_add_rule(lang, "ROMANIAN_WORD_REPEAT_BEGINNING_RULE", m->desc_rep_begin,
                                "REPETITIONS_STYLE", "Repetitions (Style)", "style", NULL, 0, 0,
                                NULL, wrb_text_match, (void *)&WRB_CFG_RO, NULL, err, errsz) != 0)
+            return -1;
+    } else if (is_fr) {
+        if (ll_native_add_rule(lang, "UNPAIRED_BRACKETS", m->desc_unpaired_brackets,
+                               "PUNCTUATION", "Ponctuation", "typographical", NULL, 0, 0, NULL,
+                               unpaired_brackets_text_match, (void *)&CFG_FR_BRACKETS, NULL, err,
+                               errsz) != 0)
+            return -1;
+        if (ll_native_add_rule(lang, "TOO_LONG_SENTENCE", m->long_sentence_desc, "STYLE", "Style",
+                               "style", NULL, 0, 1, NULL, long_sentence_text_match,
+                               (void *)&LS_CFG_FR, NULL, err, errsz) != 0)
+            return -1;
+        if (ll_native_add_rule(lang, "TOO_LONG_PARAGRAPH", m->long_paragraph_desc, "STYLE",
+                               "Style", "style", NULL, 1, 1, NULL, long_paragraph_text_match,
+                               (void *)&LP_CFG_FR, NULL, err, errsz) != 0)
             return -1;
     } else if (is_en) {
         if (ll_native_add_rule(lang, "WHITESPACE_PARAGRAPH", m->ws_para_desc, "STYLE", "Style",

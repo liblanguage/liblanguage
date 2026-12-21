@@ -658,6 +658,114 @@ class TestLibLanguage(unittest.TestCase):
             self.assertTrue(speller.check("etudiant"))
             self.assertIn("étudiant", speller.suggest("etudiant", 5))
 
+    def test_french_native_rules(self):
+        with Engine() as engine:
+            engine.load_language("fr")
+            for rule in [
+                "COMMA_PARENTHESIS_WHITESPACE", "DOUBLE_PUNCTUATION", "WHITESPACE_RULE",
+                "UPPERCASE_SENTENCE_START", "SENTENCE_WHITESPACE", "UNPAIRED_BRACKETS",
+                "TOO_LONG_SENTENCE", "TOO_LONG_PARAGRAPH", "FR_SIMPLE_REPLACE_SIMPLE",
+                "FR_COMPOUNDS", "FR_REPEATEDWORDS", "FRENCH_WHITESPACE",
+                "FRENCH_WHITESPACE_STRICT",
+            ]:
+                self.assertIsNotNone(engine.rule("fr", rule), rule)
+            self.assertEqual(engine.rule("fr", "TOO_LONG_PARAGRAPH").default_off, True)
+            self.assertEqual(engine.rule("fr", "TOO_LONG_PARAGRAPH").picky, True)
+            self.assertEqual(engine.rule("fr", "FRENCH_WHITESPACE_STRICT").default_off, True)
+            self.assertEqual(engine.rule("fr", "FRENCH_WHITESPACE").default_off, False)
+
+            matches = engine.check("Bonjour , monde.", "fr",
+                                   CheckOptions(rules=["COMMA_PARENTHESIS_WHITESPACE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].text, " ,")
+            self.assertEqual(matches[0].suggestions, (",",))
+            self.assertEqual(matches[0].message,
+                             "Insérez une espace après la virgule et non avant.")
+
+            matches = engine.check("Oui.. non.", "fr",
+                                   CheckOptions(rules=["DOUBLE_PUNCTUATION"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, (".", "…"))
+
+            matches = engine.check("bonjour. monde.", "fr",
+                                   CheckOptions(rules=["UPPERCASE_SENTENCE_START"]))
+            self.assertEqual(len(matches), 2)
+            self.assertEqual(matches[0].suggestions, ("Bonjour",))
+            self.assertEqual(matches[0].short_message, "Majuscules")
+
+            matches = engine.check("Bonjour!Monde.", "fr",
+                                   CheckOptions(rules=["SENTENCE_WHITESPACE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, (" Monde",))
+
+            matches = engine.check("Bonjour monde).", "fr",
+                                   CheckOptions(rules=["UNPAIRED_BRACKETS"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].text, ")")
+            self.assertIn("« ( »", matches[0].message)
+
+            long_sentence = " ".join(["mot"] * 45) + "."
+            matches = engine.check(long_sentence, "fr",
+                                   CheckOptions(rules=["TOO_LONG_SENTENCE"],
+                                                include_picky=True))
+            self.assertEqual(len(matches), 1)
+            self.assertIn("plus de 40 mots", matches[0].message)
+
+            long_paragraph = " ".join(["mot"] * 230) + "."
+            opts = CheckOptions(rules=["TOO_LONG_PARAGRAPH"], include_picky=True)
+            self.assertEqual(engine.check(long_paragraph, "fr", opts), [])
+            opts = CheckOptions(rules=["TOO_LONG_PARAGRAPH"], include_picky=True,
+                                include_disabled=True)
+            matches = engine.check(long_paragraph, "fr", opts)
+            self.assertEqual(len(matches), 1)
+            self.assertIn("plus de 220 mots", matches[0].message)
+
+            matches = engine.check("jai un problème.", "fr",
+                                   CheckOptions(rules=["FR_SIMPLE_REPLACE_SIMPLE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "FR_SIMPLE_REPLACE_SIMPLE_JAI")
+            self.assertEqual(matches[0].suggestions, ("j'ai",))
+            self.assertEqual(matches[0].message, "Vouliez-vous dire « j'ai » ?")
+            self.assertEqual(matches[0].short_message, "Mot incorrect")
+            matches = engine.check("ca va.", "fr",
+                                   CheckOptions(rules=["FR_SIMPLE_REPLACE_SIMPLE"]))
+            self.assertEqual(matches[0].suggestions, ("ça", "CA"))
+            self.assertEqual(engine.check("CA va.", "fr",
+                                          CheckOptions(rules=["FR_SIMPLE_REPLACE_SIMPLE"])), [])
+
+            matches = engine.check("C'est pile poil.", "fr",
+                                   CheckOptions(rules=["FR_COMPOUNDS"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "FR_COMPOUNDS_PILE_POIL")
+            self.assertEqual(matches[0].suggestions, ("pile-poil",))
+
+            matches = engine.check("Il a notamment raison. Elle a notamment tort.", "fr",
+                                   CheckOptions(rules=["FR_REPEATEDWORDS"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].text, "notamment")
+            self.assertEqual(matches[0].short_message, "Style : Mot répété")
+            self.assertEqual(matches[0].suggestions[0], "particulièrement")
+            self.assertEqual(len(matches[0].suggestions), 5)
+
+            matches = engine.check("Bonjour?", "fr", CheckOptions(rules=["FRENCH_WHITESPACE"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("Bonjour\u202F?",))
+            matches = engine.check("Bonjour:", "fr", CheckOptions(rules=["FRENCH_WHITESPACE"]))
+            self.assertEqual(matches[0].suggestions, ("Bonjour\u00A0:",))
+            matches = engine.check("«Bonjour»", "fr", CheckOptions(rules=["FRENCH_WHITESPACE"]))
+            self.assertEqual(matches[0].suggestions, ("«\u00A0Bonjour\u00A0»",))
+            for text in ("Bonjour ?", "http://example.com", "12:30", "Bonjour :-)"):
+                self.assertEqual(engine.check(text, "fr",
+                                              CheckOptions(rules=["FRENCH_WHITESPACE"])), [])
+
+            strict = CheckOptions(rules=["FRENCH_WHITESPACE_STRICT"], include_picky=True,
+                                  include_disabled=True)
+            matches = engine.check("Bonjour ?", "fr", strict)
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("\u202F?",))
+            self.assertEqual(engine.check("Bonjour\u202F?", "fr", strict), [])
+            self.assertEqual(engine.check("Bonjour?", "fr", strict), [])
+
     def test_new_java_rules(self):
         with Engine() as engine:
             for lang, rule in [

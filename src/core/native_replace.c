@@ -76,7 +76,8 @@ typedef enum {
     ASR1_ES_VERBS,
     ASR1_GL_SIMPLE,
     ASR1_GL_CAST,
-    ASR1_EN_CONTRACTION
+    ASR1_EN_CONTRACTION,
+    ASR1_FR_SIMPLE
 } asr1_variant;
 
 typedef struct {
@@ -410,6 +411,16 @@ static char *asr1_build_message(const replace_data *d, const char *token,
             size_t n = strlen(r) + 64;
             char *out = (char *)malloc(n);
             if (out) snprintf(out, n, "¿Quería decir «%s»?", r);
+            return out;
+        }
+        return strdup(d->short_desc);
+    }
+    if (d->variant == ASR1_FR_SIMPLE) {
+        if (repls->n > 0) {
+            const char *r = repls->items[0];
+            size_t n = strlen(r) + 64;
+            char *out = (char *)malloc(n);
+            if (out) snprintf(out, n, "Vouliez-vous dire « %s » ?", r);
             return out;
         }
         return strdup(d->short_desc);
@@ -1211,6 +1222,7 @@ int ll_replace_native_rules_init(ll_language *lang, const char *lang_code,
     int is_es = strcmp(lang_code, "es") == 0;
     int is_gl = strcmp(lang_code, "gl") == 0;
     int is_ro = strcmp(lang_code, "ro") == 0;
+    int is_fr = strcmp(lang_code, "fr") == 0;
     int is_en = strncmp(lang_code, "en", 2) == 0 && (lang_code[2] == '\0' || lang_code[2] == '-');
     if (is_es) {
         const char *files[] = {"replace.txt", "replace_custom.txt"};
@@ -1307,6 +1319,13 @@ int ll_replace_native_rules_init(ll_language *lang, const char *lang_code,
                      "Cuvânt incorect sau ieșit din uz",
                      "'$match' este incorect sau ieșit din uz, folosiți $suggestions", " sau ", 0,
                      0, 1, f, 1, err, errsz) != 0)
+            return -1;
+    } else if (is_fr) {
+        const char *files[] = {"replace.txt", "replace_custom.txt"};
+        if (add_asr1(lang, lang_code, data_dir, "FR_SIMPLE_REPLACE_SIMPLE",
+                     "Mot incorrect : $match", "TYPOS", "Faute de frappe possible",
+                     "misspelling", "Mot incorrect : $match", "Mot incorrect", ASR1_FR_SIMPLE,
+                     files, 2, 0, 1, 0, 1, err, errsz) != 0)
             return -1;
     } else if (is_en) {
         const char *f1[] = {"replace.txt", "replace_custom.txt"};

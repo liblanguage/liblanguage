@@ -2213,6 +2213,251 @@ static void test_generic_native_rules(void) {
 
 
 
+static void test_french_native_rules(void) {
+    static const char *const ids[] = {
+        "COMMA_PARENTHESIS_WHITESPACE", "DOUBLE_PUNCTUATION", "WHITESPACE_RULE",
+        "UPPERCASE_SENTENCE_START",     "SENTENCE_WHITESPACE", "UNPAIRED_BRACKETS",
+        "TOO_LONG_SENTENCE",           "TOO_LONG_PARAGRAPH",  "FR_SIMPLE_REPLACE_SIMPLE",
+        "FR_COMPOUNDS",                "FR_REPEATEDWORDS",    "FRENCH_WHITESPACE",
+        "FRENCH_WHITESPACE_STRICT"};
+    ll_rule_info ri = LL_RULE_INFO_INIT;
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++)
+        CHECK(ll_engine_find_rule(g_engine, "fr", ids[i], &ri) == LL_OK, ids[i]);
+    size_t nrules = 0;
+    CHECK(ll_engine_rule_count(g_engine, "fr", &nrules) == LL_OK && nrules == 6998,
+          "fr rule count includes native rules");
+    CHECK(ll_engine_find_rule(g_engine, "fr", "TOO_LONG_PARAGRAPH", &ri) == LL_OK &&
+          ri.default_off == 1 && ri.picky == 1, "fr TOO_LONG_PARAGRAPH metadata");
+    CHECK(ll_engine_find_rule(g_engine, "fr", "FRENCH_WHITESPACE_STRICT", &ri) == LL_OK &&
+          ri.default_off == 1 && ri.picky == 1, "fr FRENCH_WHITESPACE_STRICT metadata");
+    CHECK(ll_engine_find_rule(g_engine, "fr", "FRENCH_WHITESPACE", &ri) == LL_OK &&
+          ri.default_off == 0 && ri.picky == 0 &&
+          strcmp(ri.category_id, "MISC") == 0 &&
+          strcmp(ri.category_name, "Règles de base") == 0,
+          "fr FRENCH_WHITESPACE metadata");
+
+    ll_result *res = check_rules_lang("fr", "Bonjour , monde.", "COMMA_PARENTHESIS_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 7 &&
+          ll_result_get(res, 0)->to == 9 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], ",") == 0 &&
+          strcmp(ll_result_get(res, 0)->message,
+                 "Insérez une espace après la virgule et non avant.") == 0,
+          "fr COMMA space before comma");
+    ll_result_free(res);
+    /* French constructs CommaWhitespaceRule with quotesWhitespace=false. */
+    res = check_rules_lang("fr", "Il a dit \" , bonjour\".", "COMMA_PARENTHESIS_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 1, "fr COMMA no quote whitespace check");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Bonjour,monde.", "COMMA_PARENTHESIS_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], ", monde") == 0,
+          "fr COMMA missing space");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "Oui.. non.", "DOUBLE_PUNCTUATION");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 3 &&
+          ll_result_get(res, 0)->to == 5 && ll_result_get(res, 0)->suggestion_count == 2 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], ".") == 0 &&
+          strcmp(ll_result_get(res, 0)->suggestions[1], "…") == 0 &&
+          strcmp(ll_result_get(res, 0)->message, "Deux points consécutifs") == 0,
+          "fr DOUBLE_PUNCTUATION");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Bonjour,, monde.", "DOUBLE_PUNCTUATION");
+    CHECK(res && ll_result_count(res) == 1 &&
+          strcmp(ll_result_get(res, 0)->message, "Deux virgules consécutives") == 0,
+          "fr DOUBLE_PUNCTUATION commas");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "x  y", "WHITESPACE_RULE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 1 &&
+          ll_result_get(res, 0)->to == 3 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], " ") == 0 &&
+          strcmp(ll_result_get(res, 0)->message,
+                 "Faute de frappe possible : une espace est répétée") == 0,
+          "fr WHITESPACE_RULE");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "bonjour. monde.", "UPPERCASE_SENTENCE_START");
+    CHECK(res && ll_result_count(res) == 2 && ll_result_get(res, 0)->from == 0 &&
+          ll_result_get(res, 0)->to == 7 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "Bonjour") == 0 &&
+          strcmp(ll_result_get(res, 0)->message,
+                 "Cette phrase ne commence pas par une majuscule.") == 0 &&
+          ll_result_get(res, 0)->short_message &&
+          strcmp(ll_result_get(res, 0)->short_message, "Majuscules") == 0,
+          "fr UPPERCASE_SENTENCE_START");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "x86 est un processeur.", "UPPERCASE_SENTENCE_START");
+    CHECK(res && ll_result_count(res) == 0, "fr UPPERCASE_SENTENCE_START exception");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "Bonjour!Monde.", "SENTENCE_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 8 &&
+          ll_result_get(res, 0)->to == 13 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], " Monde") == 0 &&
+          strcmp(ll_result_get(res, 0)->message, "Ajoutez une espace entre les phrases.") == 0,
+          "fr SENTENCE_WHITESPACE");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Bonjour. Monde.", "SENTENCE_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr SENTENCE_WHITESPACE no match");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "Bonjour monde).", "UNPAIRED_BRACKETS");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 13 &&
+          ll_result_get(res, 0)->to == 14 &&
+          strcmp(ll_result_get(res, 0)->message,
+                 "Pas de correspondance fermante ou ouvrante pour le caractère « ( »") == 0,
+          "fr UNPAIRED_BRACKETS");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "(a) [b] {c}", "UNPAIRED_BRACKETS");
+    CHECK(res && ll_result_count(res) == 0, "fr UNPAIRED_BRACKETS balanced");
+    ll_result_free(res);
+
+    char long_sent[512];
+    size_t p = 0;
+    for (int i = 0; i < 45; i++)
+        p += (size_t)snprintf(long_sent + p, sizeof(long_sent) - p, "%smot", i ? " " : "");
+    snprintf(long_sent + p, sizeof(long_sent) - p, ".");
+    res = check_rules_lang("fr", long_sent, "TOO_LONG_SENTENCE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 0 &&
+          ll_result_get(res, 0)->to == strlen(long_sent) &&
+          strstr(ll_result_get(res, 0)->message, "plus de 40 mots") != NULL,
+          "fr TOO_LONG_SENTENCE");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Une phrase courte.", "TOO_LONG_SENTENCE");
+    CHECK(res && ll_result_count(res) == 0, "fr TOO_LONG_SENTENCE no match");
+    ll_result_free(res);
+
+    char long_para[2048];
+    p = 0;
+    for (int i = 0; i < 230; i++)
+        p += (size_t)snprintf(long_para + p, sizeof(long_para) - p, "%smot", i ? " " : "");
+    snprintf(long_para + p, sizeof(long_para) - p, ".");
+    ll_check_options opts;
+    ll_check_options_init(&opts);
+    const char *para_rules[1] = {"TOO_LONG_PARAGRAPH"};
+    opts.rules = para_rules;
+    opts.rule_count = 1;
+    opts.include_picky = 1;
+    res = NULL;
+    CHECK(ll_check(g_engine, "fr", long_para, &opts, &res) == LL_OK && res &&
+          ll_result_count(res) == 0, "fr TOO_LONG_PARAGRAPH disabled by default");
+    ll_result_free(res);
+    res = NULL;
+    opts.include_disabled = 1;
+    CHECK(ll_check(g_engine, "fr", long_para, &opts, &res) == LL_OK && res &&
+          ll_result_count(res) == 1 &&
+          strstr(ll_result_get(res, 0)->message, "plus de 220 mots") != NULL,
+          "fr TOO_LONG_PARAGRAPH include_disabled");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "jai un problème.", "FR_SIMPLE_REPLACE_SIMPLE");
+    CHECK(res && ll_result_count(res) == 1 &&
+          strcmp(ll_result_get(res, 0)->rule_id, "FR_SIMPLE_REPLACE_SIMPLE_JAI") == 0 &&
+          ll_result_get(res, 0)->from == 0 && ll_result_get(res, 0)->to == 3 &&
+          ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "j'ai") == 0 &&
+          strcmp(ll_result_get(res, 0)->message, "Vouliez-vous dire « j'ai » ?") == 0 &&
+          ll_result_get(res, 0)->short_message &&
+          strcmp(ll_result_get(res, 0)->short_message, "Mot incorrect") == 0,
+          "fr FR_SIMPLE_REPLACE_SIMPLE jai");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "ca va.", "FR_SIMPLE_REPLACE_SIMPLE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 2 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "ça") == 0 &&
+          strcmp(ll_result_get(res, 0)->suggestions[1], "CA") == 0 &&
+          strcmp(ll_result_get(res, 0)->message, "Vouliez-vous dire « ça » ?") == 0,
+          "fr FR_SIMPLE_REPLACE_SIMPLE ca");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "CA va.", "FR_SIMPLE_REPLACE_SIMPLE");
+    CHECK(res && ll_result_count(res) == 0, "fr FR_SIMPLE_REPLACE_SIMPLE ignores tagged CA");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "C'est pile poil.", "FR_COMPOUNDS");
+    CHECK(res && ll_result_count(res) == 1 &&
+          strcmp(ll_result_get(res, 0)->rule_id, "FR_COMPOUNDS_PILE_POIL") == 0 &&
+          ll_result_get(res, 0)->from == 6 && ll_result_get(res, 0)->to == 15 &&
+          ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "pile-poil") == 0 &&
+          strcmp(ll_result_get(res, 0)->message, "Écrivez avec un trait d’union.") == 0 &&
+          strcmp(ll_result_get(res, 0)->short_message, "Erreur de trait d’union") == 0,
+          "fr FR_COMPOUNDS");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "un pile-poil.", "FR_COMPOUNDS");
+    CHECK(res && ll_result_count(res) == 0, "fr FR_COMPOUNDS correct form");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "Il a notamment raison. Elle a notamment tort.",
+                           "FR_REPEATEDWORDS");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 30 &&
+          ll_result_get(res, 0)->to == 39 && ll_result_get(res, 0)->suggestion_count == 5 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "particulièrement") == 0 &&
+          strcmp(ll_result_get(res, 0)->suggestions[4], "spécifiquement") == 0 &&
+          strcmp(ll_result_get(res, 0)->short_message, "Style : Mot répété") == 0,
+          "fr FR_REPEATEDWORDS");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Elle est géniale. Elle est géniale.", "FR_REPEATEDWORDS");
+    CHECK(res && ll_result_count(res) == 1 &&
+          result_has_suggestion(res, "FR_REPEATEDWORDS", "maline") &&
+          result_has_suggestion(res, "FR_REPEATEDWORDS", "phénoménale"),
+          "fr FR_REPEATEDWORDS synthesis");
+    ll_result_free(res);
+
+    res = check_rules_lang("fr", "Bonjour?", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 0 &&
+          ll_result_get(res, 0)->to == 8 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "Bonjour\u202F?") == 0 &&
+          strcmp(ll_result_get(res, 0)->message,
+                 "Le point d'interrogation est précédé d'une espace fine insécable.") == 0 &&
+          strcmp(ll_result_get(res, 0)->short_message, "Insérer une espace insécable") == 0,
+          "fr FRENCH_WHITESPACE question");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Bonjour:", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "Bonjour\u00A0:") == 0,
+          "fr FRENCH_WHITESPACE colon");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "«Bonjour»", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "«\u00A0Bonjour\u00A0»") == 0,
+          "fr FRENCH_WHITESPACE quotes");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Bonjour ?", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE accepts regular space");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "http://example.com", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE URL");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "12:30", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE time");
+    ll_result_free(res);
+    res = check_rules_lang("fr", "Bonjour :-)", "FRENCH_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "fr FRENCH_WHITESPACE smiley");
+    ll_result_free(res);
+
+    ll_check_options_init(&opts);
+    const char *strict_rules[1] = {"FRENCH_WHITESPACE_STRICT"};
+    opts.rules = strict_rules;
+    opts.rule_count = 1;
+    opts.include_picky = 1;
+    opts.include_disabled = 1;
+    res = NULL;
+    CHECK(ll_check(g_engine, "fr", "Bonjour ?", &opts, &res) == LL_OK && res &&
+          ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 7 &&
+          ll_result_get(res, 0)->to == 9 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "\u202F?") == 0,
+          "fr FRENCH_WHITESPACE_STRICT regular space");
+    ll_result_free(res);
+    res = NULL;
+    CHECK(ll_check(g_engine, "fr", "Bonjour\u202F?", &opts, &res) == LL_OK && res &&
+          ll_result_count(res) == 0, "fr FRENCH_WHITESPACE_STRICT narrow nbsp accepted");
+    ll_result_free(res);
+    res = NULL;
+    CHECK(ll_check(g_engine, "fr", "Bonjour?", &opts, &res) == LL_OK && res &&
+          ll_result_count(res) == 0, "fr FRENCH_WHITESPACE_STRICT missing space ignored");
+    ll_result_free(res);
+}
+
 static void test_english_curated_suggestions(void) {
     struct { const char *word; const char *s0; const char *s1; } cases[] = {
         {"english", "English", NULL},
@@ -3382,6 +3627,7 @@ int main(void) {
     test_analysis_unload();
     test_user_rules();
     test_generic_native_rules();
+    test_french_native_rules();
     test_english_curated_suggestions();
     test_english_suggestion_filter();
     test_rule_priorities();
