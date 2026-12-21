@@ -1223,8 +1223,86 @@ static long long match_filter_priority(const ll_language *lang, const ll_rule *r
     return p;
 }
 
-/* CleanOverlappingFilter (LanguageTool 6.6). */
-static void filter_overlapping(ll_result *res, const ll_language *lang) {
+/* CleanOverlappingFilter (LanguageTool 6.8). */
+static int rule_in_errors_corrected_all_at_once(const ll_rule *r) {
+    if (!r || !r->id) return 0;
+    static const char *const ids[] = {
+        "FALSCHES_ANFUEHRUNGSZEICHEN",
+        "TYPOGRAFISCHE_ANFUEHRUNGSZEICHEN",
+        "TYPOGRAFISCHE_ANFUEHRUNGSZEICHEN_CH",
+        "TYPOGRAFISCHE_ANFUEHRUNGSZEICHEN_2",
+        "TYPOGRAFISCHE_APOSTROPHE",
+        "EN_QUOTES",
+        "WRONG_APOSTROPHE",
+        "PARAGRAF_LEERZEICHEN",
+        "CONSISTENCYRULE_JE_F",
+        "CONSISTENCYRULE_JE_M",
+        "COMILLAS_TIPOGRAFICAS",
+        "COMETES_TIPOGRAFIQUES",
+        "TYPOGRAFISCHE_AANHALINGSTEKENS",
+        "PT_SMART_QUOTES",
+        "GL_SMART_QUOTES"
+    };
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++)
+        if (strcmp(r->id, ids[i]) == 0) return 1;
+    return 0;
+}
+
+static int filtered_letters_digits_equal(const char *a, const char *b, size_t blen) {
+    const unsigned char *pa = (const unsigned char *)a;
+    const unsigned char *pb = (const unsigned char *)b;
+    const unsigned char *eb = pb + blen;
+    while (*pa || pb < eb) {
+        while (*pa) {
+            uint32_t cp = 0;
+            size_t n = ll_utf8_decode((const char *)pa, &cp);
+            if (!n) break;
+            if (ll_utf8_is_letter(cp) || ll_utf8_is_digit(cp)) break;
+            pa += n;
+        }
+        while (pb < eb) {
+            char tmp[8];
+            size_t avail = (size_t)(eb - pb);
+            size_t take = avail < sizeof(tmp) - 1 ? avail : sizeof(tmp) - 1;
+            memcpy(tmp, pb, take);
+            tmp[take] = '\0';
+            uint32_t cp = 0;
+            size_t n = ll_utf8_decode(tmp, &cp);
+            if (!n) { pb++; continue; }
+            if (ll_utf8_is_letter(cp) || ll_utf8_is_digit(cp)) break;
+            pb += n;
+        }
+        if (!*pa && pb >= eb) return 1;
+        if (!*pa || pb >= eb) return 0;
+        uint32_t cpa = 0, cpb = 0;
+        size_t na = ll_utf8_decode((const char *)pa, &cpa);
+        char tmp[8];
+        size_t avail = (size_t)(eb - pb);
+        size_t take = avail < sizeof(tmp) - 1 ? avail : sizeof(tmp) - 1;
+        memcpy(tmp, pb, take);
+        tmp[take] = '\0';
+        size_t nb = ll_utf8_decode(tmp, &cpb);
+        if (!na || !nb || cpa != cpb) return 0;
+        pa += na;
+        pb += nb;
+    }
+    return 1;
+}
+
+static int match_is_punctuation_only_change(const ll_match *m, const char *text) {
+    if (!m || !text || m->suggestion_count == 0 || !m->suggestions || !m->suggestions[0])
+        return 0;
+    const char *replacement = m->suggestions[0];
+    if (!replacement) return 0;
+    size_t tlen = strlen(text);
+    if (m->from > m->to || m->to > tlen) return 0;
+    size_t olen = m->to - m->from;
+    if (strlen(replacement) == olen && memcmp(replacement, text + m->from, olen) == 0)
+        return 0;
+    return filtered_letters_digits_equal(replacement, text + m->from, olen);
+}
+
+static void filter_overlapping(ll_result *res, const ll_language *lang, const char *text) {
     size_t n = res->n_matches, out = 0;
     size_t prev = (size_t)-1;
     for (size_t i = 0; i < n; i++) {
@@ -1256,6 +1334,15 @@ static void filter_overlapping(ll_result *res, const ll_language *lang) {
         } else {
             long long prio_m = match_filter_priority(lang, res->match_rules[i]);
             long long prio_p = match_filter_priority(lang, res->match_rules[prev]);
+            if (match_is_punctuation_only_change(m, text) &&
+                match_is_punctuation_only_change(p, text)) {
+                int inc_m = rule_in_errors_corrected_all_at_once(res->match_rules[i]);
+                int inc_p = rule_in_errors_corrected_all_at_once(res->match_rules[prev]);
+                if (inc_m != inc_p) {
+                    if (inc_m && prio_m < prio_p) prio_m = prio_p + 1;
+                    else if (!inc_m && prio_p < prio_m) prio_p = prio_m + 1;
+                }
+            }
             if (prio_m == prio_p) {
                 prio_m = (long long)(m->to - m->from);
                 prio_p = (long long)(p->to - p->from);
@@ -1658,7 +1745,7 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
             return LL_ERROR_OUT_OF_MEMORY;
         }
         filter_same_rule_group(res);
-        if (!opts_keep_overlapping_matches(opts)) filter_overlapping(res, lang);
+        if (!opts_keep_overlapping_matches(opts)) filter_overlapping(res, lang, text);
     }
     *out = res;
     return LL_OK;

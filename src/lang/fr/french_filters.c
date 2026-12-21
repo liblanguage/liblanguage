@@ -2582,6 +2582,10 @@ static int filter_postponed_adj(const ll_token *tokens, int n_tokens, const ll_r
         strvec_remove_first(&suggestions, lower_tok);
         free(lower_tok);
     }
+    if (suggestions.n == 0) {
+        ll_strvec_free(&suggestions);
+        return 0;
+    }
     rm_distinct_suggestions(&suggestions);
     rm_set_suggestions(rm, &suggestions);
     return 1;

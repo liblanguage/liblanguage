@@ -10,7 +10,7 @@ permissions:
 
 env:
   LL_DATA_REPO: liblanguage/liblanguage-data
-  LL_DATA_TAG: data-2026.12
+  LL_DATA_TAG: data-2026.12-lt68
 
 jobs:
   release:
@@ -41,7 +41,7 @@ jobs:
           for lang in es gl it da sk ro en fr; do
             ./build/ll-data bundle "data/$lang" "dist/$lang.llpack" --compress \
               --language "$lang" --license "See data/$lang license files" \
-              --provenance "LanguageTool 6.6 data ($LL_DATA_TAG)" \
+              --provenance "LanguageTool 6.8 data ($LL_DATA_TAG)" \
               --source "https://github.com/languagetool-org/languagetool"
           done
       - name: Verify language bundles

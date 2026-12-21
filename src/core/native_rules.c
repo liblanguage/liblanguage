@@ -649,7 +649,7 @@ static int is_camel_case_word(const char *s) {
 
 static int is_upper_exception(const char *s) {
     return str_eq(s, "n") || str_eq(s, "w") || str_eq(s, "x86") || str_eq(s, "ⓒ") ||
-           str_eq(s, "ø") || str_eq(s, "cc") || str_eq(s, "pH");
+           str_eq(s, "ø") || str_eq(s, "cc") || str_eq(s, "pH") || str_eq(s, "heylogin");
 }
 
 static int is_roman_numeral_en(const char *s) {
@@ -900,6 +900,7 @@ typedef struct {
     size_t len;
     size_t start, end;
     int ws;
+    int immunized;
 } ctok;
 
 typedef struct {
@@ -921,6 +922,7 @@ static int ctok_push(ctok_vec *v, const char *s, size_t len, size_t start, size_
     t->start = start;
     t->end = end;
     t->ws = ws;
+    t->immunized = 0;
     return 0;
 }
 
@@ -996,13 +998,31 @@ static int ctok_is_whitespace_token(const ctok *t) {
     return is_ws_cp(cp) || is_nonbreaking_ws(cp);
 }
 
+static int ctok_eq_ci(const ctok *t, const char *lit) {
+    size_t ll = strlen(lit);
+    if (!t || t->len != ll) return 0;
+    for (size_t i = 0; i < ll; i++) {
+        unsigned char a = (unsigned char)t->s[i];
+        unsigned char b = (unsigned char)lit[i];
+        if (a >= 'A' && a <= 'Z') a = (unsigned char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (unsigned char)(b - 'A' + 'a');
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
 static int ctok_is_domain(const ctok *t) {
     if (!t) return 0;
-    if (ctok_eq(t, "com") || ctok_eq(t, "org") || ctok_eq(t, "net") || ctok_eq(t, "int") ||
-        ctok_eq(t, "edu") || ctok_eq(t, "gov") || ctok_eq(t, "mil"))
+    if (ctok_eq_ci(t, "com") || ctok_eq_ci(t, "org") || ctok_eq_ci(t, "net") ||
+        ctok_eq_ci(t, "int") || ctok_eq_ci(t, "edu") || ctok_eq_ci(t, "gov") ||
+        ctok_eq_ci(t, "mil"))
         return 1;
-    if (t->len == 2 && t->s[0] >= 'a' && t->s[0] <= 'z' && t->s[1] >= 'a' && t->s[1] <= 'z')
-        return 1;
+    if (t->len == 2) {
+        char c0 = t->s[0], c1 = t->s[1];
+        if (c0 >= 'A' && c0 <= 'Z') c0 = (char)(c0 - 'A' + 'a');
+        if (c1 >= 'A' && c1 <= 'Z') c1 = (char)(c1 - 'A' + 'a');
+        return c0 >= 'a' && c0 <= 'z' && c1 >= 'a' && c1 <= 'z';
+    }
     return 0;
 }
 
@@ -1054,6 +1074,7 @@ static int build_sentence_ctoks(const ll_sentence *s, const char *text, ctok_vec
         const char *ts = tok->text ? tok->text : "";
         size_t tl = strlen(ts);
         if (ctok_push(out, ts, tl, tok->start, tok->end, 0) != 0) return -1;
+        out->items[out->n - 1].immunized = tok->immunized;
         pos = tok->end > pos ? tok->end : pos;
     }
     while (pos < s->end) {
@@ -1149,7 +1170,7 @@ static int comma_whitespace_text_match(ll_language *lang, ll_rule *rule, const c
                     }
                 }
             }
-            if (msg) {
+            if (msg && !tok->immunized) {
                 size_t from = prev ? prev->start : tok->start;
                 if (two && i >= 2) from = toks.items[i - 2].start;
                 size_t to = tok->end;
@@ -1295,6 +1316,20 @@ static int punctuation_paragraph_end_match(ll_language *lang, ll_rule *rule, con
                 if (nt >= 2 && tokens[nt - 2].text && str_eq(tokens[nt - 2].text, ":") &&
                     tokens[nt - 1].text && is_url_like(tokens[nt - 1].text)) {
                     last_para = (int)n;
+                    continue;
+                }
+                const char *last_text = tokens[last_nw].text ? tokens[last_nw].text : "";
+                size_t last_len = strlen(last_text);
+                int starts_http = last_len >= 4 &&
+                                  (last_text[0] == 'h' || last_text[0] == 'H') &&
+                                  (last_text[1] == 't' || last_text[1] == 'T') &&
+                                  (last_text[2] == 't' || last_text[2] == 'T') &&
+                                  (last_text[3] == 'p' || last_text[3] == 'P');
+                int starts_ftp = last_len >= 3 &&
+                                 (last_text[0] == 'f' || last_text[0] == 'F') &&
+                                 (last_text[1] == 't' || last_text[1] == 'T') &&
+                                 (last_text[2] == 'p' || last_text[2] == 'P');
+                if ((last_len > 30 && starts_http) || starts_ftp) {
                     continue;
                 }
                 int ends_word = tok_is_word(&tokens[last_nw]);

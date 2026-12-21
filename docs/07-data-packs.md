@@ -2,7 +2,7 @@
 
 ## 7.1 Overview
 
-`ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
+`ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12-lt68`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
 
 - `grammar.pack` — compiled from `grammar.xml` (and, when present, an extra grammar file such as Slovak `grammar-typography.xml`).
 - `style.pack` — compiled from the main `style.xml` when present (Spanish and English).
@@ -97,7 +97,7 @@ All eight language packs pass their complete conformance suites when loaded from
 | Slovak (`sk`) | 170 | 352 | 352/352 (100%) |
 | English (`en`, includes main `style.xml` and `en-US` extras) | 6162 | 23381 | 23381/23381 (100%) |
 | Romanian (`ro`) | 457 | 1154 | 1154/1154 (100%) |
-| French (`fr`, includes main `style.xml` and global disambiguation) | 6984 | 17872 | 17872/17872 (100%) |
+| French (`fr`, includes main `style.xml` and global disambiguation) | 6984 | 17873 | 17873/17873 (100%) |
 
 The unit test suite also builds a tiny grammar/disambiguation pack, round-trips it, checks corruption rejection, and loads a pack-only Galician data directory through the public API.
 

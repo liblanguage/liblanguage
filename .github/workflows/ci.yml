@@ -6,7 +6,7 @@ on:
 
 env:
   LL_DATA_REPO: liblanguage/liblanguage-data
-  LL_DATA_TAG: data-2026.12
+  LL_DATA_TAG: data-2026.12-lt68
 
 jobs:
   build-and-conformance:

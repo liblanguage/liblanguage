@@ -6,7 +6,7 @@ compound/simple-replace rules, and a few language-specific rules). This
 document tracks those rules and how they are implemented natively in
 **liblanguage**.
 
-The snapshot below was obtained from LanguageTool 6.6 by enumerating
+The snapshot below was obtained from LanguageTool 6.8 by enumerating
 `JLanguageTool.getAllRules()` for each base language and classifying rules as:
 
 - **Java (real)**: hand-written `Rule` subclasses (not `AbstractPatternRule`).
@@ -40,7 +40,7 @@ Unique Java rule IDs across the base languages: **68**; implemented **68**,
 missing **0**.
 
 French (`fr`) is tracked separately because it was added after the seven
-languages above: LanguageTool 6.6 gives it **14** real Java rules (5 generic
+languages above: LanguageTool 6.8 gives it **14** real Java rules (5 generic
 punctuation/whitespace rules, the `FR_SPELLING_RULE` speller, `UNPAIRED_BRACKETS`,
 both readability rules, the three data-driven French rules and the two
 `FRENCH_WHITESPACE` rules). All 14 are implemented natively; they are not part
@@ -51,7 +51,7 @@ of the 108 count, which covers only es/gl/it/da/sk/en/ro.
 ### Generic rules (`src/core/native_rules.c`)
 
 Registered automatically for every language by `ll_generic_native_rules_init`
-(with localized messages and metadata from LanguageTool 6.6):
+(with localized messages and metadata from LanguageTool 6.8):
 
 | Rule ID | Languages | Notes |
 |---|---|---|
@@ -100,7 +100,7 @@ suggestion lists may differ slightly.
 | `EN_WORD_COHERENCY` | en variants | `src/lang/en/english_native.c` (`WordCoherencyRule`, text-level, `data/en/coherency.txt`) |
 | `FRENCH_WHITESPACE` / `FRENCH_WHITESPACE_STRICT` | fr | `src/lang/fr/french_native.c` (`QuestionWhitespaceRule`; strict variant is picky and off by default) |
 
-All Java (real) rules from the 6.6 inventory are now implemented for the
+All Java (real) rules from the 6.8 inventory are now implemented for the
 seven base languages, and all 14 French Java rules are implemented too. The counts
 below include the four generic rules (`COMMA_PARENTHESIS_WHITESPACE`,
 `DOUBLE_PUNCTUATION`, `WHITESPACE_RULE`, `UPPERCASE_SENTENCE_START`, plus
@@ -167,7 +167,7 @@ are supported; English variant style XML (`data/en/en-US/style.xml`,
   dynamic libhunspell backend. The French pack has 14 Java rules
   (`FR_SPELLING_RULE` plus the 13 native rules listed above), implemented in
   `src/core/native_*.c` and `src/lang/fr/french_native.c`.
-- **Overlap/priority filtering**: `SameRuleGroupFilter`, `CleanOverlappingFilter` and `Language.getRulePriority` (including the 6.6 Spanish/Galician/English priority maps, British overrides, picky penalty and XML `prio` inheritance) are implemented. `LanguageDependentRuleMatchFilter` is implemented for English (`English.filterRuleMatches`: apostrophe/`n't` suggestion space prefix, deduplication, `EN_SIMPLE_REPLACE*GRAMME*` locale-violation type). The Spanish override only adjusts `AI_ES_GGEC*` remote/AI matches, which are not present in the imported data.
+- **Overlap/priority filtering**: `SameRuleGroupFilter`, `CleanOverlappingFilter` and `Language.getRulePriority` (including the 6.8 Spanish/Galician/English priority maps, British overrides, picky penalty and XML `prio` inheritance) are implemented. `LanguageDependentRuleMatchFilter` is implemented for English (`English.filterRuleMatches`: apostrophe/`n't` suggestion space prefix, deduplication, `EN_SIMPLE_REPLACE*GRAMME*` locale-violation type). The Spanish override only adjusts `AI_ES_GGEC*` remote/AI matches, which are not present in the imported data.
 - **Picky rules**: LanguageTool CLI only activates rules tagged `picky` with
   `--level PICKY`; liblanguage mirrors this: `picky` tags on rules,
   rulegroups and categories are parsed from XML and stored in packs (version 2),
@@ -181,7 +181,24 @@ are supported; English variant style XML (`data/en/en-US/style.xml`,
   `min_prev_matches` rules are grouped by base rule id and evaluated as
   text-level repeated rules with the default 60-token window per previous
   match unless `distance_tokens` is set.
-- **Method**: enumerate `getAllRules()` from LanguageTool 6.6, exclude
+- **LanguageTool 6.8 updates**: no new or removed real Java rules were added for
+  the eight supported languages (the inventory remains 108 + 14 French). The 6.8
+  behavior changes were ported in the existing native implementations:
+  `CleanOverlappingFilter` punctuation-only tie-breaking via the
+  `correct all errors at once` rule set; `CommaWhitespaceRule` immunization and
+  case-insensitive domain names; `UppercaseSentenceStartRule` `heylogin`
+  exception; `PunctuationMarkAtParagraphEnd` long-URL exemption;
+  `WrongWordInContextRule` case-insensitive replacement with `preserveCase`;
+  `AbstractCompoundRule`/`CompoundRuleData` `hasDigitPatterns` gating;
+  `PostponedAdjectiveConcordanceFilter` (fr) empty-suggestion suppression;
+  `EnglishWordRepeatRule` `Bora Bora` exception; `AbstractEnglishSpellerRule`
+  new 6.8 curated/only suggestions (`defenate`, `admittably`, `European`,
+  `forseeable`, `uninspirational`, etc.); and Galician 6.8 localized
+  `TOO_LONG_SENTENCE`/repetition messages. `AvsAnRule` 6.8 prefix rules were
+  already present in the English synthesizer port. The new core filters
+  `CheckPostagsInSuggestionFilter` and `NewLineMatchFilter` are not referenced
+  by the eight supported language XML files and are not needed yet.
+- **Method**: enumerate `getAllRules()` from LanguageTool 6.8, exclude
   `AbstractPatternRule`, separate `RepeatedPatternRuleTransformer` inner rules,
   and compare IDs with `ll_engine_find_rule`/`ll_engine_rule_info` for each
   loaded language.

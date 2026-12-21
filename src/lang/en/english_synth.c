@@ -196,7 +196,7 @@ static int correct_determiner(const ll_synth_dict *synth, const char *orig_word)
     return determiner;
 }
 
-/* Exact port of AvsAnRule.getCorrectDeterminerFor (LanguageTool 6.6):
+/* Exact port of AvsAnRule.getCorrectDeterminerFor (LanguageTool 6.8):
  * returns 0 = UNKNOWN, 1 = A, 2 = AN, 3 = A_OR_AN. */
 static int avsan_cleanup_keep(uint32_t cp) {
     return cp == 0x03B1 /* α */ || cp == ';' || cp == ':' || cp == ',' || cp == '.' ||

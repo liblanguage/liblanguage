@@ -14,7 +14,7 @@ static char *path_join(const char *dir, const char *name) {
     return p;
 }
 
-/* French.getPriorityForId (LanguageTool 6.6). */
+/* French.getPriorityForId (LanguageTool 6.8). */
 static const struct {
     const char *id;
     int prio;

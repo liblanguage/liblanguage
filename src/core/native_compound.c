@@ -30,6 +30,7 @@ typedef struct {
     ll_strmap joined;          /* joinedSuggestion */
     ll_strmap joined_lower;    /* joinedLowerCaseSuggestion */
     ll_strmap dash;            /* dashSuggestion */
+    int has_digit_patterns;
 } compound_data;
 
 static void compound_data_free(void *p) {
@@ -117,6 +118,7 @@ static int load_compound_file(compound_data *d, const char *data_dir, const char
         if (add_joined) map_add(&d->joined, line);
         if (add_dash) map_add(&d->dash, line);
         if (add_joined_lower) map_add(&d->joined_lower, line);
+        if (strstr(line, "\\d")) d->has_digit_patterns = 1;
         map_add(&d->incorrect, line);
         free(line);
     }
@@ -337,7 +339,6 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
     if (!d || !tokens || n_tokens < 2) return 0;
     const ll_token *queue[5];
     size_t qhead = 0, qcount = 0;
-    int contains_digits = 0;
     int have_prev_match = 0;
     size_t prev_from = 0;
     ll_token synthetic;
@@ -443,7 +444,7 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
                     p = sp + 1;
                 }
             }
-            if (has_num) contains_digits = 1;
+            int contains_digits = has_num && d->has_digit_patterns;
             int found = ll_strmap_get(&d->incorrect, string_to_check) != NULL;
             if (!found && contains_digits) {
                 digits_regexp = replace_digit_runs(string_to_check);

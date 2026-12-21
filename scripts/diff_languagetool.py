@@ -4,7 +4,7 @@
 Requires Java and a LanguageTool standalone directory (the directory containing
 languagetool-commandline.jar and libs/). Example:
 
-  scripts/diff_languagetool.py --lang es --lt-root /opt/LanguageTool-6.6 \
+  scripts/diff_languagetool.py --lang es --lt-root /opt/LanguageTool-6.8 \
       --corpus tests/corpus/es.txt
 
 The script compares rule id (base id), byte/char offsets and replacement lists

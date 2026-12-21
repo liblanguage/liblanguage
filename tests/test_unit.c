@@ -2205,6 +2205,35 @@ static void test_generic_native_rules(void) {
     CHECK(ll_engine_find_rule(g_engine, "es", "PUNCTUATION_PARAGRAPH_END", &ri) == LL_ERROR_NOT_FOUND,
           "PUNCTUATION_PARAGRAPH_END absent in es");
 
+    /* LanguageTool 6.8 additions. */
+    res = check_rules_lang("en", "heylogin is a service.", "UPPERCASE_SENTENCE_START");
+    CHECK(res && ll_result_count(res) == 0, "UPPERCASE_SENTENCE_START heylogin exception");
+    ll_result_free(res);
+    res = check_rules_lang("en", "Visita example .COM", "COMMA_PARENTHESIS_WHITESPACE");
+    CHECK(res && ll_result_count(res) == 0, "COMMA domain check is case-insensitive");
+    ll_result_free(res);
+    res = check_rules_lang("en", "Hello world. Visit https://example.com/very/long/path",
+                           "PUNCTUATION_PARAGRAPH_END");
+    CHECK(res && ll_result_count(res) == 0, "PUNCTUATION_PARAGRAPH_END ignores long URLs");
+    ll_result_free(res);
+    res = check_rules_lang("en", "Hello world. Visit ftp://x", "PUNCTUATION_PARAGRAPH_END");
+    CHECK(res && ll_result_count(res) == 0, "PUNCTUATION_PARAGRAPH_END ignores ftp URLs");
+    ll_result_free(res);
+
+    /* Galician 6.8 localized TOO_LONG_SENTENCE message. */
+    {
+        char long_gl[2048];
+        size_t off = 0;
+        for (int i = 0; i < 55 && off + 16 < sizeof(long_gl); i++)
+            off += (size_t)snprintf(long_gl + off, sizeof(long_gl) - off, "palabra ");
+        res = check_rules_lang("gl", long_gl, "TOO_LONG_SENTENCE");
+        CHECK(res && ll_result_count(res) >= 1 &&
+              ll_result_get(res, 0)->message &&
+              strstr(ll_result_get(res, 0)->message, "ten máis de 50 palabras") != NULL,
+              "gl TOO_LONG_SENTENCE 6.8 message");
+        ll_result_free(res);
+    }
+
     /* Introspection metadata. */
     CHECK(ll_engine_find_rule(g_engine, "es", "DOUBLE_PUNCTUATION", &ri) == LL_OK &&
           strcmp(ri.category_id, "PUNCTUATION") == 0 &&
@@ -2568,6 +2597,31 @@ static void test_english_curated_suggestions(void) {
         }
         ll_result_free(res);
     }
+    /* LanguageTool 6.8 curated suggestions / getOnlySuggestions. */
+    struct { const char *word; const char *first; } lt68[] = {
+        {"defenate", "definite"},
+        {"defenately", "definitely"},
+        {"admittably", "admittedly"},
+        {"european", "European"},
+        {"europeans", "Europeans"},
+        {"forseeable", "foreseeable"},
+        {"unforseeable", "unforeseeable"},
+        {"forseeably", "foreseeably"},
+        {"unforseeably", "unforeseeably"},
+        {"uninspirational", "uninspiring"},
+        {"Admittingly", "Admittedly"},
+    };
+    for (size_t i = 0; i < sizeof(lt68) / sizeof(lt68[0]); i++) {
+        ll_result *r = check_rules_lang("en", lt68[i].word, "MORFOLOGIK_RULE_EN_US");
+        CHECK(r && ll_result_count(r) == 1, "English 6.8 suggestion match");
+        if (r && ll_result_count(r) == 1) {
+            const ll_match *m = ll_result_get(r, 0);
+            CHECK(m->suggestion_count >= 1 &&
+                  strcmp(m->suggestions[0], lt68[i].first) == 0,
+                  "English 6.8 suggestion first");
+        }
+        ll_result_free(r);
+    }
     ll_result *vox = check_rules_lang("en", "vox", "MORFOLOGIK_RULE_EN_US");
     CHECK(vox && ll_result_count(vox) == 1, "English vox suggestion match");
     if (vox && ll_result_count(vox) == 1) {
@@ -2794,7 +2848,7 @@ static void test_temp_off_rules(void) {
 
 static void test_overlap_priority(void) {
     /* Built-in Spanish tie: same priority and length -> later match wins
-     * (CleanOverlappingFilter), matching JLanguageTool 6.6. */
+     * (CleanOverlappingFilter), matching JLanguageTool 6.8. */
     ll_check_options opts;
     ll_check_options_init(&opts);
     const char *diac_rules[2] = {"DIACRITICS_01", "DIACRITICS_02"};
@@ -2876,6 +2930,14 @@ static void test_overlap_priority(void) {
         "   <pattern><token>zeta</token></pattern>\n"
         "   <message><suggestion>SECOND</suggestion></message>\n"
         "  </rule>\n"
+        "  <rule id=\"OVL_PUNCT_OTHER\" name=\"Other punctuation\">\n"
+        "   <pattern><token>puncttest</token></pattern>\n"
+        "   <message><suggestion>puncttest?</suggestion></message>\n"
+        "  </rule>\n"
+        "  <rule id=\"COMILLAS_TIPOGRAFICAS\" name=\"Included punctuation\">\n"
+        "   <pattern><token>puncttest</token></pattern>\n"
+        "   <message><suggestion>puncttest!</suggestion></message>\n"
+        "  </rule>\n"
         " </category>\n"
         "</rules>\n";
     CHECK(write(fd, xml, strlen(xml)) == (ssize_t)strlen(xml), "write overlap rules");
@@ -2901,6 +2963,7 @@ static void test_overlap_priority(void) {
         const char *rules_gamma[2] = {"OVL_PICKY", "OVL_NORMAL"};
         const char *rules_delta[2] = {"OVL_LONG", "OVL_SHORT"};
         const char *rules_zeta[2] = {"OVL_FIRST", "OVL_SECOND"};
+        const char *rules_punct[2] = {"OVL_PUNCT_OTHER", "COMILLAS_TIPOGRAFICAS"};
         ll_check_options o;
         ll_check_options_init(&o);
         o.rules = rules_alpha;
@@ -2971,6 +3034,15 @@ static void test_overlap_priority(void) {
               strcmp(ll_result_get(r, 0)->rule_id, "OVL_SECOND") == 0,
               "later match wins on full tie");
         ll_result_free(r);
+
+        ll_check_options_init(&o);
+        o.rules = rules_punct;
+        o.rule_count = 2;
+        CHECK(ll_check_sentence(e, "gl", "puncttest", &o, &r) == LL_OK && r &&
+              ll_result_count(r) == 1 &&
+              strcmp(ll_result_get(r, 0)->rule_id, "COMILLAS_TIPOGRAFICAS") == 0,
+              "punctuation-only overlap prefers rule corrected all at once");
+        ll_result_free(r); r = NULL;
 
         ll_engine_free(e);
     }
@@ -3095,6 +3167,24 @@ static void test_english_avsan(void) {
     res = NULL;
     CHECK(ll_check(g_engine, "en", "This is a university and an hour.", &opts, &res) == LL_OK &&
           res && ll_result_count(res) == 0, "EN_A_VS_AN correct cases");
+    ll_result_free(res);
+    res = NULL;
+    CHECK(ll_check(g_engine, "en", "This is a unimportant detail.", &opts, &res) == LL_OK &&
+          res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "an") == 0,
+          "EN_A_VS_AN anPrefixes (unimportant)");
+    ll_result_free(res);
+    res = NULL;
+    CHECK(ll_check(g_engine, "en", "This is an European city.", &opts, &res) == LL_OK &&
+          res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "a") == 0,
+          "EN_A_VS_AN anExceptionPrefixes (European)");
+    ll_result_free(res);
+    res = NULL;
+    CHECK(ll_check(g_engine, "en", "This is an user.", &opts, &res) == LL_OK &&
+          res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "a") == 0,
+          "EN_A_VS_AN anExceptionPrefixes (user)");
     ll_result_free(res);
     res = NULL;
     opts.rules = NULL;
@@ -3439,6 +3529,12 @@ static void test_new_java_rules(void) {
           "SPANISH_WRONG_WORD_IN_CONTEXT details");
     ll_result_free(res);
 
+    res = check_rules_lang("es", "INFLIGIÓ una multa.", "SPANISH_WRONG_WORD_IN_CONTEXT");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "INFRINGIÓ") == 0,
+          "SPANISH_WRONG_WORD_IN_CONTEXT case-insensitive replacement/preserveCase");
+    ll_result_free(res);
+
     res = check_rules_lang("en", "I really like Harry potter.", "EN_SPECIFIC_CASE");
     CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
           strcmp(ll_result_get(res, 0)->suggestions[0], "Harry Potter") == 0,
@@ -3469,6 +3565,15 @@ static void test_new_java_rules(void) {
     CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
           strcmp(ll_result_get(res, 0)->suggestions[0], "prescribed") == 0,
           "ENGLISH_WRONG_WORD_IN_CONTEXT details");
+    ll_result_free(res);
+
+    res = check_rules_lang("en", "The massage had an error.", "ENGLISH_WRONG_WORD_IN_CONTEXT");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count == 1 &&
+          strcmp(ll_result_get(res, 0)->suggestions[0], "message") == 0,
+          "ENGLISH_WRONG_WORD_IN_CONTEXT 6.8 details");
+    ll_result_free(res);
+    res = check_rules_lang("en", "I visited Bora Bora last year.", "ENGLISH_WORD_REPEAT_RULE");
+    CHECK(res && ll_result_count(res) == 0, "ENGLISH_WORD_REPEAT_RULE Bora Bora exception");
     ll_result_free(res);
 
     res = check_rules_lang("en", "A part–time job.", "EN_DASH_RULE");

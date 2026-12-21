@@ -79,7 +79,7 @@ static const extra_msgs EXTRA_ES = {
 static const extra_msgs EXTRA_GL = {
     .desc_repetition = "Repetición de palabras (por exemplo, «vai vai»)",
     .desc_repetition_short = "Repetición de palabras",
-    .repetition = "Posíbel erro tipográfico: repetiu unha palabra",
+    .repetition = "Posíbel erro tipográfico: hai unha palabra repetida.",
     .desc_rep_begin = "Varias oracións seguidas comezan coa mesma palabra.",
     .rep_begin_word = "Tres oracións seguidas comezan coa mesma palabra.",
     .rep_begin_adv = "Dúas oracións seguidas comezan co mesmo adverbio.",
@@ -94,8 +94,8 @@ static const extra_msgs EXTRA_GL = {
     .no_space_before_percentage = "Non poña espazos antes da porcentaxe.",
     .long_sentence_desc = "Lexibilidade: oración de máis de {0} palabras",
     .long_sentence_msg =
-        "Esta oración xa ten {0} palabras na posición marcada. Considere a posibilidade de "
-        "partila, xa que as oracións máis curtas facilitan a lectura.",
+        "Esta oración ten máis de {0} palabras. Considere a posibilidade de partila, "
+        "xa que as oracións máis curtas facilitan a lectura.",
     .long_paragraph_desc = "Lexibilidade: parágrafo de máis de {0} palabras",
     .long_paragraph_msg =
         "O parágrafo sobrepasa as {0} palabras de longo. Considere unha revisión.",
@@ -1491,7 +1491,7 @@ static int wr_english_ignore(const ll_token *tokens, size_t n, size_t position) 
         "gout", "quack", "meow", "squawk", "whoa", "si", "honk", "brum", "chi", "santorio",
         "lapu", "chow", "shh", "yummy", "boom", "bye", "ah", "aah", "bang", "woof", "wink",
         "yes", "tsk", "hush", "ding", "choo", "miu", "tuk", "yadda", "doo", "sapiens", "tse",
-        "no"};
+        "no", "Bora"};
     for (size_t i = 0; i < sizeof(repeat_words) / sizeof(repeat_words[0]); i++)
         if (wr_repetition_of_ci(repeat_words[i], tokens, position)) return 1;
     if (wr_repetition_of_ci("wait", tokens, position) && position == 2) return 1;

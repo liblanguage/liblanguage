@@ -2,7 +2,7 @@
 
 **Native, portable, multilingual grammar-checking library in C, based on LanguageTool's rules and dictionaries, with no Java dependency.**
 
-**liblanguage** is a native C library for grammar checking based on LanguageTool's XML rules and dictionaries, with no Java dependency. The C engine implements the full Spanish, Galician, Italian, Danish, Slovak, Romanian, English and French `grammar.xml` conformance suites, including rules that use LanguageTool Java filters, all LanguageTool 6.6 Java rules natively (108 across the seven base languages plus the 14 French rules), and the main Spanish/English/French `style.xml` rules (including repeated-pattern style rules).
+**liblanguage** is a native C library for grammar checking based on LanguageTool's XML rules and dictionaries, with no Java dependency. The C engine implements the full Spanish, Galician, Italian, Danish, Slovak, Romanian, English and French `grammar.xml` conformance suites, including rules that use LanguageTool Java filters, all LanguageTool 6.8 Java rules natively (108 across the seven base languages plus the 14 French rules), and the main Spanish/English/French `style.xml` rules (including repeated-pattern style rules).
 
 ## Current status (Phase 4 — Spanish, Galician, Italian, Danish, Slovak, Romanian, English and French grammar/style conformance)
 
@@ -103,9 +103,9 @@ French (`--lang fr`, `--data-dir data/fr`):
 |---|---:|
 | Rules loaded from `grammar.xml` + `style.xml` | 6984 |
 | Rules tested against examples | **6984** |
-| Examples passed | **17872 / 17872 (100%)** |
+| Examples passed | **17873 / 17873 (100%)** |
 | Positive examples | 9167 / 9167 (100%) |
-| Negative examples | 8685 / 8685 (100%) |
+| Negative examples | 8686 / 8686 (100%) |
 | `triggers_error` examples | 20 / 20 |
 | Rules skipped because of unimplemented filters | 0 |
 | Unsupported rules | 0 |
@@ -121,7 +121,7 @@ Implemented natively in C:
 - All Spanish rule filters: `ConfusionCheckFilter`, `FindSuggestionsFilter`, `SpanishSuppressMisspelledSuggestionsFilter`, `MultitokenSpellerFilter`, `AddCommasFilter`, `AdvancedSynthesizerFilter`, `ApostropheTypeFilter`, `DateCheckFilter`, `AdaptSuggestionsFilter`, `PostponedAdjectiveConcordanceFilter`, `SpanishNumberInWordFilter`, `NewYearDateFilter`.
 - All English rule filters: `DateRangeChecker`, `AdverbFilter`, `DateCheckFilter`, `EnglishNumberInWordFilter`, `EnglishSuppressMisspelledSuggestionsFilter`, `FindSuggestionsFilter`, `FutureDateFilter`, `NewYearDateFilter`, `OrdinalSuffixFilter`, `YMDNewYearDateFilter`, `ApostropheTypeFilter`, `RegexAntiPatternFilter`, `MultitokenSpellerFilter`, `UnderlineSpacesFilter`.
 - All French rule filters: `FindSuggestionsFilter`, `FrenchSuppressMisspelledSuggestionsFilter`, `SuggestionsFilter`, `MultitokenSpellerFilter`, `WordWithDeterminerFilter`, `AdvancedSynthesizerFilter`, `InterrogativeVerbFilter`, `DateCheckFilter`, `DMYDateCheckFilter`, `NewYearDateFilter`, `PostponedAdjectiveConcordanceFilter`, `MakeContractionsFilter`, `FrenchNumberInWordFilter` and `SuppressIfAnyRuleMatchesFilter` (plus the shared `IsEnglishWordFilter` used by French disambiguation).
-- Native Java-style rules: all 108 LanguageTool 6.6 Java rules (68 unique IDs) across the seven base languages are implemented natively in C. This includes `EN_A_VS_AN`, text-level `EN_WORD_COHERENCY`, the generic shared rules (`COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`, `WHITESPACE_RULE`, `UPPERCASE_SENTENCE_START`, `SENTENCE_WHITESPACE`, `PUNCTUATION_PARAGRAPH_END`), unpaired brackets/quotes, word/sentence/paragraph repetition and whitespace rules, simple-replace/wiki/cast/redundancy/wordiness/barbarism/profanity/diacritics/contraction/plain-English rules, compounds, specific-case, wrong-word-in-context, dash/apostrophe rules, repeated-words rules, readability/style rules and metric/imperial unit conversion rules, with localized messages/suggestions and rule/category introspection. See [`docs/08-java-rules.md`](docs/08-java-rules.md).
+- Native Java-style rules: all 108 LanguageTool 6.8 Java rules (68 unique IDs) across the seven base languages are implemented natively in C. This includes `EN_A_VS_AN`, text-level `EN_WORD_COHERENCY`, the generic shared rules (`COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`, `WHITESPACE_RULE`, `UPPERCASE_SENTENCE_START`, `SENTENCE_WHITESPACE`, `PUNCTUATION_PARAGRAPH_END`), unpaired brackets/quotes, word/sentence/paragraph repetition and whitespace rules, simple-replace/wiki/cast/redundancy/wordiness/barbarism/profanity/diacritics/contraction/plain-English rules, compounds, specific-case, wrong-word-in-context, dash/apostrophe rules, repeated-words rules, readability/style rules and metric/imperial unit conversion rules, with localized messages/suggestions and rule/category introspection. See [`docs/08-java-rules.md`](docs/08-java-rules.md).
 - Morfologik-based spelling rules (`MORFOLOGIK_RULE_ES`, `MORFOLOGIK_RULE_EN_US`/`_GB`/`_AU`/`_CA`/`_NZ`/`_ZA`, `MORFOLOGIK_RULE_IT_IT`, `MORFOLOGIK_RULE_SK_SK`, `MORFOLOGIK_RULE_RO_RO`, `FR_SPELLING_RULE`): binary + plain-text dictionaries (`hunspell/spelling*.txt`, `spelling_global.txt`, `multiwords.txt`), ignore/prohibit lists, distances 1–3 suggestions, run-on and split-word handling, case conversion, Spanish/English/French suggestion ordering and curated suggestions, `ignoreTaggedWords` (Spanish), hyphen compounds and `ignoreWordsWithLength` (English), English irregular forms and variant-specific dictionaries/messages, and French replacement-pair/diacritics/frequency handling.
 - Hunspell-based spelling rules (`HUNSPELL_RULE`) for Galician and Danish through an optional `libhunspell` backend loaded at runtime with `dlopen` (`src/core/hunspell.c`, `LIBLANGUAGE_HUNSPELL_LIBRARY` override): LanguageTool `HunspellRule` masking/tokenization, ignore/prohibit lists, split/join handling and suggestions; if libhunspell is unavailable the rule reports no errors.
 - Morfologik `Speller` port (`findSimilarWords`, `isMisspelled`, Oflazer search, replacement pairs, equivalent chars, diacritics/case/frequency handling, plain-text dictionaries, `getSuggestions` with distances 1–3 and run-on words).
@@ -145,7 +145,7 @@ Implemented natively in C:
 
 Dependencies: C11 compiler, CMake ≥ 3.16, PCRE2 (`libpcre2-8`), libxml2 (optional with `-DLL_USE_XML=OFF`) and Python 3 for the data fetch helper. `utf8proc` is vendored in `third_party/utf8proc`. For Galician/Danish spelling, `libhunspell` is loaded at runtime with `dlopen` if available (the library builds and runs without it).
 
-Raw LanguageTool data is **not** committed to this repository: it lives in the companion [`liblanguage/liblanguage-data`](https://github.com/liblanguage/liblanguage-data) repository (snapshot tag `data-2026.12`, LanguageTool 6.6). Fetch the pinned snapshot into the ignored `data/` directory before building/testing:
+Raw LanguageTool data is **not** committed to this repository: it lives in the companion [`liblanguage/liblanguage-data`](https://github.com/liblanguage/liblanguage-data) repository (snapshot tag `data-2026.12-lt68`, LanguageTool 6.8). Fetch the pinned snapshot into the ignored `data/` directory before building/testing:
 
 ```console
 $ python3 scripts/fetch_data.py
@@ -166,8 +166,8 @@ Targets:
 - `ll-conformance`: runs the `grammar.xml` examples like LanguageTool's `PatternRuleTest` (`--lang es` default, `--lang gl` for Galician, `--lang it` for Italian, `--lang da` for Danish, `--lang sk` for Slovak, `--lang ro --data-dir data/ro` for Romanian, `--lang en --data-dir data/en` for English, `--lang fr --data-dir data/fr` for French).
 - `ll-data`: compiles XML rules into versioned binary packs and complete language bundles (`ll-data compile data/es`, `ll-data bundle data/en out.llpack --compress`, `ll-data info`, `ll-data bundle-info`; see [`docs/07-data-packs.md`](docs/07-data-packs.md)). The `Release` workflow (`.github/workflows/release.yml`) builds compressed `<lang>.llpack` bundles for all eight languages on `v*` tags, verifies them with pack-only conformance and attaches them to the GitHub release.
 - `ll-bench`: load/check/analyze latency benchmark per language (`--json`, `--iterations`, `--text`, `--text-file`); `scripts/run_benchmarks.sh` runs all languages.
-- `scripts/fetch_data.py`: downloads/extracts the pinned raw data snapshot (`data-2026.12` from `liblanguage/liblanguage-data`) or a local checkout/archive, then verifies all per-language manifests. The companion data repository also hosts `scripts/lt_data.py` (`manifest`, `verify`, `import`) for updating upstream LanguageTool data; CI checks out the pinned data tag and verifies every `data/<lang>/manifest.json`.
-- `scripts/diff_languagetool.py` + `tests/corpus/`: optional differential corpus comparison against a local LanguageTool installation (rule ids, UTF-8 offsets and replacements). Sample corpora match LanguageTool 6.6 for all eight languages and English variants (`tests/corpus/en-GB.txt`, `tests/corpus/fr.txt`), including the native Java rules implemented in C; known differences are data/SRX-version ellipsis behavior (Italian/English) and Hunspell suggestion lists, which can vary with the installed libhunspell version.
+- `scripts/fetch_data.py`: downloads/extracts the pinned raw data snapshot (`data-2026.12-lt68` from `liblanguage/liblanguage-data`) or a local checkout/archive, then verifies all per-language manifests. The companion data repository also hosts `scripts/lt_data.py` (`manifest`, `verify`, `import`) for updating upstream LanguageTool data; CI checks out the pinned data tag and verifies every `data/<lang>/manifest.json`.
+- `scripts/diff_languagetool.py` + `tests/corpus/`: optional differential corpus comparison against a local LanguageTool installation (rule ids, UTF-8 offsets and replacements). Sample corpora were validated against LanguageTool 6.6 for all eight languages and English variants (`tests/corpus/en-GB.txt`, `tests/corpus/fr.txt`); the LanguageTool 6.8 rule/data updates are covered by C/Python unit tests and conformance. Known differences are data/SRX-version ellipsis behavior (Italian/English) and Hunspell suggestion lists, which can vary with the installed libhunspell version.
 - `tests/fuzz/`: libFuzzer harnesses (`fuzz_pack`, `fuzz_bundle`, `fuzz_xml`, `fuzz_text`) with seed corpora; build with `-DLL_BUILD_FUZZERS=ON` (Clang).
 - `ll-test-unit`: unit tests (FSA/dictionary, taggers, tokenizers, speller, filters, `<regexp>` rules, SRX sentences, Galician, Italian, Danish, Slovak, English and French packs, compiled pack/bundle round-trip/corruption/loading, public API/analysis/speller/unload/diagnostics, concurrency).
 - `python-bindings` (CTest, when Python 3 and shared build are available): runs `bindings/python/test_liblanguage.py`.
@@ -359,7 +359,7 @@ docs/                               LanguageTool knowledge, testing, C design, p
 ## Repository separation
 
 - **`liblanguage/liblanguage`** (this repository): C library, CLI tools, tests, build system, docs, CI and release workflow.
-- **`liblanguage/liblanguage-data`**: raw LanguageTool data snapshot for the eight languages (`data/<lang>/`), license notices, manifests and the `scripts/lt_data.py` import/verification helper. Pinned tag for this release: `data-2026.12`.
+- **`liblanguage/liblanguage-data`**: raw LanguageTool data snapshot for the eight languages (`data/<lang>/`), license notices, manifests and the `scripts/lt_data.py` import/verification helper. Pinned tag for this release: `data-2026.12-lt68`.
 - **User artifacts**: GitHub Releases of this repository, built from version tags (`v*`), with compressed single-file `<lang>.llpack` bundles (and normal GitHub source snapshots). Raw data and generated artifacts are not committed to Git.
 
 ## Documentation

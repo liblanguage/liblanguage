@@ -1,4 +1,4 @@
-/* Generated from LanguageTool 6.6 AbstractEnglishSpellerRule.getOnlySuggestions.
+/* Generated from LanguageTool 6.8 AbstractEnglishSpellerRule.getOnlySuggestions.
  * Patterns are Java regexes matched against the whole misspelled word (case-sensitive). */
 enum { EN_ONLY_REPLACE = 0, EN_ONLY_FIXED = 1, EN_ONLY_FIXED2 = 2 };
 typedef struct {
@@ -44,6 +44,8 @@ static const en_only_entry EN_ONLY_SUGGESTIONS[] = {
     { "[Hh]ttp", EN_ONLY_FIXED, NULL, NULL, "HTTP", NULL }, /* HTTP */
     { "[Hh]ttps", EN_ONLY_FIXED, NULL, NULL, "HTTPS", NULL }, /* HTTPS */
     { "[Ff]yi", EN_ONLY_FIXED, NULL, NULL, "FYI", NULL }, /* FYI */
+    { "european", EN_ONLY_FIXED, NULL, NULL, "European", NULL }, /* EUROPEAN */
+    { "europeans", EN_ONLY_FIXED, NULL, NULL, "Europeans", NULL }, /* EUROPEANS */
     { "[Dd]evops", EN_ONLY_FIXED, NULL, NULL, "DevOps", NULL }, /* DEVOPS */
     { "microsoft", EN_ONLY_FIXED, NULL, NULL, "Microsoft", NULL }, /* MICROSOFT */
     { "[Ll]anguagetool", EN_ONLY_FIXED, NULL, NULL, "LanguageTool", NULL }, /* LANGUAGETOOL */
@@ -55,6 +57,7 @@ static const en_only_entry EN_ONLY_SUGGESTIONS[] = {
     { "april", EN_ONLY_FIXED, NULL, NULL, "April", NULL }, /* APRIL */
     { "afaik", EN_ONLY_FIXED, NULL, NULL, "AFAIK", NULL }, /* AFAIK */
     { "january", EN_ONLY_FIXED, NULL, NULL, "January", NULL }, /* JANUARY */
+    { "[Aa]dmittingly", EN_ONLY_REPLACE, "dmittingly", "dmittedly", NULL, NULL }, /* ADMITTINGLY */
     { "english", EN_ONLY_FIXED, NULL, NULL, "English", NULL }, /* ENGLISH */
     { "spanish", EN_ONLY_FIXED, NULL, NULL, "Spanish", NULL }, /* SPANISH */
     { "undeterministic", EN_ONLY_FIXED, NULL, NULL, "nondeterministic", NULL }, /* UNDETERMINISTIC */
@@ -68,10 +71,15 @@ static const en_only_entry EN_ONLY_SUGGESTIONS[] = {
     { "[Aa]ddons?", EN_ONLY_REPLACE, "ddon", "dd-on", NULL, NULL }, /* ADDON */
     { "[Ww]hereever", EN_ONLY_REPLACE, "hereever", "herever", NULL, NULL }, /* WHEREEVER */
     { "[Ww]hatsapp", EN_ONLY_FIXED, NULL, NULL, "WhatsApp", NULL }, /* WHATSAPP */
+    { "[Uu]ninspirational", EN_ONLY_REPLACE, "ninspirational", "ninspiring", NULL, NULL }, /* UNINSPIRATIONAL */
     { "jetlagged", EN_ONLY_FIXED, NULL, NULL, "jet-lagged", NULL }, /* JETLAGGED */
     { "[Mm]acbooks?", EN_ONLY_REPLACE, "acbook", "acBook", NULL, NULL }, /* MACBOOK */
     { "[Ll]ikelyhood", EN_ONLY_REPLACE, "ikelyhood", "ikelihood", NULL, NULL }, /* LIKELYHOOD */
     { "[Uu]necessary", EN_ONLY_REPLACE, "necessary", "nnecessary", NULL, NULL }, /* UNECESSARY */
+    { "[Ff]orseeable", EN_ONLY_REPLACE, "orseeable", "oreseeable", NULL, NULL }, /* FORSEEABLE */
+    { "[Uu]nforseeable", EN_ONLY_REPLACE, "orseeable", "oreseeable", NULL, NULL }, /* UNFORSEEABLE */
+    { "[Ff]orseeably", EN_ONLY_REPLACE, "orseeably", "oreseeably", NULL, NULL }, /* FORSEEABLY */
+    { "[Uu]nforseeably", EN_ONLY_REPLACE, "orseeably", "oreseeably", NULL, NULL }, /* UNFORSEEABLY */
     { "[Qq]uill?bot", EN_ONLY_FIXED, NULL, NULL, "QuillBot", NULL }, /* QUILLBOT1 */
     { "QuilBot", EN_ONLY_FIXED, NULL, NULL, "QuillBot", NULL }, /* QUILLBOT2 */
     { "QuillBots", EN_ONLY_FIXED2, NULL, NULL, "QuillBot's", "QuillBot" }, /* QUILLBOT_POS */

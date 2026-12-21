@@ -352,6 +352,28 @@ static char *wwic_message(wwic_data *d, const char *wrong, const char *sugg,
     return m2;
 }
 
+/* StringTools.preserveCase(inputString, modelString) */
+static char *wwic_preserve_case(char *input, const char *model) {
+    if (!input) return NULL;
+    if (!model || !*model) return input;
+    if (ll_is_capitalized_word(model)) {
+        char *lower = ll_utf8_tolower(input);
+        if (!lower) return input;
+        char *res = ll_utf8_upper_first(lower);
+        free(lower);
+        if (!res) return input;
+        free(input);
+        return res;
+    }
+    if (ll_is_all_uppercase(model)) {
+        char *res = ll_utf8_toupper(input);
+        if (!res) return input;
+        free(input);
+        return res;
+    }
+    return input;
+}
+
 static int wwic_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t nt,
                       const char *text, ll_rule_match_vec *out) {
     (void)text;
@@ -426,10 +448,17 @@ static int wwic_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
             ll_regex *pre = NULL;
             char derr[64];
             char *repl = NULL;
-            if (ll_regex_compile(&d->pool, pat, 0, 0, &pre, derr, sizeof(derr)) == 0 && pre) {
-                repl = ll_regex_replace_first(pre, matched_token, rep);
+            size_t pat_len = strlen(pat);
+            char *ci_pat = (char *)malloc(pat_len + 6);
+            if (ci_pat) {
+                memcpy(ci_pat, "(?i)", 4);
+                memcpy(ci_pat + 4, pat, pat_len + 1);
+                if (ll_regex_compile(&d->pool, ci_pat, 0, 0, &pre, derr, sizeof(derr)) == 0 && pre)
+                    repl = ll_regex_replace_first(pre, matched_token, rep);
+                free(ci_pat);
             }
             if (!repl) repl = strdup(matched_token);
+            repl = wwic_preserve_case(repl, matched_token);
             const char *expl_sugg = not_found == 0 ? e->expl0 : e->expl1;
             const char *expl_wrong = found_word == 0 ? e->expl0 : e->expl1;
             char *msg = wwic_message(d, matched_token, repl, expl_sugg, expl_wrong);

@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-/* Language.getPriorityForId default implementation (LanguageTool 6.6). */
+/* Language.getPriorityForId default implementation (LanguageTool 6.8). */
 int ll_base_priority_for_id(const char *id) {
     if (!id) return 0;
     /* equalsIgnoreCase("TOO_LONG_SENTENCE") */

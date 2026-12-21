@@ -903,6 +903,47 @@ class TestLibLanguage(unittest.TestCase):
                                    CheckOptions(rules=["COMMA_PARENTHESIS_WHITESPACE"]))
             self.assertEqual(matches, [])
 
+    def test_lt68_native_updates(self):
+        with Engine() as engine:
+            engine.load_language("en")
+            engine.load_language("es")
+            matches = engine.check(
+                "The massage had an error.", "en",
+                CheckOptions(rules=["ENGLISH_WRONG_WORD_IN_CONTEXT"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("message",))
+
+            matches = engine.check(
+                "INFLIGIÓ una multa.", "es",
+                CheckOptions(rules=["SPANISH_WRONG_WORD_IN_CONTEXT"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("INFRINGIÓ",))
+
+            self.assertEqual(engine.check(
+                "heylogin is a service.", "en",
+                CheckOptions(rules=["UPPERCASE_SENTENCE_START"])), [])
+            self.assertEqual(engine.check(
+                "Hello world. Visit https://example.com/very/long/path", "en",
+                CheckOptions(rules=["PUNCTUATION_PARAGRAPH_END"], include_picky=True)), [])
+            self.assertEqual(engine.check(
+                "I visited Bora Bora last year.", "en",
+                CheckOptions(rules=["ENGLISH_WORD_REPEAT_RULE"])), [])
+
+            matches = engine.check(
+                "european", "en", CheckOptions(rules=["MORFOLOGIK_RULE_EN_US"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions[0], "European")
+            matches = engine.check(
+                "forseeable", "en", CheckOptions(rules=["MORFOLOGIK_RULE_EN_US"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions[0], "foreseeable")
+
+            matches = engine.check(
+                "This is a unimportant detail.", "en",
+                CheckOptions(rules=["EN_A_VS_AN"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("an",))
+
     def test_picky_rules(self):
         with Engine() as engine:
             engine.load_language("es")

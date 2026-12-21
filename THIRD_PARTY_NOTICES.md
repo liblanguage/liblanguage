@@ -23,7 +23,7 @@ upstream resources; per-file sizes and SHA-256 checksums are recorded in each
 | Romanian Hunspell dictionary (`ro_RO`) | GPL / LGPL / MPL | `data/ro/hunspell/COPYING.GPL`, `COPYING.LGPL`, `COPYING.MPL` |
 | `utf8proc` (vendored) | MIT | `third_party/utf8proc/LICENSE` |
 
-LanguageTool data was copied from LanguageTool 6.6 resources (including the
+LanguageTool data was copied from LanguageTool 6.8 resources (including the
 French `disambiguation-global.xml` from `languagetool-core.jar`). OpenNLP
 models and AvsAn data are from the LanguageTool distribution; see the files in
 `data/en/` and `data/fr/` for their notices.
