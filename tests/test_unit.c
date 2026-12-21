@@ -1,5 +1,6 @@
 #include "liblanguage/liblanguage.h"
 #include "core/internal.h"
+#include "core/utf8.h"
 
 #include <dirent.h>
 #include <pthread.h>
@@ -1682,6 +1683,27 @@ static void test_api_v2(void) {
     memset(&rinfo, 0, sizeof(rinfo));
     CHECK(ll_engine_rule_info(g_engine, "es", 0, &rinfo) == LL_ERROR_ABI_MISMATCH,
           "zero-init rule info rejected");
+
+    /* Invalid UTF-8 input is rejected cleanly (and must never reach PCRE2 JIT). */
+    res = NULL;
+    const char invalid_utf8[] = "Os s can \ncaSOAprad\xf8o.r";
+    CHECK(ll_check(g_engine, "gl", invalid_utf8, NULL, &res) == LL_ERROR_INVALID_ARGUMENT &&
+          res == NULL && strstr(ll_last_error(), "UTF-8") != NULL,
+          "ll_check rejects invalid UTF-8");
+    res = NULL;
+    CHECK(ll_check_text(g_engine, "gl", invalid_utf8, strlen(invalid_utf8), NULL, &res) ==
+              LL_ERROR_INVALID_ARGUMENT && res == NULL,
+          "ll_check_text rejects invalid UTF-8");
+    ll_analysis *bad_an = NULL;
+    CHECK(ll_analyze(g_engine, "gl", invalid_utf8, &bad_an) == LL_ERROR_INVALID_ARGUMENT &&
+          bad_an == NULL && strstr(ll_last_error(), "UTF-8") != NULL,
+          "ll_analyze rejects invalid UTF-8");
+    CHECK(ll_analyze_text(g_engine, "gl", invalid_utf8, strlen(invalid_utf8), &bad_an) ==
+              LL_ERROR_INVALID_ARGUMENT && bad_an == NULL,
+          "ll_analyze_text rejects invalid UTF-8");
+    CHECK(!ll_utf8_validate("abc\xC0\xAF", 5) && !ll_utf8_validate("\xED\xA0\x80", 3) &&
+          !ll_utf8_validate("\xF4\x90\x80\x80", 4) && ll_utf8_validate("caf\xC3\xA9", 5),
+          "strict UTF-8 validator");
 
     /* Supported and loaded language introspection. */
     CHECK(ll_supported_language_count() == 14, "supported language count");

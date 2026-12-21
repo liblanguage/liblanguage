@@ -1589,6 +1589,10 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
         set_last_error("invalid argument");
         return LL_ERROR_INVALID_ARGUMENT;
     }
+    if (!ll_utf8_validate(text, text_len)) {
+        set_last_error("text must be valid UTF-8");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
     int v = validate_check_options(opts);
     if (v != LL_OK) return v;
     ll_language *lang = find_lang(engine, lang_code);
@@ -1851,7 +1855,10 @@ static int analyze_impl(ll_engine *engine, const char *lang_code, const char *te
         set_last_error("invalid argument");
         return LL_ERROR_INVALID_ARGUMENT;
     }
-    (void)text_len;
+    if (!ll_utf8_validate(text, text_len)) {
+        set_last_error("text must be valid UTF-8");
+        return LL_ERROR_INVALID_ARGUMENT;
+    }
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
         set_last_error("language not loaded: %s", lang_code);

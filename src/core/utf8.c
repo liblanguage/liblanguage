@@ -5,6 +5,45 @@
 #include <string.h>
 #include "utf8proc.h"
 
+int ll_utf8_validate(const char *s, size_t n) {
+    if (!s) return n == 0;
+    const unsigned char *p = (const unsigned char *)s;
+    size_t i = 0;
+    while (i < n) {
+        unsigned char c = p[i];
+        if (c < 0x80) {
+            i++;
+            continue;
+        }
+        size_t need;
+        uint32_t cp, min;
+        if ((c & 0xE0) == 0xC0) {
+            need = 1;
+            cp = c & 0x1Fu;
+            min = 0x80;
+        } else if ((c & 0xF0) == 0xE0) {
+            need = 2;
+            cp = c & 0x0Fu;
+            min = 0x800;
+        } else if ((c & 0xF8) == 0xF0) {
+            need = 3;
+            cp = c & 0x07u;
+            min = 0x10000;
+        } else {
+            return 0;
+        }
+        if (i + need >= n) return 0;
+        for (size_t k = 1; k <= need; k++) {
+            unsigned char b = p[i + k];
+            if ((b & 0xC0) != 0x80) return 0;
+            cp = (cp << 6) | (b & 0x3Fu);
+        }
+        if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return 0;
+        i += need + 1;
+    }
+    return 1;
+}
+
 size_t ll_utf8_decode(const char *s, uint32_t *cp) {
     unsigned char c0 = (unsigned char)s[0];
     if (c0 < 0x80) {

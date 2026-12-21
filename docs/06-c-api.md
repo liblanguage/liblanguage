@@ -5,7 +5,7 @@ The shared library exports only the public symbols (declared with `LL_API`); int
 
 ## 6.1 Conventions
 
-- **Strings:** NUL-terminated UTF-8 unless a function takes an explicit length.
+- **Strings:** NUL-terminated UTF-8 unless a function takes an explicit length. Text inputs to check/analyze functions must be valid UTF-8 (no overlong/invalid sequences or surrogates); explicit-length buffers must also not contain embedded NUL bytes (`LL_ERROR_INVALID_ARGUMENT` otherwise).
 - **Offsets:** `ll_match.from` / `ll_match.to` are UTF-8 **byte** offsets into the checked text (`to` exclusive). `line` is 1-based; `column` is 1-based in Unicode code points.
 - **Results:** functions return an `int` status (`LL_OK == 0`, errors are negative). `ll_last_error()` returns a human-readable message for the last failed call on the calling thread.
 - **Options:** initialize `ll_check_options` with `ll_check_options_init(&opts)` or `ll_check_options opts = LL_CHECK_OPTIONS_INIT;`. `opts == NULL` also means defaults (including `include_spelling = 1`). Zero-initialized options are rejected with `LL_ERROR_ABI_MISMATCH`.

@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Validate n bytes of strict UTF-8 (no overlongs, surrogates or >U+10FFFF). */
+int ll_utf8_validate(const char *s, size_t n);
 /* Decode one UTF-8 rune at s (NUL-terminated). Returns bytes consumed (>=1). */
 size_t ll_utf8_decode(const char *s, uint32_t *cp);
 /* Encode rune into buf (at least 4 bytes). Returns bytes written. */
