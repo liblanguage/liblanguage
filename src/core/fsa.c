@@ -5,7 +5,9 @@
 #include <string.h>
 
 #define FSA_VERSION_FSA5 5
+#define FSA_VERSION_CFSA 0xc5
 #define FSA_VERSION_CFSA2 0xc6
+#define CFSA_LABEL_MAPPING_SIZE 32
 #define BIT_TARGET_NEXT 0x80
 #define BIT_LAST_ARC 0x40
 #define BIT_FINAL_ARC 0x20
@@ -61,7 +63,7 @@ static size_t skip_vint(const uint8_t *a, size_t len, size_t off) {
 }
 
 static size_t first_arc(const ll_fsa *f, size_t node) {
-    if (f->version == FSA_VERSION_FSA5) {
+    if (f->version != FSA_VERSION_CFSA2) {
         if (node >= f->arcs_len) return 0;
         return node + f->node_data_length;
     }
@@ -72,9 +74,20 @@ static size_t first_arc(const ll_fsa *f, size_t node) {
     return node;
 }
 
+/* CFSA (v1) arc: the flags byte comes first, with the FSA5 flag bits. When
+ * NEXT is set its upper 5 bits index the label mapping (0 = label stored in the
+ * following byte); otherwise they are the low bits of the target address. */
+static int cfsa_label_mapped(const ll_fsa *f, size_t arc) {
+    return (f->arcs[arc] & 0x04) != 0 && (f->arcs[arc] >> 3) != 0;
+}
+
 static uint8_t arc_label(const ll_fsa *f, size_t arc) {
     if (arc >= f->arcs_len) return 0;
     if (f->version == FSA_VERSION_FSA5) return f->arcs[arc];
+    if (f->version == FSA_VERSION_CFSA) {
+        if (cfsa_label_mapped(f, arc)) return f->label_mapping[f->arcs[arc] >> 3];
+        return arc + 1 < f->arcs_len ? f->arcs[arc + 1] : 0;
+    }
     uint8_t idx = f->arcs[arc] & LABEL_INDEX_MASK;
     if (idx > 0) {
         if (idx < f->label_mapping_len) return f->label_mapping[idx];
@@ -87,18 +100,21 @@ static uint8_t arc_label(const ll_fsa *f, size_t arc) {
 static int arc_is_last(const ll_fsa *f, size_t arc) {
     if (arc >= f->arcs_len) return 0;
     if (f->version == FSA_VERSION_FSA5) return arc + 1 < f->arcs_len && (f->arcs[arc + 1] & 0x02) != 0;
+    if (f->version == FSA_VERSION_CFSA) return (f->arcs[arc] & 0x02) != 0;
     return (f->arcs[arc] & BIT_LAST_ARC) != 0;
 }
 
 static int arc_is_final(const ll_fsa *f, size_t arc) {
     if (arc >= f->arcs_len) return 0;
     if (f->version == FSA_VERSION_FSA5) return arc + 1 < f->arcs_len && (f->arcs[arc + 1] & 0x01) != 0;
+    if (f->version == FSA_VERSION_CFSA) return (f->arcs[arc] & 0x01) != 0;
     return (f->arcs[arc] & BIT_FINAL_ARC) != 0;
 }
 
 static int arc_next_set(const ll_fsa *f, size_t arc) {
     if (arc >= f->arcs_len) return 0;
     if (f->version == FSA_VERSION_FSA5) return arc + 1 < f->arcs_len && (f->arcs[arc + 1] & 0x04) != 0;
+    if (f->version == FSA_VERSION_CFSA) return (f->arcs[arc] & 0x04) != 0;
     return (f->arcs[arc] & BIT_TARGET_NEXT) != 0;
 }
 
@@ -107,6 +123,10 @@ static size_t skip_arc(const ll_fsa *f, size_t off) {
     if (f->version == FSA_VERSION_FSA5) {
         if (off + 1 >= f->arcs_len) return 0;
         return off + (arc_next_set(f, off) ? 2 : 1 + f->gtl);
+    }
+    if (f->version == FSA_VERSION_CFSA) {
+        if (arc_next_set(f, off)) return off + (cfsa_label_mapped(f, off) ? 1 : 2);
+        return off + 1 + f->gtl;
     }
     uint8_t flag = f->arcs[off++];
     if ((flag & LABEL_INDEX_MASK) == 0) off++;
@@ -125,6 +145,13 @@ static size_t dest(const ll_fsa *f, size_t arc) {
             if (arc + 1 + k >= f->arcs_len) return 0;
             v |= ((size_t)f->arcs[arc + 1 + k]) << (8 * k);
         }
+        return v >> 3;
+    }
+    if (f->version == FSA_VERSION_CFSA) {
+        if (arc_next_set(f, arc)) return skip_arc(f, arc);
+        if (arc + f->gtl >= f->arcs_len) return 0;
+        size_t v = f->arcs[arc];
+        for (size_t k = 1; k < f->gtl; k++) v |= ((size_t)f->arcs[arc + 1 + k]) << (8 * k);
         return v >> 3;
     }
     if (arc_next_set(f, arc)) {
@@ -187,22 +214,30 @@ int ll_fsa_load(const char *path, ll_fsa *out, char *err, size_t errsz) {
         out->root = dest(out, fa);
         return 0;
     }
-    if (version == FSA_VERSION_FSA5) {
+    if (version == FSA_VERSION_FSA5 || version == FSA_VERSION_CFSA) {
+        size_t lm_size = version == FSA_VERSION_CFSA ? CFSA_LABEL_MAPPING_SIZE : 0;
+        if (len < 8 + lm_size) {
+            ll_set_error(err, errsz, "truncated label mapping in %s", path);
+            free(buf);
+            return -1;
+        }
         out->data = (uint8_t *)buf;
         out->len = len;
-        out->version = FSA_VERSION_FSA5;
+        out->version = version;
         uint8_t hgtl = (uint8_t)buf[7];
         out->node_data_length = (size_t)((hgtl >> 4) & 0x0f);
         out->gtl = (size_t)(hgtl & 0x0f);
         out->has_numbers = (hgtl & 0xf0) != 0;
-        out->arcs = out->data + 8;
-        out->arcs_len = len - 8;
+        out->label_mapping = out->data + 8;
+        out->label_mapping_len = lm_size;
+        out->arcs = out->data + 8 + lm_size;
+        out->arcs_len = len - 8 - lm_size;
         if (out->arcs_len == 0) {
             ll_set_error(err, errsz, "empty FSA in %s", path);
             ll_fsa_free(out);
             return -1;
         }
-        /* FSA5 root: skip the dummy epsilon arc, then follow the epsilon
+        /* FSA5/CFSA root: skip the dummy epsilon arc, then follow the epsilon
          * node's first arc to the real root. */
         size_t fa = first_arc(out, 0);
         size_t epsilon = skip_arc(out, fa);

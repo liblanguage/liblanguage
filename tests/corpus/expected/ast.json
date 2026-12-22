@@ -1,0 +1,365 @@
+{
+  "language": "ast",
+  "corpus": "ast.txt",
+  "matches": [
+    {
+      "rule": "MORFOLOGIK_RULE_AST",
+      "from": 0,
+      "to": 5,
+      "text": "Apega",
+      "suggestions": [
+        "Apiega",
+        "Alega",
+        "Apaga",
+        "Apea",
+        "Apegao",
+        "Apegar",
+        "Apegu",
+        "Apegura",
+        "Apegué",
+        "Apeguña",
+        "Apegái",
+        "Apegáu",
+        "Apegó",
+        "Apela",
+        "Apena",
+        "Apiegan",
+        "Apiegas",
+        "Apiego",
+        "Apiegu",
+        "Apiegue",
+        "Apieza",
+        "Pega",
+        "Ápiela",
+        "A pega"
+      ],
+      "message": "Atopáu un posible fallu d'ortografía",
+      "short": "Fallu d'ortografía"
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 19,
+      "to": 20,
+      "text": "o",
+      "suggestions": [
+        "O"
+      ],
+      "message": "Esta frase nun entama con mayúscules",
+      "short": "Mayúscules y minúscules"
+    },
+    {
+      "rule": "TOU_CONTR[7]",
+      "from": 28,
+      "to": 36,
+      "text": "toes les",
+      "suggestions": [
+        "toles"
+      ],
+      "message": "L’indefiníu «toes» contrái col artículu determináu: toles.",
+      "short": "Contraición de «toes les»."
+    },
+    {
+      "rule": "PREPOS_APOSTR[2]",
+      "from": 47,
+      "to": 54,
+      "text": "de esti",
+      "suggestions": [
+        "d’esti"
+      ],
+      "message": "La preposición «de» apostrofa delantre de vocal o h muda: d’esti.",
+      "short": "La preposición «de» apostrofa."
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_AST",
+      "from": 83,
+      "to": 92,
+      "text": "problemis",
+      "suggestions": [
+        "problemes"
+      ],
+      "message": "Atopáu un posible fallu d'ortografía",
+      "short": "Fallu d'ortografía"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_AST",
+      "from": 116,
+      "to": 124,
+      "text": "deteutar",
+      "suggestions": [
+        "detectar"
+      ],
+      "message": "Atopáu un posible fallu d'ortografía",
+      "short": "Fallu d'ortografía"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_AST",
+      "from": 132,
+      "to": 139,
+      "text": "avecáu",
+      "suggestions": [
+        "afecáu",
+        "afexáu",
+        "anexáu",
+        "avacáu",
+        "averáu",
+        "avezáu",
+        "avieyáu"
+      ],
+      "message": "Atopáu un posible fallu d'ortografía",
+      "short": "Fallu d'ortografía"
+    },
+    {
+      "rule": "CON_CONTR[5]",
+      "from": 140,
+      "to": 147,
+      "text": "con los",
+      "suggestions": [
+        "colos"
+      ],
+      "message": "La preposición «con» contrái col artículu determináu: colos.",
+      "short": "Contraición de «con los»."
+    },
+    {
+      "rule": "QUE_APOSTR[1]",
+      "from": 193,
+      "to": 202,
+      "text": "que entá",
+      "suggestions": [
+        "qu’entá"
+      ],
+      "message": "La conxunción y el relativu «que» apostrofen delantre de vocal o h muda: qu’entá.",
+      "short": "La conxunción y el relativu «que» apostrofen."
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 231,
+      "to": 232,
+      "text": "(",
+      "suggestions": [],
+      "message": "Símbolu despareyáu: paez que falta \")\"",
+      "short": ""
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 250,
+      "to": 252,
+      "text": " ,",
+      "suggestions": [
+        ", "
+      ],
+      "message": "Pon un espaciu depués de la coma, pero non enantes",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_AST",
+      "from": 259,
+      "to": 265,
+      "text": "Scribi",
+      "suggestions": [
+        "Escribi",
+        "Escribí",
+        "Scribd"
+      ],
+      "message": "Atopáu un posible fallu d'ortografía",
+      "short": "Fallu d'ortografía"
+    },
+    {
+      "rule": "A_CONTR[1]",
+      "from": 321,
+      "to": 325,
+      "text": "a el",
+      "suggestions": [
+        "al"
+      ],
+      "message": "La preposición «a» contrái col artículu determináu: al.",
+      "short": "Contraición de «a el»."
+    },
+    {
+      "rule": "DE_CONTR[1]",
+      "from": 387,
+      "to": 392,
+      "text": "de el",
+      "suggestions": [
+        "del"
+      ],
+      "message": "La preposición «de» contrái col artículu determináu: del.",
+      "short": "Contraición de «de el»."
+    },
+    {
+      "rule": "PA_CONTR[2]",
+      "from": 471,
+      "to": 486,
+      "text": "pa l’herederu",
+      "suggestions": [
+        "pal herederu"
+      ],
+      "message": "La preposición «pa» contrái col artículu determináu en cuenta d’apostrofar: pal herederu.",
+      "short": "Contraición de «pa l’» en cuenta d'apostrofación."
+    },
+    {
+      "rule": "CON_CONTR[1]",
+      "from": 525,
+      "to": 531,
+      "text": "con la",
+      "suggestions": [
+        "cola"
+      ],
+      "message": "La preposición «con» contrái col artículu determináu: cola.",
+      "short": "Contraición de «con la»."
+    },
+    {
+      "rule": "CON_CONTR[4]",
+      "from": 594,
+      "to": 601,
+      "text": "con les",
+      "suggestions": [
+        "coles"
+      ],
+      "message": "La preposición «con» contrái col artículu determináu: coles.",
+      "short": "Contraición de «con les»."
+    },
+    {
+      "rule": "CON_CONTR[7]",
+      "from": 672,
+      "to": 689,
+      "text": "con l’asturianu",
+      "suggestions": [
+        "col asturianu"
+      ],
+      "message": "La preposición «con» contrái col artículu determináu en cuenta d'apostrofar: col asturianu.",
+      "short": "Contraición de «con l’» en cuenta d’apostrofación."
+    },
+    {
+      "rule": "EN_CONTR[3]",
+      "from": 728,
+      "to": 733,
+      "text": "en lo",
+      "suggestions": [
+        "no"
+      ],
+      "message": "La preposición «en» contrái col artículu determináu: no.",
+      "short": "Contraición de «en lo»."
+    },
+    {
+      "rule": "EN_CONTR[6]",
+      "from": 786,
+      "to": 801,
+      "text": "en l’almuhada",
+      "suggestions": [
+        "na almuhada"
+      ],
+      "message": "La preposición «en» contrái col artículu determináu en cuenta d’apostrofar: na almuhada.",
+      "short": "Contraición de «en l’» en cuenta d’apostrofación."
+    },
+    {
+      "rule": "PER_CONTR[2]",
+      "from": 839,
+      "to": 845,
+      "text": "per el",
+      "suggestions": [
+        "pel"
+      ],
+      "message": "La preposición «per» contrái col artículu determináu: pel.",
+      "short": "Contraición de «per el»."
+    },
+    {
+      "rule": "PER_CONTR[5]",
+      "from": 881,
+      "to": 888,
+      "text": "per los",
+      "suggestions": [
+        "pelos"
+      ],
+      "message": "La preposición «per» contrái col artículu determináu: pelos.",
+      "short": "Contraición de «per los»."
+    },
+    {
+      "rule": "POR_CONTR[1]",
+      "from": 938,
+      "to": 944,
+      "text": "por la",
+      "suggestions": [
+        "pola"
+      ],
+      "message": "La preposición «por» contrái col artículu determináu: pola.",
+      "short": "Contraición de «por la»."
+    },
+    {
+      "rule": "POR_CONTR[4]",
+      "from": 987,
+      "to": 994,
+      "text": "por les",
+      "suggestions": [
+        "poles"
+      ],
+      "message": "La preposición «por» contrái col artículu determináu: poles.",
+      "short": "Contraición de «por les»."
+    },
+    {
+      "rule": "POR_CONTR[7]",
+      "from": 1060,
+      "to": 1075,
+      "text": "por l’hermanu",
+      "suggestions": [
+        "pol hermanu"
+      ],
+      "message": "La preposición «por» contrái col artículu determináu en cuenta d’apostrofar: pol hermanu.",
+      "short": "Contraición de «por l'» en cuenta d’apostrofación"
+    },
+    {
+      "rule": "TOU_CONTR[3]",
+      "from": 1121,
+      "to": 1127,
+      "text": "toa la",
+      "suggestions": [
+        "tola"
+      ],
+      "message": "L’indefiníu «toa» contrái col artículu determináu: tola.",
+      "short": "Contraición de «toa la»."
+    },
+    {
+      "rule": "TOU_CONTR[6]",
+      "from": 1172,
+      "to": 1180,
+      "text": "toos los",
+      "suggestions": [
+        "tolos"
+      ],
+      "message": "L’indefiníu «toos» contrái col artículu determináu: tolos.",
+      "short": "Contraición de «toos los»."
+    },
+    {
+      "rule": "EN_UN_CONTR",
+      "from": 1237,
+      "to": 1242,
+      "text": "en un",
+      "suggestions": [
+        "nun"
+      ],
+      "message": "La preposición «en» contrái col indefiníu: nun.",
+      "short": "Contraición d’«en» con artículu indefiníu."
+    },
+    {
+      "rule": "DOS_PREP_CONTR[1]",
+      "from": 1275,
+      "to": 1283,
+      "text": "per ente",
+      "suggestions": [
+        "pente"
+      ],
+      "message": "Les preposiciones \"per ente\" contraen: pente.",
+      "short": "Contraición de \"per ente\"."
+    },
+    {
+      "rule": "ASGAYA",
+      "from": 1357,
+      "to": 1363,
+      "text": "esgaya",
+      "suggestions": [
+        "a esgaya"
+      ],
+      "message": "La forma correuta ye a esgaya.",
+      "short": ""
+    }
+  ]
+}

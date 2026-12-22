@@ -938,9 +938,10 @@ static int read_rule(pk_reader *r, ll_rule *rule) {
     if (r->failed) return -1;
     if (rule->is_regexp_rule && rule->regexp_pattern && *rule->regexp_pattern &&
         !(rule->unsupported && *rule->unsupported)) {
-        if (pk_compile(r, rule->regexp_pattern, !rule->regexp_case_sensitive, 0,
-                       &rule->regexp_re) != 0)
-            return -1;
+        if (ll_regex_compile_flags(r->ctx->regex_pool, rule->regexp_pattern,
+                                   !rule->regexp_case_sensitive, 0, LL_REGEX_SPLIT, &rule->regexp_re,
+                                   r->ctx->err, r->ctx->errsz) != 0)
+            return pr_fail(r, r->ctx->err[0] ? r->ctx->err : "regex compile error");
     }
     return 0;
 }

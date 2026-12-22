@@ -108,6 +108,21 @@ void ll_token_add_reading(ll_token *tok, const char *token, const char *lemma, c
     tok->has_tagged = -1;
 }
 
+/* AnalyzedTokenReadings.addReading(): the new reading takes the place of a
+ * trailing reading without POS tag. */
+void ll_token_add_marker(ll_token *tok, const char *pos) {
+    char *lemma = tok->n_readings > 0 && tok->readings[0].lemma ? strdup(tok->readings[0].lemma) : NULL;
+    if (tok->n_readings > 0 && !tok->readings[tok->n_readings - 1].pos) {
+        ll_reading *last = &tok->readings[--tok->n_readings];
+        free(last->token);
+        free(last->lemma);
+    }
+    ll_readings_push(&tok->readings, &tok->n_readings, &tok->cap_readings, tok->text, lemma, pos);
+    free(lemma);
+    tok->no_real_pos = -1;
+    tok->has_tagged = -1;
+}
+
 void ll_token_set_readings(ll_token *tok, ll_reading *readings, size_t n_readings) {
     ll_readings_free(tok->readings, tok->n_readings);
     tok->readings = readings;
@@ -130,11 +145,7 @@ void ll_token_set_readings(ll_token *tok, ll_reading *readings, size_t n_reading
                 break;
             }
         }
-        if (!has) {
-            const char *lemma = tok->n_readings > 0 ? tok->readings[0].lemma : NULL;
-            ll_readings_push(&tok->readings, &tok->n_readings, &tok->cap_readings,
-                             tok->text, lemma, "SENT_END");
-        }
+        if (!has) ll_token_add_marker(tok, "SENT_END");
     }
     tok->no_real_pos = -1;
     tok->has_tagged = -1;
@@ -423,13 +434,12 @@ int ll_build_sentence(ll_language *lang, const ll_raw_token *raw, size_t n_raw,
         tok.readings = rs;
         tok.n_readings = nr;
         tok.cap_readings = nr;
-        if (lang && lang->code && strcmp(lang->code, "fr") == 0 && raw[i].text) {
-            if (ll_utf8_len(raw[i].text) > 1) {
-                if (strchr(raw[i].text, '\''))
-                    ll_token_add_chunk(&tok, "containsTypewriterApostrophe");
-                if (strstr(raw[i].text, "\xE2\x80\x99"))
-                    ll_token_add_chunk(&tok, "containsTypographicApostrophe");
-            }
+        int marks = lang && lang->ops ? lang->ops->mark_apostrophes : 0;
+        if (marks && raw[i].text && ll_utf8_len(raw[i].text) > 1) {
+            if ((marks & LL_MARK_TYPEWRITER_APOSTROPHE) && strchr(raw[i].text, '\''))
+                ll_token_add_chunk(&tok, "containsTypewriterApostrophe");
+            if ((marks & LL_MARK_TYPOGRAPHIC_APOSTROPHE) && strstr(raw[i].text, "\xE2\x80\x99"))
+                ll_token_add_chunk(&tok, "containsTypographicApostrophe");
         }
         if (i > 0 && raw[i].start > raw[i - 1].end) tok.whitespace_before = 1;
         if (has_typo_apos) tok.typographic_apostrophe = 1;
@@ -438,7 +448,6 @@ int ll_build_sentence(ll_language *lang, const ll_raw_token *raw, size_t n_raw,
     }
     ll_token *last = &out->tokens[out->n_tokens - 1];
     last->sent_end = 1;
-    const char *lemma = last->n_readings > 0 ? last->readings[0].lemma : NULL;
-    ll_token_add_reading(last, last->text, lemma, "SENT_END");
+    ll_token_add_marker(last, "SENT_END");
     return 0;
 }

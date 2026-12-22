@@ -172,6 +172,34 @@ static const ll_language_loader ll_language_loaders[] = {
      LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
          LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
      ll_french_load_language},
+    {"pt", "Portuguese", "pt-PT",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_portuguese_load_language},
+    {"pt-PT", "Portuguese (Portugal)", "pt-PT",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_portuguese_load_language_pt},
+    {"pt-BR", "Portuguese (Brazil)", "pt-BR",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_portuguese_load_language_br},
+    {"pt-AO", "Portuguese (Angola preAO)", "pt-AO",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_portuguese_load_language_ao},
+    {"pt-MZ", "Portuguese (Moçambique preAO)", "pt-MZ",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_portuguese_load_language_mz},
+    {"ast", "Asturian", "ast",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_SPELLING | LL_FEATURE_SRX | LL_FEATURE_BINARY_PACKS |
+         LL_FEATURE_BUNDLE_PACKS,
+     ll_asturian_load_language},
+    {"br", "Breton", "br",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_breton_load_language},
 };
 
 static const ll_language_loader *find_loader(const char *code) {
@@ -293,7 +321,8 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
         ll_misc_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_repeated_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_style_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_units_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0)
+        ll_units_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_breton_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0)
         init_failed = 1;
     if (bundle) ll_vfs_pop();
     ll_bundle_free(bundle);
@@ -844,8 +873,7 @@ int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *t
         if (ls->n_tokens > 0) {
             ll_token *last = &ls->tokens[ls->n_tokens - 1];
             last->para_end = 1;
-            const char *lemma = last->n_readings > 0 ? last->readings[0].lemma : NULL;
-            ll_token_add_reading(last, last->text, lemma, "PARA_END");
+            ll_token_add_marker(last, "PARA_END");
         }
     }
     free(starts);

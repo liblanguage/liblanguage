@@ -228,7 +228,7 @@ static int starts_with_punct_or_space(const char *s) {
 }
 
 static char *apply_backrefs(const char *text, ll_token *tokens, int n_tokens, const int *positions,
-                            int n_positions, int first_match, int trim_leading_space) {
+                            int n_positions, int first_match, int trim_leading_space, int more_items) {
     if (!text) return strdup("");
     if (!strchr(text, '\\')) return strdup(text);
     sbuf sb = {0};
@@ -258,7 +258,7 @@ static char *apply_backrefs(const char *text, ll_token *tokens, int n_tokens, co
             if (!repl || !*repl) {
                 const char *rest = text + j;
                 if (sb.len > 0 && sb.data[sb.len - 1] == ' ' &&
-                    (*rest == '\0' || *rest == ' ' || starts_with_punct_or_space(rest))) {
+                    ((*rest == '\0' && !more_items) || *rest == ' ' || starts_with_punct_or_space(rest))) {
                     sb.data[--sb.len] = '\0';
                 } else if (trim_leading_space && sb.len == 0 && *rest == ' ') {
                     /* PatternRuleMatcher.concatWithoutExtraSpace: drop the leading space
@@ -278,14 +278,16 @@ static char *apply_backrefs(const char *text, ll_token *tokens, int n_tokens, co
     return sbuf_take(&sb);
 }
 
-static int spelling_known(ll_tagger *tagger, const char *form) {
-    if (!tagger) return 1;
+static int spelling_known(ll_language *lang, const char *form) {
+    if (!lang) return 1;
     if (!form) return 0;
     while (*form && (*form == ' ' || *form == '\t' || *form == '\n' || *form == '\r')) form++;
     if (!*form) return 0;
     ll_reading *rs = NULL;
     size_t n = 0;
-    if (ll_tagger_tag_word(tagger, form, &rs, &n) != 0) return 0;
+    int rc = lang->ops && lang->ops->tag_word ? lang->ops->tag_word(lang, form, &rs, &n)
+                                              : ll_tagger_tag_word(&lang->tagger, form, &rs, &n);
+    if (rc != 0) return 0;
     int known = 0;
     for (size_t i = 0; i < n; i++) {
         if ((rs[i].pos && *rs[i].pos) || (rs[i].lemma && *rs[i].lemma)) {
@@ -299,7 +301,7 @@ static int spelling_known(ll_tagger *tagger, const char *form) {
 
 static int match_ref_alternatives(const ll_match_ref *ref, ll_token *tokens, int n_tokens,
                                   const int *positions, int n_positions, int first_match,
-                                  const ll_synth_dict *synth, ll_tagger *tagger, int suppress,
+                                  const ll_synth_dict *synth, ll_language *lang, int suppress,
                                   ll_strvec *out) {
     if (!ref) {
         ll_strvec_push(out, "");
@@ -355,7 +357,7 @@ static int match_ref_alternatives(const ll_match_ref *ref, ll_token *tokens, int
     }
     if (eff_suppress) {
         for (size_t i = 0; i < forms.n; i++) {
-            if (!spelling_known(tagger, forms.items[i])) {
+            if (!spelling_known(lang, forms.items[i])) {
                 free(forms.items[i]);
                 forms.items[i] = strdup(LL_MISTAKE);
             }
@@ -400,11 +402,11 @@ static int match_ref_alternatives(const ll_match_ref *ref, ll_token *tokens, int
 
 static int render_items(ll_tpl_item *items, size_t n_items, ll_token *tokens, int n_tokens,
                         const int *positions, int n_positions, int first_match,
-                        const ll_synth_dict *synth, ll_tagger *tagger, int suppress, ll_strvec *out);
+                        const ll_synth_dict *synth, ll_language *lang, int suppress, ll_strvec *out);
 
 static int render_items(ll_tpl_item *items, size_t n_items, ll_token *tokens, int n_tokens,
                         const int *positions, int n_positions, int first_match,
-                        const ll_synth_dict *synth, ll_tagger *tagger, int suppress, ll_strvec *out) {
+                        const ll_synth_dict *synth, ll_language *lang, int suppress, ll_strvec *out) {
     ll_strvec cur = {0};
     ll_strvec_push(&cur, "");
     int strip_next_leading_space = 0;
@@ -413,17 +415,18 @@ static int render_items(ll_tpl_item *items, size_t n_items, ll_token *tokens, in
         ll_strvec alts = {0};
         if (it->kind == LL_TPL_TEXT) {
             int at_start = (cur.n == 1 && cur.items[0][0] == '\0');
-            char *s = apply_backrefs(it->text, tokens, n_tokens, positions, n_positions, first_match, at_start);
+            char *s = apply_backrefs(it->text, tokens, n_tokens, positions, n_positions, first_match, at_start,
+                                     i + 1 < n_items);
             if (s && strip_next_leading_space && s[0] == ' ')
                 memmove(s, s + 1, strlen(s));
             strip_next_leading_space = 0;
             ll_strvec_push_owned(&alts, s ? s : strdup(""));
         } else if (it->kind == LL_TPL_MATCH) {
             match_ref_alternatives(it->match, tokens, n_tokens, positions, n_positions, first_match,
-                                   synth, tagger, suppress, &alts);
+                                   synth, lang, suppress, &alts);
         } else if (it->kind == LL_TPL_SUGGESTION) {
             render_items(it->children, it->n_children, tokens, n_tokens, positions, n_positions,
-                         first_match, synth, tagger, suppress || it->suppress, &alts);
+                         first_match, synth, lang, suppress || it->suppress, &alts);
         }
         if (alts.n == 0) {
             ll_strvec_free(&cur);
@@ -450,7 +453,7 @@ static int render_items(ll_tpl_item *items, size_t n_items, ll_token *tokens, in
                 /* leftSide ends with "<suggestion>" in LanguageTool:
                  * concatWithoutExtraSpace drops the leading space on the right. */
                 strip_next_leading_space = 1;
-            } else if (right_known && right_ok) {
+            } else if (right_ok) {
                 for (size_t b = 0; b < cur.n; b++) {
                     size_t cl = strlen(cur.items[b]);
                     if (cl > 0 && cur.items[b][cl - 1] == ' ') cur.items[b][cl - 1] = '\0';
@@ -480,7 +483,7 @@ static int render_items(ll_tpl_item *items, size_t n_items, ll_token *tokens, in
     return 0;
 }
 
-static int template_has_converting_match(ll_tpl_item *items, size_t n) {
+static int template_has_converting_match(const ll_tpl_item *items, size_t n) {
     for (size_t i = 0; i < n; i++) {
         if (items[i].kind == LL_TPL_MATCH && items[i].match) {
             const char *cc = items[i].match->case_conversion;
@@ -493,23 +496,7 @@ static int template_has_converting_match(ll_tpl_item *items, size_t n) {
     return 0;
 }
 
-static void first_suggestion_items(ll_rule *rule, ll_tpl_item **items, size_t *n) {
-    *items = NULL;
-    *n = 0;
-    for (size_t i = 0; i < rule->message.n_items; i++) {
-        if (rule->message.items[i].kind == LL_TPL_SUGGESTION) {
-            *items = rule->message.items[i].children;
-            *n = rule->message.items[i].n_children;
-            return;
-        }
-    }
-    if (rule->n_suggests > 0) {
-        *items = rule->suggests[0].items;
-        *n = rule->suggests[0].n_items;
-    }
-}
-
-static int first_suggestion_starts_with_placeholder(ll_tpl_item *items, size_t n) {
+static int first_suggestion_starts_with_placeholder(const ll_tpl_item *items, size_t n) {
     if (n == 0) return 0;
     if (items[0].kind == LL_TPL_MATCH) return 1;
     if (items[0].kind == LL_TPL_TEXT && items[0].text) {
@@ -517,6 +504,27 @@ static int first_suggestion_starts_with_placeholder(ll_tpl_item *items, size_t n
         if (t[0] == '\\' && t[1] >= '0' && t[1] <= '9') return 1;
     }
     return 0;
+}
+
+/* PatternRuleMatcher.matchPreservesCase(), evaluated for the suggestions inside
+ * the message and for those outside of it: a case-converting <match> in any
+ * suggestion disables the default uppercasing when the first suggestion starts
+ * with a reference. */
+static int match_preserves_case(ll_rule *rule) {
+    const ll_tpl_item *first = NULL;
+    int converts = 0;
+    for (size_t i = 0; i < rule->message.n_items; i++) {
+        const ll_tpl_item *it = &rule->message.items[i];
+        if (it->kind != LL_TPL_SUGGESTION) continue;
+        if (!first) first = it;
+        converts |= template_has_converting_match(it->children, it->n_children);
+    }
+    if (converts && first_suggestion_starts_with_placeholder(first->children, first->n_children)) return 0;
+    converts = 0;
+    for (size_t i = 0; i < rule->n_suggests; i++)
+        converts |= template_has_converting_match(rule->suggests[i].items, rule->suggests[i].n_items);
+    return !(converts && first_suggestion_starts_with_placeholder(rule->suggests[0].items,
+                                                                  rule->suggests[0].n_items));
 }
 
 static int has_mistake(const char *s) { return s && strstr(s, LL_MISTAKE) != NULL; }
@@ -535,21 +543,17 @@ static const char *first_non_mistake(const ll_strvec *alts) {
 
 static char *render_message_and_suggestions(ll_rule *rule, ll_token *tokens, int n_tokens,
                                             const int *positions, int n_positions, int first_match,
-                                            const ll_synth_dict *synth, ll_tagger *tagger,
+                                            const ll_synth_dict *synth, ll_language *lang,
                                             ll_strvec *suggestions, int *preserves_case) {
     sbuf msg = {0};
     sbuf_reserve(&msg, 16);
     msg.data[0] = '\0';
-    ll_tpl_item *fs = NULL;
-    size_t n_fs = 0;
-    first_suggestion_items(rule, &fs, &n_fs);
-    *preserves_case = !(first_suggestion_starts_with_placeholder(fs, n_fs) &&
-                        template_has_converting_match(fs, n_fs));
+    *preserves_case = match_preserves_case(rule);
     int rule_suppress = rule->suppress_misspelled;
     for (size_t i = 0; i < rule->message.n_items; i++) {
         ll_tpl_item *it = &rule->message.items[i];
         if (it->kind == LL_TPL_TEXT) {
-            char *s = apply_backrefs(it->text, tokens, n_tokens, positions, n_positions, first_match, 0);
+            char *s = apply_backrefs(it->text, tokens, n_tokens, positions, n_positions, first_match, 0, 0);
             if (s) {
                 sbuf_add(&msg, s);
                 free(s);
@@ -557,14 +561,14 @@ static char *render_message_and_suggestions(ll_rule *rule, ll_token *tokens, int
         } else if (it->kind == LL_TPL_MATCH) {
             ll_strvec alts = {0};
             match_ref_alternatives(it->match, tokens, n_tokens, positions, n_positions, first_match,
-                                   synth, tagger, rule_suppress, &alts);
+                                   synth, lang, rule_suppress, &alts);
             const char *s = first_non_mistake(&alts);
             if (s) sbuf_add(&msg, s);
             ll_strvec_free(&alts);
         } else if (it->kind == LL_TPL_SUGGESTION) {
             ll_strvec alts = {0};
             render_items(it->children, it->n_children, tokens, n_tokens, positions, n_positions,
-                         first_match, synth, tagger, rule_suppress || it->suppress, &alts);
+                         first_match, synth, lang, rule_suppress || it->suppress, &alts);
             ll_strvec valid = {0};
             valid_suggestions(&alts, &valid);
             if (valid.n > 0) {
@@ -578,7 +582,7 @@ static char *render_message_and_suggestions(ll_rule *rule, ll_token *tokens, int
     for (size_t i = 0; i < rule->n_suggests; i++) {
         ll_strvec alts = {0};
         render_items(rule->suggests[i].items, rule->suggests[i].n_items, tokens, n_tokens,
-                     positions, n_positions, first_match, synth, tagger,
+                     positions, n_positions, first_match, synth, lang,
                      rule_suppress || rule->suggests[i].suppress_misspelled, &alts);
         valid_suggestions(&alts, suggestions);
         ll_strvec_free(&alts);
@@ -588,7 +592,7 @@ static char *render_message_and_suggestions(ll_rule *rule, ll_token *tokens, int
 
 static char *render_short(ll_rule *rule, ll_token *tokens, int n_tokens, const int *positions,
                           int n_positions, int first_match, const ll_synth_dict *synth,
-                          ll_tagger *tagger) {
+                          ll_language *lang) {
     if (rule->short_msg.n_items == 0) return strdup("");
     sbuf sb = {0};
     sbuf_reserve(&sb, 16);
@@ -596,7 +600,7 @@ static char *render_short(ll_rule *rule, ll_token *tokens, int n_tokens, const i
     for (size_t i = 0; i < rule->short_msg.n_items; i++) {
         ll_tpl_item *it = &rule->short_msg.items[i];
         if (it->kind == LL_TPL_TEXT) {
-            char *s = apply_backrefs(it->text, tokens, n_tokens, positions, n_positions, first_match, 0);
+            char *s = apply_backrefs(it->text, tokens, n_tokens, positions, n_positions, first_match, 0, 0);
             if (s) {
                 sbuf_add(&sb, s);
                 free(s);
@@ -604,14 +608,14 @@ static char *render_short(ll_rule *rule, ll_token *tokens, int n_tokens, const i
         } else if (it->kind == LL_TPL_MATCH) {
             ll_strvec alts = {0};
             match_ref_alternatives(it->match, tokens, n_tokens, positions, n_positions, first_match,
-                                   synth, tagger, 0, &alts);
+                                   synth, lang, 0, &alts);
             const char *s = first_non_mistake(&alts);
             if (s) sbuf_add(&sb, s);
             ll_strvec_free(&alts);
         } else if (it->kind == LL_TPL_SUGGESTION) {
             ll_strvec alts = {0};
             render_items(it->children, it->n_children, tokens, n_tokens, positions, n_positions,
-                         first_match, synth, tagger, it->suppress, &alts);
+                         first_match, synth, lang, it->suppress, &alts);
             const char *s = first_non_mistake(&alts);
             if (s) sbuf_add(&sb, s);
             ll_strvec_free(&alts);
@@ -652,13 +656,13 @@ static unsigned char *immunize_rule_antipatterns(ll_rule *rule, ll_token *tokens
 
 static int inline_suggestion_starts_with(ll_rule *rule, ll_token *tokens, int n_tokens,
                                          const int *positions, int n_positions, int first_match,
-                                         const ll_synth_dict *synth, ll_tagger *tagger, const char *prefix) {
+                                         const ll_synth_dict *synth, ll_language *lang, const char *prefix) {
     for (size_t i = 0; i < rule->message.n_items; i++) {
         ll_tpl_item *it = &rule->message.items[i];
         if (it->kind != LL_TPL_SUGGESTION) continue;
         ll_strvec alts = {0};
         render_items(it->children, it->n_children, tokens, n_tokens, positions, n_positions,
-                     first_match, synth, tagger, rule->suppress_misspelled || it->suppress, &alts);
+                     first_match, synth, lang, rule->suppress_misspelled || it->suppress, &alts);
         for (size_t k = 0; k < alts.n; k++) {
             if (!has_mistake(alts.items[k]) && strncmp(alts.items[k], prefix, strlen(prefix)) == 0) {
                 ll_strvec_free(&alts);
@@ -680,15 +684,15 @@ void ll_rule_match_free_one(ll_rule_match *rm) {
 }
 
 static int build_match(ll_rule *rule, const ll_pattern *pat, ll_token *tokens, int n_tokens,
-                       const ll_raw_match *m, const ll_synth_dict *synth, ll_tagger *tagger,
+                       const ll_raw_match *m, const ll_synth_dict *synth, ll_language *lang,
                        ll_arena *scratch, ll_regex_pool *temp_pool, ll_rule_match *out) {
     ll_strvec suggestions = {0};
     int preserves_case = 1;
     char *msg = render_message_and_suggestions(rule, tokens, n_tokens, m->positions, m->n_positions,
-                                               m->first_match, synth, tagger, &suggestions,
+                                               m->first_match, synth, lang, &suggestions,
                                                &preserves_case);
     char *short_msg = render_short(rule, tokens, n_tokens, m->positions, m->n_positions,
-                                   m->first_match, synth, tagger);
+                                   m->first_match, synth, lang);
     int first_marker = m->first_marker != -1 ? m->first_marker : m->first_match;
     int last_marker = m->last_marker != -1 ? m->last_marker : m->last_match;
     size_t from = tokens[first_marker].start;
@@ -699,7 +703,7 @@ static int build_match(ll_rule *rule, const ll_pattern *pat, ll_token *tokens, i
             if (suggestions.items[i][0] == ',') comma = 1;
         if (!comma)
             comma = inline_suggestion_starts_with(rule, tokens, n_tokens, m->positions,
-                                                  m->n_positions, m->first_match, synth, tagger, ",");
+                                                  m->n_positions, m->first_match, synth, lang, ",");
         if (comma) from = tokens[first_marker - 1].end;
     }
     if (from >= to) {
@@ -733,7 +737,7 @@ static int build_match(ll_rule *rule, const ll_pattern *pat, ll_token *tokens, i
         }
     }
     int starts_upper = ll_starts_with_uppercase(case_tok->text) && preserves_case;
-    if (case_tok->sent_start && m->last_match > case_idx + 1)
+    if (case_tok->sent_start && case_idx + 1 < n_tokens)
         starts_upper = ll_starts_with_uppercase(tokens[case_idx + 1].text);
     ll_strvec_free(&input_tokens);
     sbuf orig = {0};
@@ -931,12 +935,11 @@ static void match_regexp_rule(ll_rule *rule, const ll_token *tokens, size_t n_to
     if (sent_end < sent_start) return;
     const char *subj = text + sent_start;
     size_t slen = sent_end - sent_start;
-    pcre2_code *code = rule->regexp_re->code;
-    pcre2_match_data *md = pcre2_match_data_create_from_pattern(code, NULL);
+    pcre2_match_data *md = pcre2_match_data_create_from_pattern(rule->regexp_re->code, NULL);
     if (!md) return;
     size_t pos = 0;
     while (pos <= slen) {
-        int rc = pcre2_match(code, (PCRE2_SPTR)subj, slen, pos, 0, md, NULL);
+        int rc = ll_regex_search(rule->regexp_re, subj, slen, pos, md);
         if (rc < 0) break;
         PCRE2_SIZE *ov = pcre2_get_ovector_pointer(md);
         size_t mstart = (size_t)ov[0];
@@ -1051,8 +1054,7 @@ int ll_rule_match_sentence_ex_masked(ll_rule *rule, ll_token *tokens, size_t n_t
     }
     const ll_synth_dict *synth = &lang->synth;
     const ll_unifier_config *unifier = &lang->grammar.unifier;
-    ll_tagger *tagger = &lang->tagger;
-    ll_arena scratch;
+        ll_arena scratch;
     ll_arena_init(&scratch);
     ll_regex_pool temp_pool = {0};
     ll_match_opts opts;
@@ -1060,7 +1062,7 @@ int ll_rule_match_sentence_ex_masked(ll_rule *rule, ll_token *tokens, size_t n_t
     opts.check_immunized = 1;
     opts.unifier = unifier;
     opts.synth = synth;
-    opts.tagger = tagger;
+    opts.tagger = &lang->tagger;
     opts.scratch = &scratch;
     opts.temp_pool = &temp_pool;
     unsigned char *saved_immunized;
@@ -1079,7 +1081,7 @@ int ll_rule_match_sentence_ex_masked(ll_rule *rule, ll_token *tokens, size_t n_t
             ll_raw_match *m = &raws.items[mi];
             ll_rule_match rm;
             memset(&rm, 0, sizeof(rm));
-            if (build_match(rule, rule->patterns[pi], tokens, (int)n_tokens, m, synth, tagger,
+            if (build_match(rule, rule->patterns[pi], tokens, (int)n_tokens, m, synth, lang,
                             &scratch, &temp_pool, &rm)) {
                 if (ll_rule_apply_filter(rule, tokens, n_tokens, text, m, &rm, lang)) {
                     rm_vec_push(out, &rm);

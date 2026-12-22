@@ -177,6 +177,7 @@ static const ll_language_ops french_ops = {
     .tokenize = ll_french_tokenize,
     .prepare_token = ll_french_prepare_token,
     .normalize_token_to_lookup = 1,
+    .mark_apostrophes = LL_MARK_TYPEWRITER_APOSTROPHE | LL_MARK_TYPOGRAPHIC_APOSTROPHE,
     .tag_word = ll_french_tag_word,
     .prepare_multitoken_line = ll_french_prepare_line,
     .prepare_spelling_line = ll_french_prepare_line,

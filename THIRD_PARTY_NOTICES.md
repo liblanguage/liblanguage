@@ -21,6 +21,10 @@ upstream resources; per-file sizes and SHA-256 checksums are recorded in each
 | Danish Hunspell dictionary (`da_DK`) | GPL-2.0 / LGPL-2.1 / MPL-1.1 | `data/da/hunspell/README_da_DK.txt` |
 | Slovak Hunspell dictionary (`sk_SK`) | GPL-2.0 / LGPL-2.1 / MPL-1.1 | `data/sk/hunspell/README_sk.txt`, `data/sk/hunspell/README_en.txt` |
 | Romanian Hunspell dictionary (`ro_RO`) | GPL / LGPL / MPL | `data/ro/hunspell/COPYING.GPL`, `COPYING.LGPL`, `COPYING.MPL` |
+| Asturian POS dictionary and Hunspell-derived speller (`asturian-pos-dict` 0.1, Softastur; Freeling data) | GPL-3.0 | `data/ast/README.txt`, `data/ast/hunspell/LICENSES-en.txt`, `data/ast/hunspell/LICENCES-ast.txt` |
+| Breton POS dictionary (Apertium) | GPL | `data/br/README.txt` |
+| Breton spelling dictionary (An Drouizig) | LGPL | `data/br/README.txt`, `data/br/hunspell/README.txt` |
+| Portuguese POS, synthesis and spelling dictionaries (`portuguese-pos-dict` 1.2.0) | LGPL-2.1 | Maven metadata (`org.languagetool:portuguese-pos-dict`), `data/pt/LICENSE-LanguageTool.txt` |
 | `utf8proc` (vendored) | MIT | `third_party/utf8proc/LICENSE` |
 
 LanguageTool data was copied from LanguageTool 6.8 resources (including the

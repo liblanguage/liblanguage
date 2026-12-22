@@ -19,7 +19,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-ALL_LANGS = ["es", "gl", "it", "da", "sk", "ro", "en", "en-GB", "fr"]
+ALL_LANGS = ["es", "gl", "it", "da", "sk", "ro", "en", "en-GB", "fr", "ast", "br",
+             "pt-BR", "pt-PT"]
 
 
 def normalize_match(m: dict) -> dict:

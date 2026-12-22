@@ -81,6 +81,35 @@ class TestLibLanguage(unittest.TestCase):
             self.assertEqual(m.suggestions, ("hunden",))
             self.assertEqual(engine.check("Nu har hunden aldrig gået så meget.", "da"), [])
 
+    def test_asturian(self):
+        with Engine() as engine:
+            engine.load_language("ast")
+            matches = engine.check("Falo con los correutores.", "ast",
+                                   CheckOptions(rules=["CON_CONTR"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("colos",))
+            self.assertIsNotNone(engine.rule("ast", "MORFOLOGIK_RULE_AST"))
+
+    def test_breton(self):
+        with Engine() as engine:
+            engine.load_language("br")
+            matches = engine.check("France a zo ur vro.", "br", CheckOptions(rules=["BR_TOPO"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].suggestions, ("Frañs", "bro-C’hall"))
+            matches = engine.check("Evel-juste", "br",
+                                   CheckOptions(rules=["MORFOLOGIK_RULE_BR_FR"]))
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].text, "juste")
+
+    def test_portuguese_variants(self):
+        with Engine() as engine:
+            engine.load_language("pt-BR").load_language("pt-PT")
+            for lang, want in (("pt-BR", "bebê"), ("pt-PT", "bebé")):
+                matches = engine.check("Carrinho de bebe.", lang, CheckOptions(rules=["DIACRITICS"]))
+                self.assertEqual([m.suggestions[0] for m in matches], [want])
+            self.assertTrue(engine.speller("pt-BR").check("deteção"))
+            self.assertFalse(engine.speller("pt-PT").check("deteção"))
+
     def test_slovak(self):
         with Engine() as engine:
             engine.load_language("sk")
@@ -222,7 +251,8 @@ class TestLibLanguage(unittest.TestCase):
         self.assertEqual(
             [x.code for x in langs],
             ["es", "gl", "it", "da", "sk", "en",
-             "en-US", "en-GB", "en-AU", "en-CA", "en-NZ", "en-ZA", "ro", "fr"],
+             "en-US", "en-GB", "en-AU", "en-CA", "en-NZ", "en-ZA", "ro", "fr",
+             "pt", "pt-PT", "pt-BR", "pt-AO", "pt-MZ", "ast", "br"],
         )
         en = next(x for x in langs if x.code == "en")
         self.assertEqual(en.locale, "en-US")

@@ -125,6 +125,8 @@ int ll_raw_push_owned(ll_raw_token_vec *v, char *text, size_t start, size_t end)
 int ll_raw_push_n(ll_raw_token_vec *v, const char *s, size_t n, size_t start, size_t end);
 int ll_join_emails_and_urls(ll_raw_token_vec *toks);
 int ll_word_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out);
+int ll_word_tokenize_split(ll_language *lang, const char *text, const char *ends,
+                           ll_raw_token_vec *out);
 int ll_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out);
 int ll_split_sentences(ll_language *lang, const ll_raw_token *raw, size_t n_raw, const char *text,
                        size_t **out_starts, size_t **out_counts,
@@ -420,6 +422,19 @@ typedef struct ll_multiword_entry {
     int tokens;
 } ll_multiword_entry;
 
+/* MultiWordChunker (src/core/multiword_chunker.c). */
+typedef struct ll_mw_chunker ll_mw_chunker;
+#define LL_MWC_FIRST_CAPITALIZED 1u
+#define LL_MWC_ALL_UPPER 2u
+#define LL_MWC_TITLECASE 4u
+#define LL_MWC_IGNORE_SPELLING 8u
+#define LL_MWC_REMOVE_PREVIOUS_TAGS 16u
+/* default_tag NULL: every line has a form and a tag. Returns NULL if the file cannot be read. */
+ll_mw_chunker *ll_mw_chunker_load(const char *path, unsigned flags, const char *default_tag);
+void ll_mw_chunker_free(ll_mw_chunker *c);
+/* untagged[i]: token i had a single reading without a POS tag after tagging. */
+void ll_mw_chunker_apply(const ll_mw_chunker *c, ll_sentence *s, const unsigned char *untagged);
+
 typedef struct ll_disambiguator {
     ll_disambig_rule *rules;
     size_t n_rules, cap_rules;
@@ -434,6 +449,9 @@ typedef struct ll_disambiguator {
     int has_english;
     int multiword_ignore_spelling;   /* EnglishHybridDisambiguator: mark multiwords ignore_spelling */
     int global_ignore_spelling_only; /* English spelling_global chunker only sets ignore_spelling */
+    /* Full MultiWordChunker instances; when set they run, in this order,
+     * instead of the multiwords/global_* maps above. */
+    ll_mw_chunker *chunkers[2];
 } ll_disambiguator;
 
 int ll_disambiguator_load(ll_disambiguator *d, ll_parse_ctx *ctx,
@@ -485,6 +503,7 @@ int ll_pattern_match_from(const ll_pattern *p, int start, ll_token *tokens, size
 int ll_token_no_real_pos(const ll_token *tok);
 int ll_token_has_same_lemmas(const ll_token *tok);
 void ll_token_add_reading(ll_token *tok, const char *token, const char *lemma, const char *pos);
+void ll_token_add_marker(ll_token *tok, const char *pos);
 void ll_token_set_readings(ll_token *tok, ll_reading *readings, size_t n_readings);
 void ll_token_add_chunk(ll_token *tok, const char *tag);
 int ll_feature_tuples(const ll_reading *r, char **features, size_t n_features,
@@ -537,6 +556,7 @@ typedef struct ll_spelling_hooks {
     int ignore_tagged_words;
     int ignore_words_with_length;
     int check_compound;
+    int split_on_hyphen; /* tokenizingPattern() "-": check each hyphen-separated part */
     char *(*prepare_line)(ll_language *lang, const char *line);
     int (*order_suggestions)(ll_language *lang, ll_strvec *suggestions, const char *word);
     int (*additional_top_suggestions)(ll_language *lang, const char *word, ll_strvec *out);
@@ -545,6 +565,8 @@ typedef struct ll_spelling_hooks {
     int (*hyphen_suggestions)(ll_language *lang, const char *word, ll_strvec *out);
     int (*only_suggestions)(ll_language *lang, const char *word, ll_strvec *out);
     int (*adjust_match)(ll_language *lang, ll_rule_match *rm, const char *word);
+    /* Runs on every match of the rule, including split/joined words; 0 drops it. */
+    int (*review_match)(ll_language *lang, const ll_token *token, const char *word, ll_rule_match *rm);
     void (*free_state)(void *state);
 } ll_spelling_hooks;
 
@@ -569,12 +591,16 @@ typedef struct ll_native_rule {
     void (*free_data)(void *);
 } ll_native_rule;
 
+#define LL_MARK_TYPEWRITER_APOSTROPHE 1
+#define LL_MARK_TYPOGRAPHIC_APOSTROPHE 2
+
 typedef struct ll_language_ops {
     int (*tokenize)(ll_language *lang, const char *text, ll_raw_token_vec *out);
     int (*prepare_token)(ll_language *lang, const char *word, const char *prev, const char *next,
                          char **out_lookup, int *out_typo_apostrophe);
     int (*tag_word)(ll_language *lang, const char *word, ll_reading **out, size_t *out_n);
     int normalize_token_to_lookup;
+    int mark_apostrophes; /* LL_MARK_*: add containsTypewriter/TypographicApostrophe chunk tags */
     int (*chunk_sentence)(ll_language *lang, ll_sentence *s);
     void (*free_chunker)(ll_language *lang);
     int (*is_abbreviation)(ll_language *lang, const char *word);
@@ -705,6 +731,10 @@ int ll_spelling_remove_prohibit_word(ll_language *lang, const char *word);
 
 /* SRX sentence segmentation (src/core/srx.c). */
 ll_srx *ll_srx_load(const char *path, const char *lang_code, char *err, size_t errsz);
+/* regex_flags: LL_REGEX_ASCII_BOUNDARY (what ll_srx_load uses) gives \b the
+ * meaning it has since JDK 19; 0 keeps the Unicode \b of earlier JDKs. */
+ll_srx *ll_srx_load_flags(const char *path, const char *lang_code, unsigned regex_flags, char *err,
+                          size_t errsz);
 void ll_srx_free(ll_srx *srx);
 int ll_srx_segment(const ll_srx *srx, const char *text, size_t **out_starts, size_t **out_ends,
                    size_t *out_n);
@@ -826,6 +856,29 @@ char *ll_english_prepare_spelling_line(ll_language *lang, const char *line);
 
 /* Romanian language pack hooks (src/lang/ro/). */
 int ll_romanian_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_asturian_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_portuguese_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_portuguese_load_language_pt(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_portuguese_load_language_br(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_portuguese_load_language_ao(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_portuguese_load_language_mz(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_breton_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_breton_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out);
+int ll_breton_tag_word(ll_language *lang, const char *word, ll_reading **out, size_t *out_n);
+int ll_breton_date_check_filter(ll_rule *rule, ll_token *tokens, size_t n_tokens,
+                                const ll_raw_match *m, ll_rule_match *rm);
+/* AbstractWordCoherencyRule over <data_dir>/coherency.txt; msg_fmt takes the
+ * two spellings and must outlive the language. */
+int ll_add_coherency_rule(ll_language *lang, const char *data_dir, const char *id,
+                          const char *name, const char *cat_id, const char *cat_name,
+                          const char *type, const char *msg_fmt, char *err, size_t errsz);
+/* pt, pt-PT, pt-BR, pt-AO, pt-MZ */
+int ll_is_portuguese_code(const char *code);
+/* MessagesBundle_pt_BR / _pt_PT category name (the latter also for pt, pt-AO
+ * and pt-MZ). */
+const char *ll_portuguese_category(const char *code, const char *category_id);
+int ll_breton_native_rules_init(ll_language *lang, const char *lang_code, const char *data_dir,
+                                char *err, size_t errsz);
 int ll_romanian_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out);
 
 /* Slovak language pack hooks (src/lang/sk/). */

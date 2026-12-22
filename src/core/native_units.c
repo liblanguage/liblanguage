@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* AbstractUnitConversionRule: METRIC_UNITS_EN_US and
- * METRIC_UNITS_EN_IMPERIAL. */
+/* AbstractUnitConversionRule: METRIC_UNITS_EN_US, METRIC_UNITS_EN_IMPERIAL and
+ * UNIDADES_METRICAS. */
 
 typedef enum {
     DIM_MASS,
@@ -34,6 +34,38 @@ typedef struct {
 } unit_pattern;
 
 typedef struct {
+    char decimal, grouping;
+    const char *approx; /* prefix of rounded values */
+    const char *suggestion, *short_suggestion;
+    const char *check, *short_check;
+    const char *check_unknown, *short_check_unknown;
+    const char *mismatch, *short_mismatch;
+} units_locale;
+
+static const units_locale LOCALE_EN = {
+    '.', ',', "ca. ",
+    "Writing for an international audience? Consider adding the metric equivalent.",
+    "Add metric equivalent?",
+    "This unit conversion doesn't seem right. Do you want to correct it automatically?",
+    "Incorrect unit conversion. Correct it?",
+    "This unit conversion doesn't seem right, unable to recognize the used unit.",
+    "Unknown unit used in conversion.",
+    "These units don't seem to be compatible.",
+    "Units incompatible."};
+
+/* PortugueseUnitConversionRule uses the German number format. */
+static const units_locale LOCALE_PT = {
+    ',', '.', "aprox. ",
+    "Deseja adicionar automaticamente uma conversão ao sistema métrico?",
+    "Adicionar conversão ao sistema métrico?",
+    "Esta conversão não parece estar precisa. Gostaria de corrigi-la?",
+    "Conversão incorreta. Corrigir?",
+    "A unidade usada nesta conversão não foi reconhecida.",
+    "Unidade desconhecida.",
+    "Estas unidades de medida não são compatíveis.",
+    "Unidade incompatível."};
+
+typedef struct {
     ll_regex_pool pool;
     unit_entry **units;
     size_t n_units, cap_units;
@@ -46,7 +78,7 @@ typedef struct {
     ll_regex *special_re2;
     ll_regex *anti_res[6];
     size_t n_anti;
-    int imperial;
+    const units_locale *locale;
 } units_data;
 
 static void units_data_free(void *p) {
@@ -170,9 +202,14 @@ static int units_add(units_data *d, const char *pattern, unit_dim dim, double ba
         }
         d->metric_units[d->n_metric_units++] = u;
     }
+    /* Java's \b: unlike PCRE2's, "²" and "³" are not word characters. */
+#define JAVA_WORD "[\\p{L}\\p{Nd}_]"
     char full[1024];
     snprintf(full, sizeof(full),
-             "(-?\\b[0-9]{1,32}[0-9,.]{0,32})[\\s\\x{00A0}]{0,5}%s\\b", pattern);
+             "(-?(?<!" JAVA_WORD ")[0-9]{1,32}[0-9,.]{0,32})[\\s\\x{00A0}]{0,5}%s"
+             "(?:(?<=" JAVA_WORD ")(?!" JAVA_WORD ")|(?<!" JAVA_WORD ")(?=" JAVA_WORD "))",
+             pattern);
+#undef JAVA_WORD
     ll_regex *re = NULL;
     char err[64];
     if (ll_regex_compile(&d->pool, full, 0, 0, &re, err, sizeof(err)) != 0 || !re) return -1;
@@ -475,19 +512,19 @@ static int units_add_imperial(units_data *d) {
 /* Number formatting / parsing                                        */
 /* ------------------------------------------------------------------ */
 
-static void format_integer_grouped(long long v, char *out, size_t cap) {
+static void format_integer_grouped(const units_locale *loc, long long v, char *out, size_t cap) {
     char digits[64];
     int n = snprintf(digits, sizeof(digits), "%lld", v < 0 ? -v : v);
     size_t o = 0;
     if (v < 0 && o + 1 < cap) out[o++] = '-';
     for (int i = 0; i < n && o + 1 < cap; i++) {
-        if (i > 0 && (n - i) % 3 == 0 && o + 1 < cap) out[o++] = ',';
+        if (i > 0 && (n - i) % 3 == 0 && o + 1 < cap) out[o++] = loc->grouping;
         out[o++] = digits[i];
     }
     out[o] = '\0';
 }
 
-static char *format_number(double value) {
+static char *format_number(const units_locale *loc, double value) {
     int neg = value < 0;
     double av = fabs(value);
     long long scaled = (long long)floor(av * 100.0 + 0.5);
@@ -496,48 +533,46 @@ static char *format_number(double value) {
     long long frac = scaled % 100;
     if (frac < 0) frac = -frac;
     char buf[128];
-    format_integer_grouped(ipart, buf, sizeof(buf));
+    format_integer_grouped(loc, ipart, buf, sizeof(buf));
     char *out;
     if (frac == 0) {
         out = strdup(buf);
     } else if (frac % 10 == 0) {
         size_t l = strlen(buf);
         out = (char *)malloc(l + 4);
-        if (out) snprintf(out, l + 4, "%s.%lld", buf, frac / 10);
+        if (out) snprintf(out, l + 4, "%s%c%lld", buf, loc->decimal, frac / 10);
     } else {
         size_t l = strlen(buf);
         out = (char *)malloc(l + 5);
-        if (out) snprintf(out, l + 5, "%s.%02lld", buf, frac);
+        if (out) snprintf(out, l + 5, "%s%c%02lld", buf, loc->decimal, frac);
     }
     return out;
 }
 
-static int parse_number_locale(const char *s, size_t len, double *out) {
+/* DecimalFormat.parse: grouping separators are skipped and parsing stops at the
+ * first character that cannot continue the number. */
+static int parse_number_locale(const units_locale *loc, const char *s, size_t len, double *out) {
     char buf[160];
     if (len == 0 || len >= sizeof(buf)) return 0;
     size_t o = 0;
-    int digits = 0, dots = 0;
+    int digits = 0, decimal = 0;
     for (size_t i = 0; i < len; i++) {
         char c = s[i];
-        if (c == ',') continue;
-        if (c == '.') {
-            dots++;
-            if (dots > 1) return 0;
-        } else if (c >= '0' && c <= '9') {
+        if (c >= '0' && c <= '9') {
             digits++;
-        } else if (c == '-' && o == 0) {
-            /* sign */
-        } else {
-            return 0;
+            buf[o++] = c;
+        } else if (c == '-' && i == 0) {
+            buf[o++] = c;
+        } else if (c == loc->decimal && !decimal) {
+            decimal = 1;
+            buf[o++] = '.';
+        } else if (c != loc->grouping || decimal) {
+            break;
         }
-        buf[o++] = c;
     }
     if (digits == 0) return 0;
     buf[o] = '\0';
-    char *end = NULL;
-    double v = strtod(buf, &end);
-    if (!end || *end != '\0') return 0;
-    *out = v;
+    *out = strtod(buf, NULL);
     return 1;
 }
 
@@ -592,7 +627,6 @@ static int vec_contains_str(const ll_strvec *v, const char *s) {
 
 static void format_conversions(units_data *d, const conversion *convs, size_t n_convs,
                                ll_strvec *formatted) {
-    (void)d;
     for (size_t i = 0; i < n_convs; i++) {
         unit_entry *metric = convs[i].unit;
         double converted = convs[i].value;
@@ -602,19 +636,19 @@ static void format_conversions(units_data *d, const conversion *convs, size_t n_
             const char *symbol = metric->symbols[si];
             if (converted != 0 && fabs(converted - rounded) / fabs(converted) < 0.05 &&
                 rounded != 0) {
-                char *num = format_number(rounded);
+                char *num = format_number(d->locale, rounded);
                 if (num) {
-                    size_t l = strlen(num) + strlen(symbol) + 8;
+                    size_t l = strlen(d->locale->approx) + strlen(num) + strlen(symbol) + 2;
                     char *fs = (char *)malloc(l);
                     if (fs) {
-                        snprintf(fs, l, "ca. %s %s", num, symbol);
+                        snprintf(fs, l, "%s%s %s", d->locale->approx, num, symbol);
                         if (!vec_contains_str(formatted, fs)) ll_strvec_push_owned(formatted, fs);
                         else free(fs);
                     }
                     free(num);
                 }
             }
-            char *fnum = format_number(converted);
+            char *fnum = format_number(d->locale, converted);
             if (fnum) {
                 if (strcmp(fnum, "0") != 0) {
                     size_t l = strlen(fnum) + strlen(symbol) + 2;
@@ -671,18 +705,6 @@ static umatch *umatch_push(umatch_vec *v, size_t from, size_t to, const char *ms
     m->short_msg = strdup(shortm);
     return m;
 }
-
-static const char *MSG_SUGGESTION =
-    "Writing for an international audience? Consider adding the metric equivalent.";
-static const char *SHORT_SUGGESTION = "Add metric equivalent?";
-static const char *MSG_CHECK =
-    "This unit conversion doesn't seem right. Do you want to correct it automatically?";
-static const char *SHORT_CHECK = "Incorrect unit conversion. Correct it?";
-static const char *MSG_CHECK_UNKNOWN =
-    "This unit conversion doesn't seem right, unable to recognize the used unit.";
-static const char *SHORT_CHECK_UNKNOWN = "Unknown unit used in conversion.";
-static const char *MSG_UNIT_MISMATCH = "These units don't seem to be compatible.";
-static const char *SHORT_UNIT_MISMATCH = "Units incompatible.";
 
 typedef struct {
     size_t start, end;
@@ -770,7 +792,7 @@ static int convert_and_check(units_data *d, const char *stext, size_t slen, size
         if (detect_number_range(stext, mstart, vs)) {
             memmove(vs, vs + 1, strlen(vs));
         }
-        int ok = parse_number_locale(vs, strlen(vs), &value);
+        int ok = parse_number_locale(d->locale, vs, strlen(vs), &value);
         free(vs);
         if (!ok) return 0;
     }
@@ -783,7 +805,7 @@ static int convert_and_check(units_data *d, const char *stext, size_t slen, size
     if (converted_is_null && !has_converted) {
         /* already metric / no conversion needed */
     } else if (!has_converted) {
-        umatch *m = umatch_push(matches, mstart, mend, MSG_SUGGESTION, SHORT_SUGGESTION);
+        umatch *m = umatch_push(matches, mstart, mend, d->locale->suggestion, d->locale->short_suggestion);
         if (!m) {
             ll_strvec_free(&formatted);
             return -1;
@@ -848,7 +870,7 @@ static int convert_and_check(units_data *d, const char *stext, size_t slen, size
         if (has_converted) {
             char *numstr = strndup(stext + conv_num_start, conv_num_end - conv_num_start);
             if (numstr) {
-                have_converted_value = parse_number_locale(numstr, strlen(numstr), &converted_value);
+                have_converted_value = parse_number_locale(d->locale, numstr, strlen(numstr), &converted_value);
                 free(numstr);
             }
         }
@@ -904,8 +926,8 @@ static int convert_and_check(units_data *d, const char *stext, size_t slen, size
             }
             if (converted_is_null) {
                 if (!unit_compatible(unit, converted_unit)) {
-                    umatch *m = umatch_push(matches, mstart, conv_end, MSG_UNIT_MISMATCH,
-                                            SHORT_UNIT_MISMATCH);
+                    umatch *m = umatch_push(matches, mstart, conv_end, d->locale->mismatch,
+                                            d->locale->short_mismatch);
                     (void)m;
                 } else {
                     double unit_converted = unit_convert_value(value, unit, converted_unit);
@@ -919,7 +941,7 @@ static int convert_and_check(units_data *d, const char *stext, size_t slen, size
                             if (strcmp(rev.items[i], inner) == 0) { matches_trimmed = 1; break; }
                         if (!matches_trimmed) {
                             umatch *m = umatch_push(matches, conv_num_start, conv_num_end,
-                                                    MSG_CHECK, SHORT_CHECK);
+                                                    d->locale->check, d->locale->short_check);
                             if (m) {
                                 for (size_t i = 0; i < rev.n; i++)
                                     ll_strvec_push(&m->suggestions, rev.items[i]);
@@ -935,7 +957,7 @@ static int convert_and_check(units_data *d, const char *stext, size_t slen, size
                     double computed = convs[0].value;
                     if (!(unit_equal(converted_unit, metric_unit) &&
                           fabs(converted_value - computed) < 0.01)) {
-                        umatch *m = umatch_push(matches, mstart, conv_end, MSG_CHECK, SHORT_CHECK);
+                        umatch *m = umatch_push(matches, mstart, conv_end, d->locale->check, d->locale->short_check);
                         if (m) {
                             for (size_t i = 0; i < formatted.n; i++) {
                                 size_t l = strlen(original) + strlen(formatted.items[i]) + 4;
@@ -950,8 +972,8 @@ static int convert_and_check(units_data *d, const char *stext, size_t slen, size
                 }
             }
         } else if (!converted_is_null) {
-            umatch *m = umatch_push(matches, conv_num_start, conv_unit_end, MSG_CHECK_UNKNOWN,
-                                    SHORT_CHECK_UNKNOWN);
+            umatch *m = umatch_push(matches, conv_num_start, conv_unit_end, d->locale->check_unknown,
+                                    d->locale->short_check_unknown);
             if (m) {
                 for (size_t i = 0; i < formatted.n; i++)
                     ll_strvec_push(&m->suggestions, formatted.items[i]);
@@ -997,8 +1019,8 @@ static int units_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_
             char *f1 = strndup(stext + g1s, g1e - g1s);
             char *f2 = strndup(stext + g2s, g2e - g2s);
             double feet = 0, inch = 0;
-            int ok1 = f1 && parse_number_locale(f1, strlen(f1), &feet);
-            int ok2 = f2 && parse_number_locale(f2, strlen(f2), &inch);
+            int ok1 = f1 && parse_number_locale(d->locale, f1, strlen(f1), &feet);
+            int ok2 = f2 && parse_number_locale(d->locale, f2, strlen(f2), &inch);
             free(f1);
             free(f2);
             if (ok1 && !range_contains(ignore, n_ignore, mstart, mend)) {
@@ -1127,14 +1149,77 @@ static int units_add_regex(units_data *d, const char *pattern, ll_regex **out) {
     return ll_regex_compile(&d->pool, pattern, 0, 0, out, err, sizeof(err));
 }
 
-static int add_units_rule(ll_language *lang, const char *id, int imperial, char *err,
+/* Portuguese units; order and symbols as in PortugueseUnitConversionRule. */
+static int units_add_portuguese(units_data *d) {
+    static const struct {
+        const char *pattern;
+        unit_dim dim;
+        double base, factor;
+        const char *symbol;
+        int metric;
+        int temp_kind;
+    } units[] = {
+        {"(qui|ki)lo(grama)?", DIM_MASS, KILOGRAM, 1, "quilogramas", 1, 0},
+        {"grama", DIM_MASS, KILOGRAM, 1e-3, "gramas", 1, 0},
+        {"toneladas?", DIM_MASS, KILOGRAM, 1e3, "toneladas", 1, 0},
+        {"libras?", DIM_MASS, POUND, 1, "libras", 0, 0},
+        {"onças?", DIM_MASS, OUNCE, 1, "onças", 0, 0},
+        {"milhas?", DIM_LENGTH, MILE, 1, "milhas", 0, 0},
+        {"jardas?", DIM_LENGTH, YARD, 1, "jardas", 0, 0},
+        {"pés?", DIM_LENGTH, FEET, 1, "pés", 0, 0},
+        {"polegadas?", DIM_LENGTH, INCH, 1, "polegadas", 0, 0},
+        {"(qu|k)ilômetros? por hora", DIM_SPEED, KILOMETRE_PER_HOUR, 1, "quilômetros por hora", 1, 0},
+        {"milhas? por hora", DIM_SPEED, MILE_PER_HOUR, 1, "milhas por hora", 0, 0},
+        {"metros?", DIM_LENGTH, 1.0, 1, "metros", 1, 0},
+        {"(qu|k)ilômetros?", DIM_LENGTH, 1.0, 1e3, "quilômetros", 1, 0},
+        {"decímetros?", DIM_LENGTH, 1.0, 1e-1, "decímetros", 0, 0},
+        {"centímetros?", DIM_LENGTH, 1.0, 1e-2, "centímetros", 1, 0},
+        {"milímetros?", DIM_LENGTH, 1.0, 1e-3, "milímetros", 1, 0},
+        {"micrômetros?", DIM_LENGTH, 1.0, 1e-6, "micrômetros", 1, 0},
+        {"nanômetros?", DIM_LENGTH, 1.0, 1e-9, "nanômetros", 1, 0},
+        {"picômetros?", DIM_LENGTH, 1.0, 1e-12, "picômetros", 1, 0},
+        {"fentômetros?", DIM_LENGTH, 1.0, 1e-15, "fentômetros", 1, 0},
+        {"metros? quadrados?", DIM_AREA, SQUARE_METRE, 1, "metros quadrados", 1, 0},
+        {"hectar(es)?", DIM_AREA, SQUARE_METRE, 1e4, "hectares", 1, 0},
+        {"ares?", DIM_AREA, SQUARE_METRE, 1e2, "ares", 1, 0},
+        {"(k|qui)ilômetros? quadrados?", DIM_AREA, SQUARE_METRE, 1e6, "quilômetros quadrados", 1, 0},
+        {"decímetros? quadrados?", DIM_AREA, SQUARE_METRE, 1e-2, "decímetros quadrados", 0, 0},
+        {"centímetros? quadrados?", DIM_AREA, SQUARE_METRE, 1e-4, "centímetros quadrados", 1, 0},
+        {"milímetros? quadrados?", DIM_AREA, SQUARE_METRE, 1e-6, "milímetros quadrados", 1, 0},
+        {"micrômetros? quadrados?", DIM_AREA, SQUARE_METRE, 1e-12, "micrômetros quadrados", 1, 0},
+        {"nanômetros? quadrados?", DIM_AREA, SQUARE_METRE, 1e-18, "nanômetros quadrados", 1, 0},
+        {"metros? cúbicos?", DIM_VOLUME, CUBIC_METRE, 1, "metros cúbicos", 1, 0},
+        {"(k|qu)ilômetros? cúbicos?", DIM_VOLUME, CUBIC_METRE, 1e9, "quilômetros cúbicos", 1, 0},
+        {"decímetros? cúbicos?", DIM_VOLUME, CUBIC_METRE, 1e-3, "decímetros cúbicos", 0, 0},
+        {"centímetros? cúbicos?", DIM_VOLUME, CUBIC_METRE, 1e-6, "centímetros cúbicos", 1, 0},
+        {"milímetros? cúbicos?", DIM_VOLUME, CUBIC_METRE, 1e-9, "milímetros cúbicos", 1, 0},
+        {"micrômetros? cúbicos?", DIM_VOLUME, CUBIC_METRE, 1e-18, "micrômetros cúbicos", 1, 0},
+        {"nanômetros? cúbicos?", DIM_VOLUME, CUBIC_METRE, 1e-27, "nanômetros cúbicos", 1, 0},
+        {"litros?", DIM_VOLUME, LITRE, 1, "litros", 1, 0},
+        {"mililitros?", DIM_VOLUME, LITRE, 1e-3, "mililitros", 1, 0},
+        {"(?:Graus)? Fahrenheit", DIM_TEMP, 0, 1, "graus Fahrenheit", 0, 1},
+        {"(?:Graus)? (Celsi[ou]s|[cC]entígrados?)", DIM_TEMP, 0, 1, "graus Celsius", 1, 0},
+    };
+    for (size_t i = 0; i < sizeof(units) / sizeof(units[0]); i++)
+        if (units_add(d, units[i].pattern, units[i].dim, units[i].base, units[i].factor,
+                      units[i].temp_kind, units[i].symbol, units[i].metric) != 0)
+            return -1;
+    return 0;
+}
+
+typedef enum { UNITS_US, UNITS_IMPERIAL, UNITS_PT } units_kind;
+
+static int add_units_rule(ll_language *lang, const char *id, units_kind kind, const char *name,
+                          const char *cat_name, const char *url, int picky, char *err,
                           size_t errsz) {
     units_data *d = (units_data *)calloc(1, sizeof(*d));
     if (!d) return -1;
-    d->imperial = imperial;
+    d->locale = kind == UNITS_PT ? &LOCALE_PT : &LOCALE_EN;
     int rc = units_add_base(d);
-    if (rc == 0) rc = units_add_general(d);
-    if (rc == 0) rc = imperial ? units_add_imperial(d) : units_add_us(d);
+    if (rc == 0 && kind == UNITS_PT) rc = units_add_portuguese(d);
+    if (rc == 0 && kind != UNITS_PT) rc = units_add_general(d);
+    if (rc == 0 && kind == UNITS_US) rc = units_add_us(d);
+    if (rc == 0 && kind == UNITS_IMPERIAL) rc = units_add_imperial(d);
     if (rc != 0) {
         units_data_free(d);
         ll_set_error(err, errsz, "cannot initialize unit conversion patterns");
@@ -1171,22 +1256,29 @@ static int add_units_rule(ll_language *lang, const char *id, int imperial, char 
         ll_set_error(err, errsz, "cannot compile unit conversion patterns");
         return -1;
     }
-    if (ll_native_add_rule(
-            lang, id, "Suggests or checks conversion of units to their metric equivalents.", "STYLE",
-            "Style", "style", "https://languagetool.org/insights/post/imperial-metric-system/", 0,
-            1, units_match, NULL, d, units_data_free, err, errsz) != 0)
-        return -1;
-    return 0;
+    return ll_native_add_rule(lang, id, name, "STYLE", cat_name, "style", url, 0, picky,
+                              units_match, NULL, d, units_data_free, err, errsz);
 }
 
 int ll_units_native_rules_init(ll_language *lang, const char *lang_code, const char *data_dir,
                                char *err, size_t errsz) {
     (void)data_dir;
     if (!lang || !lang_code) return 0;
+    static const char *const en_name =
+        "Suggests or checks conversion of units to their metric equivalents.";
+    static const char *const en_url =
+        "https://languagetool.org/insights/post/imperial-metric-system/";
+    if (ll_is_portuguese_code(lang_code))
+        return add_units_rule(lang, "UNIDADES_METRICAS", UNITS_PT,
+                              "Sugere ou verifica informações equivalentes à métrica de unidades "
+                              "de medida específicas.",
+                              ll_portuguese_category(lang_code, "STYLE"), NULL, 0, err, errsz);
     if (strcmp(lang_code, "en") == 0 || strcmp(lang_code, "en-US") == 0)
-        return add_units_rule(lang, "METRIC_UNITS_EN_US", 0, err, errsz);
+        return add_units_rule(lang, "METRIC_UNITS_EN_US", UNITS_US, en_name, "Style", en_url, 1,
+                              err, errsz);
     if (strcmp(lang_code, "en-GB") == 0 || strcmp(lang_code, "en-AU") == 0 ||
         strcmp(lang_code, "en-CA") == 0 || strcmp(lang_code, "en-NZ") == 0)
-        return add_units_rule(lang, "METRIC_UNITS_EN_IMPERIAL", 1, err, errsz);
+        return add_units_rule(lang, "METRIC_UNITS_EN_IMPERIAL", UNITS_IMPERIAL, en_name, "Style",
+                              en_url, 1, err, errsz);
     return 0;
 }

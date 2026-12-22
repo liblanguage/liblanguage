@@ -86,7 +86,7 @@ $ ./build/ll-data compile data/es --out /tmp/packonly-es
 $ ./build/ll-conformance --data-dir /tmp/packonly-es
 ```
 
-All eight language packs pass their complete conformance suites when loaded from pack-only directories:
+All eleven language packs give the same conformance results when loaded from packs:
 
 | Language | Rules | Examples | Result |
 |---|---:|---:|---|
@@ -98,6 +98,12 @@ All eight language packs pass their complete conformance suites when loaded from
 | English (`en`, includes main `style.xml` and `en-US` extras) | 6162 | 23381 | 23381/23381 (100%) |
 | Romanian (`ro`) | 457 | 1154 | 1154/1154 (100%) |
 | French (`fr`, includes main `style.xml` and global disambiguation) | 6984 | 17873 | 17873/17873 (100%) |
+| Asturian (`ast`) | 71 | 125 | 125/125 (100%) |
+| Breton (`br`) | 675 | 1834 | 1834/1834 (100%) |
+| Portuguese (`pt`; includes `style.xml`) | 2983 | 7422 | 7422/7422 (100%) |
+| Portuguese (`pt-PT`) | 3393 | 8350 | 8350/8350 (100%) |
+| Portuguese (`pt-BR`) | 3147 | 7658 | 7657/7658 (one upstream example expects pt-PT spelling) |
+| Portuguese (`pt-AO`, `pt-MZ`) | 2996 | 7440 | 7440/7440 (100%) |
 
 The unit test suite also builds a tiny grammar/disambiguation pack, round-trips it, checks corruption rejection, and loads a pack-only Galician data directory through the public API.
 

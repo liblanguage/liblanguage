@@ -45,6 +45,12 @@ static const char *default_text(const char *lang) {
         return "Nu har hunden hunden aldrig gået så meget.";
     if (strcmp(lang, "sk") == 0)
         return "Toto je (\"test\").";
+    if (strcmp(lang, "ast") == 0)
+        return "¿Tas avecáu con los correutores gramaticales?";
+    if (strcmp(lang, "br") == 0)
+        return "Pe implijit an frazenn-mañ gant meur a fazioù yezhadurel enni.";
+    if (strncmp(lang, "pt", 2) == 0)
+        return "Isto é uma características sua, e os os textos tem erros de ortografía.";
     return "La semana pasada no vino nadie a la reunión, pero los participantes que asistieron "
            "estaban muy contentos con los resultados obtenidos y decidieron continuar con el proyecto.";
 }

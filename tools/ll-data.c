@@ -744,6 +744,11 @@ static int cmd_bundle(int argc, char **argv) {
                     }
                     free(host_xml);
                 }
+                /* External entity files are only read by the XML loaders. */
+                if (have_gp && have_dp)
+                    for (size_t i = 0; i < snapshot_n; i++)
+                        if (names_snap[i] && strncmp(names_snap[i], "entities/", 9) == 0)
+                            bundle_remove(items, &n, names_snap[i]);
                 for (size_t i = 0; i < snapshot_n; i++) free(names_snap[i]);
                 free(names_snap);
             }

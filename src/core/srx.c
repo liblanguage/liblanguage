@@ -29,6 +29,7 @@ typedef struct {
 } srx_lang_flat;
 
 struct ll_srx {
+    unsigned regex_flags;
     ll_regex_pool pool;
     srx_lang_flat flat;
     int loaded;
@@ -88,8 +89,7 @@ static ll_regex *srx_compile(ll_srx *srx, const char *pattern, char *err, size_t
     char *conv = convert_java_unicode_escapes(pattern ? pattern : "");
     if (!conv) return NULL;
     ll_regex *re = NULL;
-    if (ll_regex_compile_flags(&srx->pool, conv, 0, 0, LL_REGEX_ASCII_BOUNDARY, &re,
-                               err, errsz) != 0) {
+    if (ll_regex_compile_flags(&srx->pool, conv, 0, 0, srx->regex_flags, &re, err, errsz) != 0) {
         free(conv);
         return NULL;
     }
@@ -132,6 +132,11 @@ static int xml_attr_is(const ll_mini_xml_node *node, const char *name, const cha
 }
 
 ll_srx *ll_srx_load(const char *path, const char *lang_code, char *err, size_t errsz) {
+    return ll_srx_load_flags(path, lang_code, LL_REGEX_ASCII_BOUNDARY, err, errsz);
+}
+
+ll_srx *ll_srx_load_flags(const char *path, const char *lang_code, unsigned regex_flags, char *err,
+                          size_t errsz) {
     char *content = NULL;
     size_t content_len = 0;
     if (ll_read_file(path, &content, &content_len, err, errsz) != 0) return NULL;
@@ -148,6 +153,7 @@ ll_srx *ll_srx_load(const char *path, const char *lang_code, char *err, size_t e
         ll_set_error(err, errsz, "out of memory");
         return NULL;
     }
+    srx->regex_flags = regex_flags;
     const ll_mini_xml_node *root = doc;
     const ll_mini_xml_node *header = ll_mini_xml_child(root, "header");
     int cascade = 1;

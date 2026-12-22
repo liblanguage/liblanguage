@@ -1,0 +1,369 @@
+{
+  "language": "pt-BR",
+  "corpus": "pt-BR.txt",
+  "matches": [
+    {
+      "rule": "SPACE_AFTER_PUNCTUATION[1]",
+      "from": 19,
+      "to": 22,
+      "text": "...",
+      "suggestions": [
+        "… "
+      ],
+      "message": "Coloque um espaço depois das reticências",
+      "short": ""
+    },
+    {
+      "rule": "GENERAL_GENDER_AGREEMENT_ERRORS[5]",
+      "from": 35,
+      "to": 45,
+      "text": "esta texto",
+      "suggestions": [
+        "este texto",
+        "esta, texto",
+        "esta – texto",
+        "esta de texto"
+      ],
+      "message": "Possível erro de concordância.",
+      "short": ""
+    },
+    {
+      "rule": "AFIM_DE",
+      "from": 47,
+      "to": 54,
+      "text": "afim de",
+      "suggestions": [
+        "semelhante a",
+        "de modo a",
+        "para",
+        "a fim de"
+      ],
+      "message": "Pretende dizer \"a fim de\"? Esta expressão pode ser interpretada de forma informal. Considere alternativas.",
+      "short": ""
+    },
+    {
+      "rule": "PORTUGUESE_WORD_REPEAT_RULE",
+      "from": 70,
+      "to": 77,
+      "text": "dos dos",
+      "suggestions": [
+        "dos"
+      ],
+      "message": "Possível erro de escrita: você repetiu uma palavra",
+      "short": "Repetição de palavra"
+    },
+    {
+      "rule": "TAL_VEZ",
+      "from": 131,
+      "to": 138,
+      "text": "tal vez",
+      "suggestions": [
+        "talvez"
+      ],
+      "message": "Substitua por talvez.",
+      "short": ""
+    },
+    {
+      "rule": "GENERAL_NUMBER_AGREEMENT_ERRORS[1]",
+      "from": 159,
+      "to": 168,
+      "text": "seus erro",
+      "suggestions": [
+        "seu erro",
+        "seus erros",
+        "seus, erro"
+      ],
+      "message": "Possível erro de concordância de número.",
+      "short": ""
+    },
+    {
+      "rule": "GENERAL_VERB_AGREEMENT_ERRORS[6]",
+      "from": 170,
+      "to": 182,
+      "text": "Nós prometo",
+      "suggestions": [
+        "Nós prometemos",
+        "Nos prometo"
+      ],
+      "message": "Possível erro de concordância verbal.",
+      "short": ""
+    },
+    {
+      "rule": "PHRASE_REPETITION[2]",
+      "from": 206,
+      "to": 229,
+      "text": "mesmo texto mesmo texto",
+      "suggestions": [
+        "mesmo texto"
+      ],
+      "message": "Este segmento está duplicado. Talvez queira, apenas, dizer mesmo texto.",
+      "short": "Segmento duplicado"
+    },
+    {
+      "rule": "GENTILICOS_LINGUAS",
+      "from": 233,
+      "to": 243,
+      "text": "Português",
+      "suggestions": [
+        "português"
+      ],
+      "message": "Os gentílicos e línguas são escritos em minúsculas.",
+      "short": ""
+    },
+    {
+      "rule": "PARONYM_ANALISE_363[304]",
+      "from": 262,
+      "to": 271,
+      "text": "a analise",
+      "suggestions": [
+        "a análise"
+      ],
+      "message": "Quando escrita sem acento, esta palavra é um verbo. Se pretende referir-se a um substantivo ou adjetivo, deve utilizar a forma acentuada.",
+      "short": "Possível erro de acentuação"
+    },
+    {
+      "rule": "DOUBLE_PUNCTUATION",
+      "from": 286,
+      "to": 288,
+      "text": "..",
+      "suggestions": [
+        ".",
+        "…"
+      ],
+      "message": "Dois pontos consecutivos",
+      "short": "Dois pontos consecutivos"
+    },
+    {
+      "rule": "PT_DATE_WEEKDAY[1]",
+      "from": 344,
+      "to": 359,
+      "text": "sexta-feira, 26",
+      "suggestions": [
+        "terça-feira, 26",
+        "sexta-feira, 29"
+      ],
+      "message": "Esta data não é sexta-feira, é terça-feira.",
+      "short": ""
+    },
+    {
+      "rule": "GENERAL_NUMBER_AGREEMENT_ERRORS[5]",
+      "from": 387,
+      "to": 407,
+      "text": "uma características",
+      "suggestions": [
+        "uma característica",
+        "umas características",
+        "uma, características",
+        "uma das características",
+        "uma-características"
+      ],
+      "message": "Possível erro de concordância de número.",
+      "short": ""
+    },
+    {
+      "rule": "PT_BR_SIMPLE_REPLACE_AUTOCARRO",
+      "from": 420,
+      "to": 429,
+      "text": "autocarro",
+      "suggestions": [
+        "ônibus"
+      ],
+      "message": "\"autocarro\" é uma expressão usada sobretudo em Portugal. No português brasileiro diz-se <suggestion>ônibus</suggestion>",
+      "short": "Palavra do português de Portugal"
+    },
+    {
+      "rule": "PT_BR_SIMPLE_REPLACE_DESPORTO",
+      "from": 476,
+      "to": 484,
+      "text": "desporto",
+      "suggestions": [
+        "esporte"
+      ],
+      "message": "\"desporto\" é uma expressão usada sobretudo em Portugal. No português brasileiro diz-se <suggestion>esporte</suggestion>",
+      "short": "Palavra do português de Portugal"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_PT_BR",
+      "from": 488,
+      "to": 495,
+      "text": "familia",
+      "suggestions": [
+        "família",
+        "famílias",
+        "familiar",
+        "manilha",
+        "familial",
+        "afamilia",
+        "afamiliá",
+        "camilha",
+        "canilha",
+        "famaliá",
+        "lanilha",
+        "ranilha",
+        "ranília"
+      ],
+      "message": "Encontrado possível erro de ortografia.",
+      "short": "Erro ortográfico"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_PT_BR_DIALECT",
+      "from": 514,
+      "to": 522,
+      "text": "detetada",
+      "suggestions": [
+        "detectada"
+      ],
+      "message": "Possível erro de ortografia: esta é a grafia utilizada no português europeu.",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_PT_BR_DIALECT",
+      "from": 550,
+      "to": 557,
+      "text": "amámos",
+      "suggestions": [
+        "amamos"
+      ],
+      "message": "No Brasil, o pretérito perfeito da primeira pessoa do plural escreve-se sem acento.",
+      "short": ""
+    },
+    {
+      "rule": "PT_WORD_COHERENCY",
+      "from": 610,
+      "to": 619,
+      "text": "duradoiro",
+      "suggestions": [
+        "duradouro"
+      ],
+      "message": "Não deve utilizar formas distintas de palavras com dupla grafia no mesmo texto. Escolha entre 'duradoiro' e 'duradouro'.",
+      "short": ""
+    },
+    {
+      "rule": "COLOCAÇÃO_ADVÉRBIO",
+      "from": 620,
+      "to": 648,
+      "text": "dificilmente será esquecido",
+      "suggestions": [
+        "será dificilmente esquecido"
+      ],
+      "message": "Para conferir mais clareza ao seu texto, prefira mover o advérbio.",
+      "short": ""
+    },
+    {
+      "rule": "PORTUGUESE_WRONG_WORD_IN_CONTEXT_INFRINGIU_INFLIGIU",
+      "from": 661,
+      "to": 670,
+      "text": "infringiu",
+      "suggestions": [
+        "infligiu"
+      ],
+      "message": "Considere <suggestion>infligiu</suggestion>, i.e. aplicar, em vez de 'infringiu', i.e. transgredir?",
+      "short": "Possível confusão de termos. Verifique."
+    },
+    {
+      "rule": "PT_BARBARISMS_REPLACE_CURRICULUM_VITAE",
+      "from": 699,
+      "to": 715,
+      "text": "curriculum vitae",
+      "suggestions": [
+        "currículo"
+      ],
+      "message": "\"curriculum vitae\" é um estrangeirismo. É preferível dizer <suggestion>currículo</suggestion>.",
+      "short": "Estrangeirismo"
+    },
+    {
+      "rule": "UNIDADES_METRICAS",
+      "from": 729,
+      "to": 738,
+      "text": "10 milhas",
+      "suggestions": [
+        "10 milhas (aprox. 16 km)",
+        "10 milhas (16,09 km)",
+        "10 milhas (aprox. 16 quilômetros)",
+        "10 milhas (16,09 quilômetros)",
+        "10 milhas (aprox. 16.093 m)",
+        "10 milhas (16.093,44 m)"
+      ],
+      "message": "Deseja adicionar automaticamente uma conversão ao sistema métrico?",
+      "short": "Adicionar conversão ao sistema métrico?"
+    },
+    {
+      "rule": "UNIDADES_METRICAS",
+      "from": 758,
+      "to": 776,
+      "text": "10 pés (3 metros)",
+      "suggestions": [
+        "10 pés (aprox. 3 m)",
+        "10 pés (3,05 m)",
+        "10 pés (aprox. 3 metros)",
+        "10 pés (3,05 metros)",
+        "10 pés (aprox. 305 cm)",
+        "10 pés (304,8 cm)"
+      ],
+      "message": "Esta conversão não parece estar precisa. Gostaria de corrigi-la?",
+      "short": "Conversão incorreta. Corrigir?"
+    },
+    {
+      "rule": "PORTUGUESE_WORD_REPEAT_BEGINNING_RULE",
+      "from": 807,
+      "to": 812,
+      "text": "Além",
+      "suggestions": [],
+      "message": "Duas frases seguidas começam com o mesmo advérbio. Considere reformular a frase ou use um dicionário para encontrar um sinônimo.",
+      "short": "Duas frases seguidas começam com o mesmo advérbio."
+    },
+    {
+      "rule": "SPACE_BEFORE_PUNCTUATION2[1]",
+      "from": 843,
+      "to": 850,
+      "text": "café ,",
+      "suggestions": [
+        "café,"
+      ],
+      "message": "Remova o espaço antes deste sinal de pontuação.",
+      "short": ""
+    },
+    {
+      "rule": "PT_COLOUR_HYPHENATION_AZUL_MARINHO",
+      "from": 881,
+      "to": 893,
+      "text": "azul marinho",
+      "suggestions": [
+        "azul-marinho"
+      ],
+      "message": "Nomes de cores são palavras compostas e devem ser hifenizados.",
+      "short": "Nomes de cores são palavras compostas."
+    },
+    {
+      "rule": "PT_COMPOUNDS_POST_REFORM_ULTRA_SOM",
+      "from": 899,
+      "to": 908,
+      "text": "ultra som",
+      "suggestions": [
+        "ultrassom"
+      ],
+      "message": "Esta palavra é composta por justaposição.",
+      "short": "Este conjunto forma uma palavra composta."
+    },
+    {
+      "rule": "CURRENCY_SPACE_BR",
+      "from": 972,
+      "to": 979,
+      "text": "R$45,00",
+      "suggestions": [
+        "R$ 45,00"
+      ],
+      "message": "Os símbolos monetários se separam do valor por um espaço.",
+      "short": "Adicionar um espaço"
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 1068,
+      "to": 1069,
+      "text": "(",
+      "suggestions": [],
+      "message": "Símbolo sem par: \")\" aparentemente está ausente",
+      "short": ""
+    }
+  ]
+}

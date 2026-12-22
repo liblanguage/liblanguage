@@ -5,7 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* English readability and overused-word style rules. */
+/* Readability (English, Portuguese), overused-word (English) and filler-word
+ * (Portuguese) style rules. */
 
 static int style_tok_is_sent_start(const ll_token *t) {
     if (!t) return 0;
@@ -79,9 +80,12 @@ static int style_is_paragraph_end(const char *text, ll_sentence *sentences, size
 /* ReadabilityRule                                                    */
 /* ------------------------------------------------------------------ */
 
+typedef enum { READABILITY_EN, READABILITY_PT } readability_lang;
+
 typedef struct {
     int too_easy;
     int level;
+    readability_lang lang;
 } readability_cfg;
 
 static int is_vowel_cp(uint32_t c) {
@@ -136,6 +140,65 @@ static int simple_syllables_count(const char *word) {
     return syllables <= 0 ? 1 : syllables;
 }
 
+/* PortugueseReadabilityRule.isVowel */
+static int is_vowel_pt(uint32_t c) {
+    if (is_vowel_cp(c)) return 1;
+    switch (c) {
+        case 0xE1: case 0xE9: case 0xED: case 0xF3: case 0xFA: case 0xE0: /* á é í ó ú à */
+        case 0xC1: case 0xC9: case 0xCD: case 0xD3: case 0xDA: case 0xC0:
+        case 0xE2: case 0xEA: case 0xF4: case 0xC2: case 0xCA: case 0xD4: /* â ê ô */
+        case 0xDC: /* Ü */
+            return 1;
+        default: return 0;
+    }
+}
+
+/* Vowels that form a diphthong when they precede c. */
+static int pt_is_diphthong(uint32_t prev, uint32_t c) {
+    static const struct {
+        uint32_t c;
+        uint32_t prev[8];
+    } pairs[] = {
+        {'a', {'e', 'i', 0xED, 'o', 'u', 0xFA}},
+        {'e', {'e', 'i', 0xED, 'o', 'a', 'u'}},
+        {'i', {'a', 'e', 'o', 'u', 0xE1, 0xE9}},
+        {0xED, {'a', 'e'}},
+        {'o', {'a', 0xE1, 'e', 0xE9, 'i', 0xED, 'u'}},
+        {'u', {'a', 0xE1, 'e', 0xE9, 'i', 'o'}},
+        {0xFA, {'a', 'e', 'o'}},
+    };
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        if (pairs[i].c != c) continue;
+        for (size_t k = 0; k < 8 && pairs[i].prev[k]; k++)
+            if (pairs[i].prev[k] == prev) return 1;
+    }
+    return 0;
+}
+
+static int syllables_count_pt(const char *word) {
+    if (!word || !*word) return 0;
+    int syllables = 0, last_double = 0;
+    uint32_t prev = 0;
+    for (const char *p = word; *p;) {
+        uint32_t c = 0;
+        size_t k = ll_utf8_decode(p, &c);
+        if (k == 0) break;
+        if (!is_vowel_pt(c)) {
+            last_double = 0;
+        } else if (p == word) {
+            syllables++;
+        } else if (!last_double && pt_is_diphthong(prev, c)) {
+            last_double = 1;
+        } else {
+            syllables++;
+            last_double = 0;
+        }
+        prev = c;
+        p += k;
+    }
+    return syllables == 0 ? 1 : syllables;
+}
+
 static int readability_level(double fre) {
     if (fre < 30) return 0;
     if (fre < 50) return 1;
@@ -172,7 +235,23 @@ static char *readability_message(int too_easy, int level) {
     return msg;
 }
 
-static double flesch_reading_ease(double asl, double asw) {
+static char *readability_message_pt(int too_easy, int level, double fre, double asl, double asw) {
+    static const char *const names[] = {"Muito complexo", "Complexo", "Moderadamente complexo",
+                                        "Meio-termo", "Moderadamente simples", "Simples",
+                                        "Muito simples"};
+    const char *few = too_easy ? "poucas" : "muitas";
+    char *msg = (char *)malloc(400);
+    if (!msg) return NULL;
+    snprintf(msg, 400,
+             "Legibilidade {FRE: %d, ASL: %d, ASW: %d}: O texto deste parágrafo é %s {Nível %d: "
+             "%s}. Tem %s palavras por frase e %s sílabas por palavra.",
+             (int)fre, (int)asl, (int)asw, too_easy ? "fácil" : "difícil", level, names[level],
+             few, few);
+    return msg;
+}
+
+static double flesch_reading_ease(readability_lang lang, double asl, double asw) {
+    if (lang == READABILITY_PT) return 206.84 - (1.02 * asl) - (60.0 * asw);
     return 206.835 - (1.015 * asl) - (84.6 * asw);
 }
 
@@ -199,17 +278,22 @@ static int readability_text_match(ll_language *lang, ll_rule *rule, const char *
             if (style_tok_is_sent_start(tok)) continue;
             if (style_str_is_nonword(tok->text)) continue;
             n_words++;
-            n_syllables += simple_syllables_count(tok->text ? tok->text : "");
+            const char *word = tok->text ? tok->text : "";
+            n_syllables += cfg->lang == READABILITY_PT ? syllables_count_pt(word)
+                                                       : simple_syllables_count(word);
         }
         if (style_is_paragraph_end(text, sentences, nsent, n)) {
             if (n_words >= 10) {
                 double asl = (double)n_words / (double)para_sentences;
                 double asw = (double)n_syllables / (double)n_words;
-                double fre = flesch_reading_ease(asl, asw);
+                double fre = flesch_reading_ease(cfg->lang, asl, asw);
                 int rlevel = readability_level(fre);
                 if ((cfg->too_easy && rlevel > cfg->level) ||
                     (!cfg->too_easy && rlevel < cfg->level)) {
-                    char *msg = readability_message(cfg->too_easy, rlevel);
+                    char *msg =
+                        cfg->lang == READABILITY_PT
+                            ? readability_message_pt(cfg->too_easy, rlevel, fre, asl, asw)
+                            : readability_message(cfg->too_easy, rlevel);
                     if (!msg) {
                         rc = -1;
                         break;
@@ -235,7 +319,7 @@ static int readability_text_match(ll_language *lang, ll_rule *rule, const char *
     if (rc == 0) {
         double asl = n_all_sentences ? (double)n_all_words / (double)n_all_sentences : 0.0;
         double asw = n_all_words ? (double)n_all_syllables / (double)n_all_words : 0.0;
-        double fre = flesch_reading_ease(asl, asw);
+        double fre = flesch_reading_ease(cfg->lang, asl, asw);
         int rlevel = readability_level(fre);
         int keep = (n_paragraph > 1 && cfg->too_easy && rlevel > cfg->level) ||
                    (!cfg->too_easy && rlevel < cfg->level);
@@ -412,10 +496,140 @@ static int add_style_rules(ll_language *lang, char *err, size_t errsz) {
     return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* AbstractFillerWordsRule (AbstractStatisticStyleRule)               */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    const char *message;
+    int min_percent;
+    const char *const *words; /* sorted by strcmp */
+    size_t n_words;
+    /* Optional AbstractFillerWordsRule.isException. */
+    int (*is_exception)(const ll_token *tokens, size_t i);
+} filler_cfg;
+
+/* PortugueseFillerWordsRule */
+static const char *const PT_FILLER_WORDS[] = {
+    "abundante", "acrescentou", "acrescidamente", "adição", "agora", "ainda", "algo", "algum",
+    "alguma", "algumas", "alguns", "além", "aparecer", "aparentemente", "apenas", "apesar",
+    "aproximadamente", "assim", "atrás", "atualmente", "automaticamente", "bem", "bonito",
+    "certamente", "certo", "claramente", "claro", "completam", "completamente", "completo",
+    "comumente", "consequentemente", "consistentemente", "continuamente", "contra", "contraste",
+    "contudo", "cuidado", "curto", "dependendo", "depois", "desigual", "determinado", "deve",
+    "dever", "difícil", "direito", "dúvida", "embora", "enquanto", "entanto", "ergo", "especial",
+    "estranhamente", "eventualmente", "evidentemente", "expressar", "extremamente", "famoso",
+    "feio", "felizmente", "francamente", "frequentemente", "frequência", "fácil", "geralmente",
+    "graças", "impressionante", "impronunciável", "incomum", "indizível", "infelizmente",
+    "irrelevante", "irrelevantes", "justo", "já", "lento", "longo", "lugares", "maior", "mais",
+    "mas", "melhor", "mesmo", "muita", "muitas", "muito", "muitos", "múltipla", "nada", "natural",
+    "naturalmente", "natureza", "nehumas", "nenhum", "nenhuma", "nenhuns", "nomeadamente",
+    "normalmente", "novo", "nunca", "não", "número", "ocasionalmente", "outra", "outros", "para",
+    "parente", "particularmente", "pessoa", "pode", "poderia", "pois", "porque", "portanto",
+    "porém", "possivelmente", "possível", "pouca", "poucas", "pouco", "poucos", "precisas",
+    "principalmente", "provavelmente", "provável", "prático", "quaisquer", "qualquer", "quase",
+    "raramente", "razoavelmente", "realmente", "recentemente", "relativamente", "repente",
+    "rápido", "sempre", "sentida", "sentidas", "sentido", "sentidos", "senão", "siga",
+    "significativo", "sim", "simples", "simplesmente", "sobre", "sozinho", "suave", "suavemente",
+    "substancialmente", "suficientemente", "tipo", "toda", "todas", "todo", "todos", "tornar",
+    "tornaram", "tornou", "total", "totalmente", "tudo", "ultrajante", "velho", "verdade", "vez",
+    "vezes", "volta", "óbvio",
+};
+
+static int pt_filler_is_exception(const ll_token *tokens, size_t i) {
+    return strcmp(tokens[i].text, "mas") == 0 && i >= 1 && tokens[i - 1].text &&
+           strcmp(tokens[i - 1].text, ",") == 0;
+}
+
+static int cmp_word(const void *key, const void *item) {
+    return strcmp((const char *)key, *(const char *const *)item);
+}
+
+static int is_one_of(const char *s, const char *const *list) {
+    for (; *list; list++)
+        if (strcmp(s, *list) == 0) return 1;
+    return 0;
+}
+
+static int filler_text_match(ll_language *lang, ll_rule *rule, const char *text,
+                             ll_sentence *sentences, size_t nsent, ll_rule_match_vec *out) {
+    (void)text;
+    static const char *const opening[] = {"\"", "“", "„", "»", "«", NULL};
+    static const char *const ending[] = {"\"", "“", "”", "»", "«", NULL};
+    const filler_cfg *cfg = (const filler_cfg *)ll_native_rule_data(lang, rule);
+    if (!cfg || !sentences) return 0;
+    size_t words = 0, before = out->n;
+    int direct_speech = 0;
+    for (size_t si = 0; si < nsent; si++) {
+        const ll_token *tokens = sentences[si].tokens;
+        size_t nt = sentences[si].n_tokens;
+        for (size_t i = 1; i < nt; i++) {
+            const char *tok = tokens[i].text ? tokens[i].text : "";
+            if (!direct_speech && i + 1 < nt && is_one_of(tok, opening) &&
+                !tokens[i + 1].whitespace_before) {
+                direct_speech = 1;
+            } else if (direct_speech && i > 1 && is_one_of(tok, ending) &&
+                       !tokens[i].whitespace_before) {
+                direct_speech = 0;
+            } else if (!direct_speech && !style_str_is_nonword(tok)) {
+                words++;
+                if (bsearch(tok, cfg->words, cfg->n_words, sizeof(cfg->words[0]), cmp_word) &&
+                    !(cfg->is_exception && cfg->is_exception(tokens, i)) &&
+                    ll_native_push_match(out, rule, tokens[i].start, tokens[i].end, cfg->message,
+                                         "", NULL, 0) != 0)
+                    return -1;
+            }
+        }
+    }
+    if (words == 0 || (double)(out->n - before) * 100.0 / (double)words <= cfg->min_percent) {
+        /* Not frequent enough: drop the candidates. */
+        ll_rule_match_vec dropped = {0};
+        dropped.items = (ll_rule_match *)malloc((out->n - before + 1) * sizeof(*dropped.items));
+        if (!dropped.items) return -1;
+        dropped.n = dropped.cap = out->n - before;
+        if (dropped.n > 0)
+            memcpy(dropped.items, out->items + before, dropped.n * sizeof(*dropped.items));
+        out->n = before;
+        ll_rule_match_vec_free(&dropped);
+    }
+    return 0;
+}
+
+static int init_portuguese(ll_language *lang, const char *code, char *err, size_t errsz) {
+#define PT_FILLER(msg)                                                              \
+    {msg, 8, PT_FILLER_WORDS, sizeof(PT_FILLER_WORDS) / sizeof(PT_FILLER_WORDS[0]), \
+     pt_filler_is_exception}
+    static const filler_cfg filler_br =
+        PT_FILLER("A palavra é classificada como uma palavra de complementação. Delete-a se for "
+                  "possível");
+    static const filler_cfg filler_pt =
+        PT_FILLER("Esta palavra está classificada como de enchimento. Elimine-a se possível.");
+#undef PT_FILLER
+    static const readability_cfg easy = {1, 3, READABILITY_PT};
+    static const readability_cfg difficult = {0, 3, READABILITY_PT};
+    int brazil = strcmp(code, "pt-BR") == 0;
+    if (ll_native_add_rule(lang, "FILLER_WORDS_PT",
+                           brazil ? "Palavras de complementação" : "Palavras de enchimento",
+                           "CREATIVE_WRITING", ll_portuguese_category(code, "CREATIVE_WRITING"),
+                           "style", NULL, 1, 0, NULL, filler_text_match,
+                           (void *)(brazil ? &filler_br : &filler_pt), NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "READABILITY_RULE_SIMPLE_PT",
+                           "Legibilidade: texto demasiado simples", "TEXT_ANALYSIS",
+                           "Análise de Texto", "style", NULL, 1, 0, NULL, readability_text_match,
+                           (void *)&easy, NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "READABILITY_RULE_DIFFICULT_PT",
+                           "Legibilidade: texto demasiado complexo", "TEXT_ANALYSIS",
+                           "Análise de Texto", "style", NULL, 1, 0, NULL, readability_text_match,
+                           (void *)&difficult, NULL, err, errsz) != 0)
+        return -1;
+    return 0;
+}
+
 int ll_style_native_rules_init(ll_language *lang, const char *lang_code, const char *data_dir,
                                char *err, size_t errsz) {
     (void)data_dir;
     if (!lang || !lang_code) return 0;
+    if (ll_is_portuguese_code(lang_code)) return init_portuguese(lang, lang_code, err, errsz);
     if (strncmp(lang_code, "en", 2) == 0 && (lang_code[2] == '\0' || lang_code[2] == '-'))
         return add_style_rules(lang, err, errsz);
     return 0;

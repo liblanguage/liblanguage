@@ -482,7 +482,7 @@ static int spelling_get_freq(const ll_spelling_rule *sr, const char *word) {
     return ll_speller_get_frequency(sr->lang->speller, word);
 }
 
-static void spelling_get_rule_matches(ll_spelling_rule *sr, const char *word,
+static void spelling_collect_match(ll_spelling_rule *sr, const char *word,
                                       size_t start, size_t end, ll_token *tokens,
                                       size_t n_tokens, size_t idx,
                                       ll_rule_match_vec *out) {
@@ -788,6 +788,59 @@ static void spelling_get_rule_matches(ll_spelling_rule *sr, const char *word,
     free(rm);
 }
 
+static void spelling_get_rule_matches(ll_spelling_rule *sr, const char *word,
+                                      size_t start, size_t end, ll_token *tokens,
+                                      size_t n_tokens, size_t idx,
+                                      ll_rule_match_vec *out) {
+    if (!sr->hooks || !sr->hooks->review_match) {
+        spelling_collect_match(sr, word, start, end, tokens, n_tokens, idx, out);
+        return;
+    }
+    /* A match can take the place of the one of the previous word, so the count
+     * alone does not tell whether there is a new one. */
+    size_t before = out->n;
+    size_t last_from = before > 0 ? out->items[before - 1].from : 0;
+    size_t last_to = before > 0 ? out->items[before - 1].to : 0;
+    spelling_collect_match(sr, word, start, end, tokens, n_tokens, idx, out);
+    if (out->n == 0) return;
+    ll_rule_match *last = &out->items[out->n - 1];
+    if (out->n <= before && last->from == last_from && last->to == last_to) return;
+    if (!sr->hooks->review_match(sr->lang, &tokens[idx], word, last)) {
+        spelling_match_free(last);
+        out->n--;
+    }
+}
+
+/* MorfologikSpellerRule with tokenizingPattern() "-": every hyphen-separated
+ * part is checked on its own. Offsets are mapped through the source text, since
+ * token text may use a different apostrophe than the source. */
+static void spelling_match_hyphen_parts(ll_spelling_rule *sr, const char *word, size_t start,
+                                        ll_token *tokens, size_t n_tokens, size_t idx,
+                                        const char *text, ll_rule_match_vec *out) {
+    const char *part = word;
+    size_t part_start = start, src = start;
+    for (const char *p = word;; ) {
+        if (*p == '-' || *p == '\0') {
+            char *w = strndup(part, (size_t)(p - part));
+            if (!w) return;
+            if (*w) spelling_get_rule_matches(sr, w, part_start, src, tokens, n_tokens, idx, out);
+            free(w);
+            if (*p == '\0') return;
+            p++;
+            src++;
+            part = p;
+            part_start = src;
+            continue;
+        }
+        uint32_t cp;
+        size_t n = ll_utf8_decode(p, &cp);
+        size_t sn = ll_utf8_decode(text + src, &cp);
+        if (n == 0 || sn == 0) return;
+        p += n;
+        src += sn;
+    }
+}
+
 int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tokens,
                                const char *text, ll_rule_match_vec *out) {
     memset(out, 0, sizeof(*out));
@@ -809,14 +862,16 @@ int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tok
                                : token->text;
         size_t start = token->start;
         size_t end = token->end > start ? token->end : start + strlen(word);
-        spelling_get_rule_matches(sr, word, start, end, tokens, n_tokens, i, out);
+        if (sr->hooks && sr->hooks->split_on_hyphen && text && strchr(word, '-'))
+            spelling_match_hyphen_parts(sr, word, start, tokens, n_tokens, i, text, out);
+        else
+            spelling_get_rule_matches(sr, word, start, end, tokens, n_tokens, i, out);
         if (is_first_word && out->n > 0 && i < n_tokens - 1) {
             spelling_capitalize_first_match_suggestions(&out->items[0]);
         }
         if (i > 0 && is_first_word && !spelling_is_punctuation_mark(token->text))
             is_first_word = 0;
         (void)before_n;
-        (void)text;
     }
     return 0;
 }
@@ -921,6 +976,13 @@ int ll_spelling_check_word(ll_language *lang, const char *word) {
     if (!sr) return ll_speller_is_misspelled(lang->speller, word);
     if (spelling_prohibited(sr, word)) return 1;
     if (spelling_ignored_nocase(sr, word)) return 0;
+    const char *hyphen = strchr(word, '-');
+    if (hyphen && sr->hooks && sr->hooks->split_on_hyphen) {
+        char *first = strndup(word, (size_t)(hyphen - word));
+        int bad = first && ll_spelling_check_word(lang, first);
+        free(first);
+        return bad || ll_spelling_check_word(lang, hyphen + 1);
+    }
     return spelling_is_misspelled_word(sr, word);
 }
 

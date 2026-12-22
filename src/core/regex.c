@@ -892,6 +892,7 @@ static char *normalize_java_regex(const char *pattern, int ascii_boundary) {
     char *out = (char *)malloc(cap);
     if (!out) return NULL;
     int in_class = 0;
+    int class_union = 0; /* open nested classes: Java [a[bc]] is [abc] */
     int uflag = 0; /* Java UNICODE_CHARACTER_CLASS, off by default */
     unsigned char ustack[256];
     size_t usp = 0;
@@ -1059,6 +1060,17 @@ static char *normalize_java_regex(const char *pattern, int ascii_boundary) {
             }
             continue;
         }
+        if (pattern[i] == '[' && in_class && pattern[i + 1] != '^' && pattern[i + 1] != ':' &&
+            find_java_class_end(pattern, len, i)) {
+            class_union++;
+            i++;
+            continue;
+        }
+        if (pattern[i] == ']' && in_class && class_union > 0) {
+            class_union--;
+            i++;
+            continue;
+        }
         if (pattern[i] == ']' && in_class) {
             in_class = 0;
             if (o + 2 >= cap) { cap *= 2; out = (char *)realloc(out, cap); if (!out) return NULL; }
@@ -1182,6 +1194,137 @@ static char *normalize_java_regex(const char *pattern, int ascii_boundary) {
     return out;
 }
 
+/* End of the regex item (escape, class, group or character) starting at i. */
+static size_t re_item_end(const char *p, size_t len, size_t i) {
+    if (p[i] == '\\') return i + 2 < len ? i + 2 : len;
+    if (p[i] == '[') {
+        size_t j = i + 1;
+        if (j < len && p[j] == '^') j++;
+        if (j < len && p[j] == ']') j++;
+        while (j < len && p[j] != ']') j += p[j] == '\\' ? 2 : 1;
+        return j < len ? j + 1 : len;
+    }
+    if (p[i] == '(') {
+        size_t j = i + 1;
+        while (j < len && p[j] != ')') j = re_item_end(p, len, j);
+        return j < len ? j + 1 : len;
+    }
+    return i + 1;
+}
+
+static int re_count_captures(const char *p) {
+    int n = 0;
+    size_t len = strlen(p);
+    for (size_t i = 0; i < len;) {
+        if (p[i] == '(') {
+            if (p[i + 1] != '?' && p[i + 1] != '*') n++;
+            i++;
+        } else {
+            i = re_item_end(p, len, i);
+        }
+    }
+    return n;
+}
+
+/* Splits p[start, end) in two at the "|" closest to the middle, going into the
+ * largest group when there is none. The text up to *cut stays in the first
+ * half and the text after it in the second one; both keep what surrounds the
+ * group, [*open, *close). Fails if something before the group could match in
+ * several ways, since the order of preference would change. */
+static int re_find_split(const char *p, size_t start, size_t end, size_t *open, size_t *cut, size_t *close) {
+    size_t mid = start + (end - start) / 2, best = 0, group = 0, group_end = 0;
+    int deterministic = 1, group_ok = 0;
+    for (size_t i = start; i < end;) {
+        size_t next = re_item_end(p, end, i);
+        if (p[i] == '|') {
+            if (!best || (i > mid ? i - mid : mid - i) < (best > mid ? best - mid : mid - best)) best = i;
+        } else if (p[i] == '*' || p[i] == '+' || p[i] == '?' || p[i] == '{') {
+            if (group_end == i) group_ok = 0; /* the group is quantified */
+            deterministic = 0;
+        } else if (p[i] == '(') {
+            int around = i + 2 < end && p[i + 1] == '?' && strchr("=!<", p[i + 2]);
+            if (!around) {
+                if (next - i > group_end - group) {
+                    group = i;
+                    group_end = next;
+                    group_ok = deterministic;
+                }
+                deterministic = 0;
+            }
+        }
+        i = next;
+    }
+    if (best) {
+        *open = start;
+        *cut = best;
+        *close = end;
+        return 0;
+    }
+    if (!group_end || !group_ok) return -1;
+    size_t inner = group + 1;
+    if (p[inner] == '?') {
+        if (p[inner + 1] != ':') return -1;
+        inner += 2;
+    }
+    return re_find_split(p, inner, group_end - 1, open, cut, close);
+}
+
+static ll_regex *compile_split(ll_regex_pool *pool, const char *pat, uint32_t options, int depth) {
+    int errcode = 0;
+    PCRE2_SIZE erroffset = 0;
+    pcre2_code *code = pcre2_compile((PCRE2_SPTR)pat, PCRE2_ZERO_TERMINATED, options, &errcode, &erroffset, NULL);
+    if (code) {
+        ll_regex *re = (ll_regex *)calloc(1, sizeof(ll_regex));
+        if (!re) {
+            pcre2_code_free(code);
+            return NULL;
+        }
+        re->code = code;
+        pcre2_pattern_info(code, PCRE2_INFO_CAPTURECOUNT, &re->capture_count);
+        pool_add(pool, re);
+        return re;
+    }
+    size_t len = strlen(pat), open, cut, close;
+    if (errcode != PCRE2_ERROR_PATTERN_TOO_LARGE || depth > 12 ||
+        re_find_split(pat, 0, len, &open, &cut, &close) != 0)
+        return NULL;
+    char *a = (char *)malloc(len + 1), *b = (char *)malloc(len + 1);
+    ll_regex *first = NULL, *second = NULL;
+    if (a && b) {
+        memcpy(a, pat, cut);
+        memcpy(a + cut, pat + close, len - close + 1);
+        memcpy(b, pat, open);
+        memcpy(b + open, pat + cut + 1, len - cut);
+        int n = re_count_captures(pat);
+        if (re_count_captures(a) == n && re_count_captures(b) == n &&
+            (first = compile_split(pool, a, options, depth + 1)) != NULL)
+            second = compile_split(pool, b, options, depth + 1);
+    }
+    free(a);
+    free(b);
+    if (!second) return NULL;
+    ll_regex *last = first;
+    while (last->next) last = last->next;
+    last->next = second;
+    return first;
+}
+
+int ll_regex_search(const ll_regex *re, const char *s, size_t len, size_t pos, pcre2_match_data *md) {
+    const ll_regex *best = NULL;
+    PCRE2_SIZE best_start = 0;
+    int rc = PCRE2_ERROR_NOMATCH;
+    for (const ll_regex *r = re; r; r = r->next) {
+        rc = pcre2_match(r->code, (PCRE2_SPTR)s, len, pos, 0, md, NULL);
+        if (!re->next) return rc;
+        PCRE2_SIZE start = pcre2_get_ovector_pointer(md)[0];
+        if (rc >= 0 && (!best || start < best_start)) {
+            best = r;
+            best_start = start;
+        }
+    }
+    return best ? pcre2_match(best->code, (PCRE2_SPTR)s, len, pos, 0, md, NULL) : PCRE2_ERROR_NOMATCH;
+}
+
 int ll_regex_compile(ll_regex_pool *pool, const char *pattern, int case_insensitive,
                      int full_match, ll_regex **out, char *err, size_t errsz) {
     return ll_regex_compile_flags(pool, pattern, case_insensitive, full_match, 0, out, err,
@@ -1255,6 +1398,12 @@ int ll_regex_compile_flags(ll_regex_pool *pool, const char *pattern, int case_in
             } else {
                 ll_fast_re_free(fr);
             }
+        }
+        if (errcode == PCRE2_ERROR_PATTERN_TOO_LARGE && (flags & LL_REGEX_SPLIT) &&
+            (*out = compile_split(pool, use, options, 0)) != NULL) {
+            free(norm);
+            free(wrapped);
+            return 0;
         }
         PCRE2_UCHAR msg[256];
         pcre2_get_error_message(errcode, msg, sizeof(msg));

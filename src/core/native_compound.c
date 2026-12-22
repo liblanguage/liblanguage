@@ -7,9 +7,10 @@
 #include <string.h>
 
 /* Native AbstractCompoundRule: ES_COMPOUNDS, EN_COMPOUNDS, SK_COMPOUNDS,
- * RO_COMPOUND. */
+ * RO_COMPOUND, PT_COMPOUNDS_POST_REFORM, PT_COMPOUNDS_PRE_REFORM and
+ * PT_COLOUR_HYPHENATION. */
 
-typedef enum { COMP_ES, COMP_EN, COMP_SK, COMP_RO, COMP_FR } compound_kind;
+typedef enum { COMP_ES, COMP_EN, COMP_SK, COMP_RO, COMP_FR, COMP_PT, COMP_PT_POST } compound_kind;
 
 static int comp_tok_is_sent_start(const ll_token *t) {
     if (!t) return 0;
@@ -246,7 +247,14 @@ static int compound_is_not_all_upper(const char *str) {
     return 1;
 }
 
-static char *merge_compound(const char *str, int uncap_mid) {
+/* Portuguese orthographic reform: a vowel followed by r/s doubles the letter
+ * ("ultra som" -> "ultrassom"); both parts need at least two characters. */
+static int pt_doubles_letter(const char *prev, size_t prev_len, const char *part, size_t len) {
+    if (len < 2 || !strchr("rsRS", part[0])) return 0;
+    return prev_len >= 2 && strchr("aeiouAEIOU", prev[prev_len - 1]) != NULL;
+}
+
+static char *merge_compound(const char *str, int uncap_mid, int pt_doubling) {
     size_t len = strlen(str);
     char *tmp = (char *)malloc(len + 1);
     if (!tmp) return NULL;
@@ -254,7 +262,7 @@ static char *merge_compound(const char *str, int uncap_mid) {
     for (size_t i = 0; i < len; i++)
         tmp[t++] = str[i] == '-' ? ' ' : str[i];
     tmp[t] = '\0';
-    char *out = (char *)malloc(len + 1);
+    char *out = (char *)malloc(2 * len + 1);
     if (!out) {
         free(tmp);
         return NULL;
@@ -262,11 +270,18 @@ static char *merge_compound(const char *str, int uncap_mid) {
     size_t o = 0;
     const char *p = tmp;
     int first = 1;
+    const char *prev = "";
+    size_t prev_len = 0;
     while (*p) {
         const char *sp = strchr(p, ' ');
         size_t l = sp ? (size_t)(sp - p) : strlen(p);
         if (l > 0) {
-            if (first) {
+            if (!first && pt_doubling && pt_doubles_letter(prev, prev_len, p, l)) {
+                /* The added letter is the one that uncapitalizing affects. */
+                out[o++] = uncap_mid && p[0] < 'a' ? (char)(p[0] + ('a' - 'A')) : p[0];
+                memcpy(out + o, p, l);
+                o += l;
+            } else if (first) {
                 memcpy(out + o, p, l);
                 o += l;
                 first = 0;
@@ -287,6 +302,8 @@ static char *merge_compound(const char *str, int uncap_mid) {
                 o += l;
             }
         }
+        prev = p;
+        prev_len = l;
         if (!sp) break;
         p = sp + 1;
     }
@@ -487,7 +504,7 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
                         break;
                     }
                 }
-                char *m = merge_compound(orig_string, uncap);
+                char *m = merge_compound(orig_string, uncap, d->kind == COMP_PT_POST);
                 if (m) {
                     if (n_repl < 2) repl[n_repl++] = m;
                     else free(m);
@@ -498,7 +515,8 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
             {
                 const char *sp = strchr(string_to_check, ' ');
                 size_t fl = sp ? (size_t)(sp - string_to_check) : strlen(string_to_check);
-                if (fl == 1) {
+                uint32_t cp = 0;
+                if (fl > 0 && ll_utf8_decode(string_to_check, &cp) == fl) {
                     for (size_t q = 0; q < n_repl; q++) free(repl[q]);
                     n_repl = 0;
                     size_t ol = strlen(orig_string);
@@ -557,7 +575,7 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
             size_t start_pos = first_match_tok ? first_match_tok->start : 0;
             size_t end_pos = atr ? atr->end : start_pos;
             char *rid = NULL;
-            int use_sub_ids = (d->kind == COMP_ES || d->kind == COMP_EN || d->kind == COMP_FR);
+            int use_sub_ids = (d->kind != COMP_SK && d->kind != COMP_RO);
             if (use_sub_ids) {
                 size_t rl = strlen(rule->id) + strlen(string_to_check) + 2;
                 char *tmp = (char *)malloc(rl);
@@ -642,9 +660,38 @@ static int add_compound(ll_language *lang, const char *data_dir, const char *id,
     return 0;
 }
 
+static int init_portuguese(ll_language *lang, const char *code, const char *data_dir, char *err,
+                           size_t errsz) {
+    static const char *const url =
+        "https://pt.wikipedia.org/wiki/"
+        "Lista_das_alterações_previstas_pelo_acordo_ortográfico_de_1990";
+    static const char *const hyphen = "Esta palavra é hifenizada.";
+    static const char *const joined = "Esta palavra é composta por justaposição.";
+    static const char *const both =
+        "Esta palavra pode ser composta por justaposição ou hifenizada.";
+    static const char *const short_desc = "Este conjunto forma uma palavra composta.";
+    const char *cat = ll_portuguese_category(code, "COMPOUNDING");
+    if (add_compound(lang, data_dir, "PT_COMPOUNDS_POST_REFORM",
+                     "Erro na formação da palavra composta \"$match\"", "COMPOUNDING", cat,
+                     "grammar", url, "post-reform-compounds.txt", COMP_PT_POST, hyphen, joined,
+                     both, short_desc, NULL, err, errsz) != 0 ||
+        add_compound(lang, data_dir, "PT_COLOUR_HYPHENATION",
+                     "Nomes de cores devem ser hifenizados: \"$match\"", "COMPOUNDING", cat,
+                     "grammar", url, "compound_colours.txt", COMP_PT,
+                     "Nomes de cores são palavras compostas e devem ser hifenizados.", joined,
+                     both, "Nomes de cores são palavras compostas.", NULL, err, errsz) != 0)
+        return -1;
+    if (strcmp(code, "pt-AO") != 0 && strcmp(code, "pt-MZ") != 0) return 0;
+    return add_compound(lang, data_dir, "PT_COMPOUNDS_PRE_REFORM", "Palavras compostas",
+                        "COMPOUNDING", cat, "grammar", NULL, "pre-reform-compounds.txt", COMP_PT,
+                        hyphen, joined, both, short_desc, NULL, err, errsz);
+}
+
 int ll_compound_native_rules_init(ll_language *lang, const char *lang_code, const char *data_dir,
                                   char *err, size_t errsz) {
     if (!lang || !lang_code || !data_dir) return 0;
+    if (ll_is_portuguese_code(lang_code))
+        return init_portuguese(lang, lang_code, data_dir, err, errsz);
     if (strcmp(lang_code, "es") == 0) {
         return add_compound(lang, data_dir, "ES_COMPOUNDS", "Palabras compuestas con guion: $match",
                             "MISC", "Varios", "misspelling", NULL, "compounds.txt", COMP_ES,

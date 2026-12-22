@@ -239,6 +239,109 @@ static const generic_msgs MSGS_FR = {
     .comma_quotes_off = 1,
 };
 
+static const generic_msgs MSGS_AST = {
+    .comma_desc = "Espaciu enantes de coma y enantes/depués de paréntesis",
+    .comma_space_before = "Pon un espaciu depués de la coma, pero non enantes",
+    .comma_missing_space = "Pon un espaciu depués d'una coma",
+    .comma_after_open = "Nun pongas un espaciu depués d'abrir paréntesis",
+    .comma_before_close = "Nun pongas un espaciu enantes de zarrar paréntesis",
+    .comma_before_dot = "Nun pongas un espaciu enantes del puntu",
+    .comma_quotes = "Don't put a space on both sides of a quote symbol",
+    .punct_cat = "Puntuación",
+    .dp_desc = "Usu de dos puntos o comes siguíos",
+    .dp_dot = "Dos puntos siguíos",
+    .dp_dot_short = "Dos puntos siguíos",
+    .dp_comma = "Dos comes siguíes",
+    .dp_comma_short = "Dos comes siguíes",
+    .typography_cat = "Tipografía",
+    .ws_msg = "Posible error: repitisti un espaciu",
+    .ws_desc = "Repetición d'espacios",
+    .casing_cat = "Mayúscules y minúscules",
+    .upper_msg = "Esta frase nun entama con mayúscules",
+    .upper_short = "Mayúscules y minúscules",
+    .upper_desc = "Comprueba qu'una frase entame con mayúscules",
+};
+
+static const generic_msgs MSGS_BR = {
+    .comma_desc = "Spasoù 'zo dirak ar skejoù «\xC2\xA0,\xC2\xA0» ha dirak pe war-lerc'h ar "
+                  "c'hromelloù «\xC2\xA0(\xC2\xA0, \xC2\xA0)\xC2\xA0»",
+    .comma_space_before = "Lakait ar spas war-lerc'h ar skej, ha neket dirazañ",
+    .comma_missing_space = "Lakait ur spas goude ar skej",
+    .comma_after_open = "Na lakait ket ur spas goude ur gromell digeriñ: \"(\"",
+    .comma_before_close = "Na lakait ket ur spas goude ur gromell serriñ: \")\"",
+    .comma_before_dot = "Na lakait ur spas dirak ur pik: \".\"",
+    .comma_quotes = "Na lakait ket ur spas en daou du d'un arouezenn venegiñ",
+    .punct_cat = "Poentadur",
+    .dp_desc = "Daou skej pe daou bik diouzh renk",
+    .dp_dot = "Daou bik diouzh renk",
+    .dp_dot_short = "Daou bik diouzh renk",
+    .dp_comma = "Daou skej diouzh renk",
+    .dp_comma_short = "Daou skej diouzh renk",
+    .typography_cat = "Lizherennerezh",
+    .ws_msg = "Fazi bizskrivañ posupl: daou spas ho peus lakaet",
+    .ws_desc = "Spas-gwenn doublet (furmad fall)",
+    .casing_cat = "Pennlizherennoù",
+    .upper_msg = "Ne grog ket ar frazenn-mañ gant ur bennlizherenn",
+    .upper_short = "Pennlizherennoù",
+    .upper_desc = "Gwiriañ a ra ma krog ur frazenn gant ur bennlizherenn",
+    .sent_ws_msg = "Ouzhpennañ ur spas etre ar frazennoù",
+    .sent_ws_desc = "Ur spas a vank etre ar frazennoù",
+};
+
+static const generic_msgs MSGS_PT_BR = {
+    .punct_cat = "Acentuação",
+    .comma_desc = "Uso de espaços em branco antes da vírgula e antes/depois de parênteses",
+    .comma_space_before = "Insira um espaço depois da vírgula, mas não antes dela",
+    .comma_missing_space = "Insira um espaço depois da vírgula",
+    .comma_after_open = "Não insira um espaço depois de abrir parênteses",
+    .comma_before_close = "Não insira um espaço antes de fechar parênteses",
+    .comma_before_dot = "Não insira um espaço antes do ponto final.",
+    .comma_quotes = "Não coloque um espaço em ambos os lados de um símbolo de citação",
+    .punct_para_desc = "Final de parágrafo sem sinal de pontuação",
+    .punct_para_msg = "Considere pontuar o final do parágrafo.",
+    .dp_desc = "Uso de 2 pontos ou vírgulas consecutivos",
+    .dp_dot = "Dois pontos consecutivos",
+    .dp_dot_short = "Dois pontos consecutivos",
+    .dp_comma = "Duas vírgulas consecutivas",
+    .dp_comma_short = "Duas vírgulas consecutivas",
+    .typography_cat = "Tipografia",
+    .ws_msg = "Possível erro de escrita: você repetiu um espaço em branco",
+    .ws_desc = "Repetição de espaço em branco (formatação incorreta)",
+    .casing_cat = "Maiúsculo / Minúsculo",
+    .upper_msg = "Esta frase não inicia com um letra maiúscula",
+    .upper_short = "Maiúsculo / Minúsculo",
+    .upper_desc = "Verifica que a frase inicia com uma letra em maiúsculo",
+    .sent_ws_msg = "Adicionar um espaço entre as frases",
+    .sent_ws_desc = "Espaço ausente entre as frases",
+};
+
+static const generic_msgs MSGS_PT_PT = {
+    .punct_cat = "Pontuação",
+    .comma_desc = "Espaços junto a vírgulas e parênteses",
+    .comma_space_before = "Coloque um espaço após a vírgula, e não antes",
+    .comma_missing_space = "Coloque um espaço após a vírgula",
+    .comma_after_open = "Não coloque um espaço depois de abrir parênteses",
+    .comma_before_close = "Não coloque um espaço antes de fechar parênteses",
+    .comma_before_dot = "Não coloque um espaço antes do ponto final",
+    .comma_quotes = "Don't put a space on both sides of a quote symbol",
+    .punct_para_desc = "Falta de pontuação final no final do parágrafo",
+    .punct_para_msg = "Adicione pontuação final ao fim do parágrafo.",
+    .dp_desc = "Pontuação duplicada",
+    .dp_dot = "Dois pontos consecutivos",
+    .dp_dot_short = "Dois pontos consecutivos",
+    .dp_comma = "Duas vírgulas consecutivas",
+    .dp_comma_short = "Duas vírgulas consecutivas",
+    .typography_cat = "Tipografia",
+    .ws_msg = "Possível erro: repetiu um espaço",
+    .ws_desc = "Espaços em branco múltiplos",
+    .casing_cat = "Capitalização",
+    .upper_msg = "Esta frase não começa com maiúscula.",
+    .upper_short = "Capitalização",
+    .upper_desc = "Capitalização da frase",
+    .sent_ws_msg = "Adicione um espaço entre as frases",
+    .sent_ws_desc = "Falta um espaço entre as frases",
+};
+
 static const generic_msgs *msgs_for_code(const char *code) {
     if (!code) return NULL;
     if (strcmp(code, "es") == 0) return &MSGS_ES;
@@ -248,6 +351,10 @@ static const generic_msgs *msgs_for_code(const char *code) {
     if (strcmp(code, "sk") == 0) return &MSGS_SK;
     if (strcmp(code, "ro") == 0) return &MSGS_RO;
     if (strcmp(code, "fr") == 0) return &MSGS_FR;
+    if (strcmp(code, "ast") == 0) return &MSGS_AST;
+    if (strcmp(code, "br") == 0) return &MSGS_BR;
+    if (strcmp(code, "pt-BR") == 0) return &MSGS_PT_BR;
+    if (ll_is_portuguese_code(code)) return &MSGS_PT_PT;
     if (strncmp(code, "en", 2) == 0 && (code[2] == '\0' || code[2] == '-')) return &MSGS_EN;
     return NULL;
 }
@@ -784,6 +891,7 @@ static int uppercase_sentence_start_match(ll_language *lang, ll_rule *rule, cons
     const generic_msgs *m = rule_msgs(lang, rule);
     if (!m || !sentences) return 0;
     if (n_sentences == 1 && sentences[0].n_tokens == 2) return 0;
+    int portuguese = ll_is_portuguese_code(lang->code); /* dashes introduce dialogue */
     const char *prev_token = "";
     int digit_dot = 0;
     for (size_t si = 0; si < n_sentences; si++) {
@@ -795,7 +903,9 @@ static int uppercase_sentence_start_match(ll_language *lang, ll_rule *rule, cons
         ll_token *tok = &tokens[1];
         const char *tok_text = tok->text ? tok->text : "";
         const char *quoted = NULL;
-        if (n >= 3 && is_quote_start_token(tok_text)) {
+        if (n >= 3 && (is_quote_start_token(tok_text) ||
+                       (portuguese && (str_eq(tok_text, "-") || str_eq(tok_text, "–") ||
+                                       str_eq(tok_text, "—"))))) {
             idx = 2;
             quoted = tokens[2].text ? tokens[2].text : "";
         }

@@ -142,7 +142,8 @@ int main(int argc, char **argv) {
             ll_sentence_vec sentences = {0};
             ll_sentence single;
             memset(&single, 0, sizeof(single));
-            int use_single = is_pos && (strcmp(lang_code, "gl") == 0 || strcmp(lang_code, "ro") == 0);
+            int use_single = is_pos && (strcmp(lang_code, "gl") == 0 || strcmp(lang_code, "ro") == 0 ||
+                                          strcmp(lang_code, "br") == 0);
             char err[512] = {0};
             if (use_single) {
                 if (ll_analyze_single_sentence(lang, text, &single, err, sizeof(err)) != 0) {
@@ -177,6 +178,20 @@ int main(int argc, char **argv) {
                 }
                 free(rms.items);
             }
+            /* PatternRuleTest.testBadSentence(): a rule expanded from <phraseref>
+             * only needs a match from any rule with the same id. */
+            int phrase_pass = 0;
+            for (size_t o = 0; is_pos && r->n_patterns > 1 && all.n != 1 && !phrase_pass && o < g->n_rules; o++) {
+                if (strcmp(g->rules[o].id, r->id) != 0) continue;
+                for (size_t si = 0; si < n_sent; si++) {
+                    ll_sentence *s = use_single ? &single : &sentences.items[si];
+                    ll_rule_match_vec rms = {0};
+                    ll_rule_match_sentence_ex(&g->rules[o], s->tokens, s->n_tokens, s->pre_tokens,
+                                              s->n_pre_tokens, text, lang, &rms);
+                    phrase_pass |= rms.n > 0;
+                    ll_rule_match_vec_free(&rms);
+                }
+            }
             if (use_single) ll_sentence_free(&single);
             else ll_sentence_vec_free(&sentences);
             int pass = 0;
@@ -190,7 +205,10 @@ int main(int argc, char **argv) {
             } else if (is_pos) {
                 pos++;
                 if (!has_marker) snprintf(reason, sizeof(reason), "positive example has no <marker>");
-                else if (all.n != 1) {
+                else if (phrase_pass) {
+                    pass = 1;
+                    pos_pass++;
+                } else if (all.n != 1) {
                     snprintf(reason, sizeof(reason), "expected 1 match, got %zu", all.n);
                 } else {
                     ll_rule_match *m = &all.items[0];

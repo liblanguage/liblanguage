@@ -389,6 +389,13 @@ static int is_word_tokenizing_char(uint32_t cp) {
 }
 
 int ll_word_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out) {
+    return ll_word_tokenize_split(lang, text, NULL, out);
+}
+
+/* Same as ll_word_tokenize(), but also ends a word before every byte offset
+ * whose flag is set in ends (NULL = none; otherwise strlen(text) + 1 flags). */
+int ll_word_tokenize_split(ll_language *lang, const char *text, const char *ends,
+                           ll_raw_token_vec *out) {
     (void)lang;
     memset(out, 0, sizeof(*out));
     size_t len = strlen(text);
@@ -408,6 +415,7 @@ int ll_word_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out)
             uint32_t c = 0;
             size_t cs = ll_utf8_decode(text + i, &c);
             if (cs == 0 || is_word_tokenizing_char(c)) break;
+            if (ends && i > start && ends[i]) break;
             i += cs;
         }
         ll_raw_push_n(out, text + start, i - start, start, i);

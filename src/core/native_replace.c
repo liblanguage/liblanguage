@@ -77,8 +77,13 @@ typedef enum {
     ASR1_GL_SIMPLE,
     ASR1_GL_CAST,
     ASR1_EN_CONTRACTION,
-    ASR1_FR_SIMPLE
+    ASR1_FR_SIMPLE,
+    ASR1_TEMPLATE /* msg_template with $match, $first and $suggestions */
 } asr1_variant;
+
+#define SKIP_IMMUNIZED 1u
+#define SKIP_PROPER_NOUNS 2u  /* NP* */
+#define SKIP_ENGLISH 4u       /* _english_ignore_* */
 
 typedef struct {
     int asr2;
@@ -87,6 +92,7 @@ typedef struct {
     int check_lemmas;
     int sub_rule_ids;
     int rule_has_suggestions;
+    unsigned skip_tokens; /* SKIP_*: isTokenException of the start token */
     asr1_variant variant;
     const char *desc;
     const char *short_desc;
@@ -424,6 +430,24 @@ static char *asr1_build_message(const replace_data *d, const char *token,
             return out;
         }
         return strdup(d->short_desc);
+    }
+    if (d->variant == ASR1_TEMPLATE) {
+        size_t total = 1;
+        for (size_t i = 0; i < repls->n; i++) total += strlen(repls->items[i]) + 2;
+        char *list = (char *)malloc(total);
+        if (!list) return NULL;
+        list[0] = '\0';
+        for (size_t i = 0; i < repls->n; i++) {
+            if (i > 0) strcat(list, ", ");
+            strcat(list, repls->items[i]);
+        }
+        char *m1 = replace_first_literal(d->msg_template, "$suggestions", list);
+        char *m2 = replace_first_literal(m1, "$first", repls->n > 0 ? repls->items[0] : "");
+        char *m3 = replace_first_literal(m2, "$match", token);
+        free(list);
+        free(m1);
+        free(m2);
+        return m3;
     }
     if (d->variant == ASR1_EN_CONTRACTION) {
         return strdup("Possible spelling mistake found.");
@@ -999,6 +1023,18 @@ static int asr2_create_match(replace_data *d, ll_rule *rule, ll_rule_match_vec *
     return 0;
 }
 
+static int asr2_skip_token(const replace_data *d, const ll_token *tok) {
+    if (!d->skip_tokens) return 0;
+    if ((d->skip_tokens & SKIP_IMMUNIZED) && tok->immunized) return 1;
+    for (size_t i = 0; i < tok->n_readings; i++) {
+        const char *p = tok->readings[i].pos;
+        if (!p) continue;
+        if ((d->skip_tokens & SKIP_PROPER_NOUNS) && strncmp(p, "NP", 2) == 0) return 1;
+        if ((d->skip_tokens & SKIP_ENGLISH) && strncmp(p, "_english_ignore_", 16) == 0) return 1;
+    }
+    return 0;
+}
+
 static int asr2_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t n_tokens,
                       const char *text, ll_rule_match_vec *out) {
     (void)text;
@@ -1009,6 +1045,7 @@ static int asr2_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
     while (sent_start < n_tokens && is_punctuation_start(tokens[sent_start].text ? tokens[sent_start].text : ""))
         sent_start++;
     for (size_t start = sent_start; start < n_tokens; start++) {
+        if (asr2_skip_token(d, &tokens[start])) continue;
         const char *tok = tokens[start].text ? tokens[start].text : "";
         if (!*tok) continue;
         /* concatenate adjacent tokens without whitespace */
@@ -1209,6 +1246,149 @@ static int add_asr2(ll_language *lang, const char *data_dir, const char *id, con
     return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* Portuguese                                                         */
+/* ------------------------------------------------------------------ */
+
+#define PT_ALL 1u
+#define PT_BRAZIL 2u
+#define PT_PORTUGAL 4u
+
+typedef struct {
+    int asr2;
+    unsigned variants;
+    const char *id, *file, *cat_id, *type, *name, *short_desc, *msg, *url;
+    int case_sensitive, check_lemmas, sub_ids, default_off;
+    unsigned skip_tokens;
+} pt_replace_rule;
+
+#define PT_WIKI "https://pt.wikipedia.org/wiki/"
+#define PT_REFORM_URL \
+    PT_WIKI "Lista_das_alterações_previstas_pelo_acordo_ortográfico_de_1990"
+
+/* clang-format off */
+#define PT_PHRASES(variants, id, file, cat, type, name, short_desc, msg, url, off, skip) \
+    {1, variants, id, file, cat, type, name, short_desc, msg, url, 0, 0, 1, off, skip}
+#define PT_BARBARISMS(variants, file) \
+    PT_PHRASES(variants, "PT_BARBARISMS_REPLACE", file, "STYLE", "locale-violation", \
+               "Palavras de origem estrangeira evitáveis: $match", "Estrangeirismo", \
+               "\"$match\" é um estrangeirismo. É preferível dizer $suggestions.", \
+               PT_WIKI "Estrangeirismo", 0, SKIP_IMMUNIZED | SKIP_PROPER_NOUNS | SKIP_ENGLISH)
+#define PT_ARCHAISMS(variants, file) \
+    PT_PHRASES(variants, "PT_ARCHAISMS_REPLACE", file, "STYLE", "locale-violation", \
+               "Palavras arcaicas evitáveis", "Arcaísmo", \
+               "\"$match\" é um arcaísmo. É preferível dizer $suggestions.", \
+               PT_WIKI "Arca%C3%ADsmo", 0, 0)
+#define PT_CLICHES(variants, file) \
+    PT_PHRASES(variants, "PT_CLICHE_REPLACE", file, "STYLE", "style", \
+               "Frases-feitas e expressões idiomáticas: $match", "Frase-feita", \
+               "\"$match\" é uma frase-feita. É preferível dizer $suggestions.", \
+               PT_WIKI "Clichê", 0, 0)
+#define PT_REDUNDANCIES(variants, file) \
+    PT_PHRASES(variants, "PT_REDUNDANCY_REPLACE", file, "REDUNDANCY", "style", \
+               "1. Pleonasmos e redundâncias: $match", "Pleonasmo", \
+               "\"$match\" é um pleonasmo. É preferível dizer $suggestions", \
+               PT_WIKI "Pleonasmo", 0, 0)
+#define PT_WORDINESS(variants, file) \
+    PT_PHRASES(variants, "PT_WORDINESS_REPLACE", file, "REDUNDANCY", "style", \
+               "2. Expressões prolixas: $match", "Expressão prolixa", \
+               "\"$match\" é uma expressão prolixa. É preferível dizer $suggestions.", \
+               PT_WIKI "V%C3%ADcio_de_linguagem#Prolixidade_ou_preciosismo", 0, 0)
+#define PT_WIKIPEDIA(variants, file) \
+    PT_PHRASES(variants, "PT_WIKIPEDIA_COMMON_ERRORS", file, "WIKIPEDIA", "grammar", \
+               "Erros frequentes nos artigos da Wikipédia: $match", \
+               "Erro gramatical ou de normativa", \
+               "Possível erro em \"$match\". Prefira $suggestions", \
+               PT_WIKI "Wikip%C3%A9dia:Lista_de_erros_comuns/M%C3%A1quinas", 0, 0)
+
+/* As in LanguageTool, the variants register second instances of some rules
+ * with their own word lists. A NULL message is the generic spelling one. */
+static const pt_replace_rule PT_REPLACE_RULES[] = {
+    {0, PT_ALL, "PT_SIMPLE_REPLACE_ORTHOGRAPHY", "replace_orthography.txt", "TYPOS",
+     "misspelling", "Possível erro ortográfico", "Erro ortográfico", NULL, NULL, 0, 1, 1, 0, 0},
+    {0, PT_ALL, "PT_SIMPLE_REPLACE", "replace.txt", "STYLE", "locale-violation",
+     "Palavras estrangeiras facilmente confundidas em Português", "Estrangeirismo",
+     "'$match' é um estrangeirismo. Em Português é mais comum usar: $suggestions.",
+     PT_WIKI "Estrangeirismo", 0, 1, 1, 0, 0},
+    PT_BARBARISMS(PT_ALL, "barbarisms.txt"),
+    PT_CLICHES(PT_ALL, "cliches.txt"),
+    PT_REDUNDANCIES(PT_ALL, "redundancies.txt"),
+    PT_WORDINESS(PT_ALL, "wordiness.txt"),
+    PT_WIKIPEDIA(PT_ALL, "wikipedia.txt"),
+    PT_PHRASES(PT_ALL, "PT_DIACRITICS_REPLACE", "diacritics.txt", "TYPOS", "misspelling",
+               "Palavras estrangeiras com diacríticos: $match",
+               "A palavra estrangeira original tem diacrítico",
+               "'$match' é uma expressão estrangeira importada cuja grafia tem diacríticos. "
+               "É preferível escrever $suggestions",
+               "http://escreverbem.com.br/o-frances-no-portugues-2/", 1, 0),
+    {0, PT_ALL, "PT_ENGLISH_CONTRACTION_ORTHOGRAPHY", "english_contractions.txt", "TYPOS",
+     "misspelling", "Ortografia de contrações inglesas", "Erro de ortografia inglesa",
+     "Caso seja uma contração da língua inglesa, prefira \"$first\".", NULL, 1, 0, 0, 0, 0},
+    {0, PT_PORTUGAL, "PT_AGREEMENT_REPLACE", "AOreplace.txt", "TYPOS", "misspelling",
+     "Palavras alteradas pelo Acordo Ortográfico de 90", "Forma do Acordo Ortográfico de 45.",
+     "'$match' é uma forma do antigo acordo ortográfico. No novo acordo ortográfico, a palavra "
+     "escreve-se assim: $suggestions.", PT_REFORM_URL, 0, 1, 1, 0, 0},
+    PT_PHRASES(PT_BRAZIL, "PT_BR_SIMPLE_REPLACE", "pt-BR/replace.txt", "STYLE",
+               "locale-violation", "Palavras portuguesas facilmente confundidas com as do Brasil",
+               "Palavra do português de Portugal",
+               "\"$match\" é uma expressão usada sobretudo em Portugal. No português brasileiro "
+               "diz-se $suggestions", NULL, 0, SKIP_IMMUNIZED | SKIP_PROPER_NOUNS),
+    PT_PHRASES(PT_PORTUGAL, "PT_PT_SIMPLE_REPLACE", "pt-PT/replace.txt", "STYLE",
+               "locale-violation", "Brasileirismo: 1. palavras confundidas com as de Portugal",
+               "Palavra de português do Brasil",
+               "'$match' é uma expressão brasileira, em português de Portugal utiliza-se: "
+               "$suggestions", NULL, 0, SKIP_IMMUNIZED | SKIP_PROPER_NOUNS),
+    PT_BARBARISMS(PT_BRAZIL, "pt-BR/barbarisms.txt"),
+    PT_ARCHAISMS(PT_BRAZIL, "pt-BR/archaisms.txt"),
+    PT_CLICHES(PT_BRAZIL, "pt-BR/cliches.txt"),
+    PT_REDUNDANCIES(PT_BRAZIL, "pt-BR/redundancies.txt"),
+    PT_WORDINESS(PT_BRAZIL, "pt-BR/wordiness.txt"),
+    PT_WIKIPEDIA(PT_BRAZIL, "pt-BR/wikipedia.txt"),
+    PT_BARBARISMS(PT_PORTUGAL, "pt-PT/barbarisms.txt"),
+    PT_ARCHAISMS(PT_PORTUGAL, "pt-PT/archaisms.txt"),
+    PT_CLICHES(PT_PORTUGAL, "pt-PT/cliches.txt"),
+    PT_REDUNDANCIES(PT_PORTUGAL, "pt-PT/redundancies.txt"),
+    PT_WORDINESS(PT_PORTUGAL, "pt-PT/wordiness.txt"),
+    PT_WIKIPEDIA(PT_PORTUGAL, "pt-PT/wikipedia.txt"),
+};
+/* clang-format on */
+
+static int init_portuguese(ll_language *lang, const char *code, const char *data_dir, char *err,
+                           size_t errsz) {
+    int brazil = strcmp(code, "pt-BR") == 0;
+    unsigned mask = PT_ALL | (brazil ? PT_BRAZIL : 0u) |
+                    (strcmp(code, "pt-PT") == 0 ? PT_PORTUGAL : 0u);
+    for (size_t i = 0; i < sizeof(PT_REPLACE_RULES) / sizeof(PT_REPLACE_RULES[0]); i++) {
+        const pt_replace_rule *r = &PT_REPLACE_RULES[i];
+        if (!(r->variants & mask)) continue;
+        replace_data *d = new_replace_data(r->asr2);
+        if (!d) return -1;
+        d->variant = ASR1_TEMPLATE;
+        d->case_sensitive = r->case_sensitive;
+        d->check_lemmas = r->check_lemmas;
+        d->sub_rule_ids = r->sub_ids;
+        d->skip_tokens = r->skip_tokens;
+        d->desc = r->name;
+        d->short_desc = r->short_desc;
+        d->sugg_sep = " ou ";
+        d->msg_template = r->msg      ? r->msg
+                          : brazil ? "Encontrado possível erro de ortografia."
+                                   : "Possível erro ortográfico";
+        if ((r->asr2 ? load_asr2_file(d, data_dir, r->file)
+                     : load_asr1_file(d, data_dir, r->file)) != 0) {
+            replace_data_free(d);
+            ll_set_error(err, errsz, "cannot load replacement data %s", r->file);
+            return -1;
+        }
+        if (ll_native_add_rule(lang, r->id, r->name, r->cat_id,
+                               ll_portuguese_category(code, r->cat_id), r->type, r->url,
+                               r->default_off, 0, r->asr2 ? asr2_match : asr1_match_generic, NULL,
+                               d, replace_data_free, err, errsz) != 0)
+            return -1;
+    }
+    return 0;
+}
+
 /* Adapter for Spanish verbs. */
 static int asr1_verbs_adapter(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t nt,
                               const char *text, ll_rule_match_vec *out) {
@@ -1219,6 +1399,8 @@ static int asr1_verbs_adapter(ll_language *lang, ll_rule *rule, ll_token *tokens
 int ll_replace_native_rules_init(ll_language *lang, const char *lang_code,
                                  const char *data_dir, char *err, size_t errsz) {
     if (!lang || !lang_code || !data_dir) return 0;
+    if (ll_is_portuguese_code(lang_code))
+        return init_portuguese(lang, lang_code, data_dir, err, errsz);
     int is_es = strcmp(lang_code, "es") == 0;
     int is_gl = strcmp(lang_code, "gl") == 0;
     int is_ro = strcmp(lang_code, "ro") == 0;

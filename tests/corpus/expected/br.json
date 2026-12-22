@@ -1,0 +1,294 @@
+{
+  "language": "br",
+  "corpus": "br.txt",
+  "matches": [
+    {
+      "rule": "AR[2]",
+      "from": 65,
+      "to": 67,
+      "text": "an",
+      "suggestions": [
+        "ar"
+      ],
+      "message": "Ar ger «an» a zlefe bezañ ar dirak ur ger na grog ket gant al lizherennoù «n, d, t, h» pe ur vogalenn.",
+      "short": ""
+    },
+    {
+      "rule": "LIES[5]",
+      "from": 93,
+      "to": 100,
+      "text": "fazioù",
+      "suggestions": [],
+      "message": "Ne zlefe ket bezañ ur stumm lies goude «meur a». (CHALM R1.4.1)",
+      "short": ""
+    },
+    {
+      "rule": "BR_TOPO",
+      "from": 118,
+      "to": 124,
+      "text": "France",
+      "suggestions": [
+        "Frañs",
+        "bro-C’hall"
+      ],
+      "message": "France zo un anv lec’h gallek. Ha fellout a rae deoc’h skrivañ <suggestion>Frañs</suggestion> pe <suggestion>bro-C’hall</suggestion>?",
+      "short": "anvioù lec’h"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_BR_FR",
+      "from": 177,
+      "to": 182,
+      "text": "juste",
+      "suggestions": [
+        "Just",
+        "Fuste",
+        "Huste",
+        "Junte",
+        "Ouste",
+        "Ruste",
+        "Just e"
+      ],
+      "message": "Fazi reizhskrivañ posupl kavet.",
+      "short": "Fazi reizhskrivañ"
+    },
+    {
+      "rule": "KEMM_N_J[2]",
+      "from": 200,
+      "to": 207,
+      "text": "gwerc'h",
+      "suggestions": [],
+      "message": "Ur c’hemmadur dre vlotaat a zlefe bezañ en anv-gwan «gwerc’h» goude un anv benel unan pe un anv tud gourel lies.",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_BR_FR",
+      "from": 238,
+      "to": 250,
+      "text": "C’hreizhig",
+      "suggestions": [
+        "C’hreizig",
+        "C’h reizhig"
+      ],
+      "message": "Fazi reizhskrivañ posupl kavet.",
+      "short": "Fazi reizhskrivañ"
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 281,
+      "to": 283,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Lakait ar spas war-lerc'h ar skej, ha neket dirazañ",
+      "short": ""
+    },
+    {
+      "rule": "KEMM_DRE_C_HWEZHADENNIN_AR[1]",
+      "from": 298,
+      "to": 302,
+      "text": "karr",
+      "suggestions": [
+        "c’harr"
+      ],
+      "message": "Goude ar ger-mell «Ur» e tlefe bezañ ur c’hemmadur dre c’hwezhadenniñ en anv «karr».",
+      "short": ""
+    },
+    {
+      "rule": "KEMM_DRE_VLOTAAT_GER[4]",
+      "from": 379,
+      "to": 385,
+      "text": "gwelet",
+      "suggestions": [
+        "welet"
+      ],
+      "message": "Ur c’hemmadur dre vlotaat a zlefe bezañ goude ar ger «e».",
+      "short": ""
+    },
+    {
+      "rule": "KEMM_EN_EM_VLOTAAT[2]",
+      "from": 418,
+      "to": 426,
+      "text": "treuziñ",
+      "suggestions": [
+        "dreuziñ"
+      ],
+      "message": "Ur c’hemmadur dre vlotaat a zlefe bezañ goude «En ur».",
+      "short": ""
+    },
+    {
+      "rule": "KEMM_DRE_VLOTAAT_DEIZ[1]",
+      "from": 434,
+      "to": 444,
+      "text": "zriwec’h",
+      "suggestions": [
+        "driwec’h"
+      ],
+      "message": "Ur c’hemmadur dre vlotaat a zlefe bezañ. (CHALM P6)",
+      "short": ""
+    },
+    {
+      "rule": "KEMM_DRE_GALETAAT[4]",
+      "from": 467,
+      "to": 475,
+      "text": "gwastell",
+      "suggestions": [
+        "kwastell"
+      ],
+      "message": "Ur c’hemmadur dre galetaat a zlefe bezañ goude ar ger «ho». (CHALM B3.3)",
+      "short": ""
+    },
+    {
+      "rule": "KEMM_DRE_C_HWEZHADENNIN[2]",
+      "from": 497,
+      "to": 499,
+      "text": "di",
+      "suggestions": [
+        "zi"
+      ],
+      "message": "Ur c’hemmadur dre c’hwezhadenniñ zlefe bezañ goude ar ger «am». (CHALM B3.2.1)",
+      "short": ""
+    },
+    {
+      "rule": "NEBEUT_NACHAN[1]",
+      "from": 785,
+      "to": 787,
+      "text": "eo",
+      "suggestions": [],
+      "message": "Ret eo implij ur verb lies goude «Nebeut a dud n’» e penn ar frazenn. (CHALM R1.5.1)",
+      "short": ""
+    },
+    {
+      "rule": "MAN_SE_HONT",
+      "from": 819,
+      "to": 832,
+      "text": "plac’h mañ",
+      "suggestions": [
+        "plac’h-mañ"
+      ],
+      "message": "Implijit plac’h-mañ. (CHALM Q 1.2)",
+      "short": ""
+    },
+    {
+      "rule": "SKOL_VEUR",
+      "from": 853,
+      "to": 862,
+      "text": "skol veur",
+      "suggestions": [
+        "skol-veur"
+      ],
+      "message": "Implijit skol-veur.",
+      "short": ""
+    },
+    {
+      "rule": "MA_UNAN[1]",
+      "from": 878,
+      "to": 885,
+      "text": "ma unan",
+      "suggestions": [
+        "ma-unan"
+      ],
+      "message": "Implijit ma-unan. (CHALM M1.4.2.1)",
+      "short": ""
+    },
+    {
+      "rule": "MARCHAD_MAD[1]",
+      "from": 892,
+      "to": 906,
+      "text": "Marc’had mat",
+      "suggestions": [
+        "Marc’had-mat"
+      ],
+      "message": "Implijit Marc’had-mat.",
+      "short": ""
+    },
+    {
+      "rule": "A_ZEU",
+      "from": 920,
+      "to": 925,
+      "text": "a-zeu",
+      "suggestions": [
+        "a zeu"
+      ],
+      "message": "Implijit a zeu.",
+      "short": ""
+    },
+    {
+      "rule": "TAMM_BANNE[1]",
+      "from": 1044,
+      "to": 1048,
+      "text": "tamm",
+      "suggestions": [
+        "banne"
+      ],
+      "message": "Implijit banne dirak an evajoù.",
+      "short": ""
+    },
+    {
+      "rule": "EN_A[2]",
+      "from": 1070,
+      "to": 1072,
+      "text": "en",
+      "suggestions": [
+        "eñ"
+      ],
+      "message": "Ha fellout a rae deoc’h skrivañ eñ?",
+      "short": ""
+    },
+    {
+      "rule": "KEN_HA[2]",
+      "from": 1122,
+      "to": 1126,
+      "text": "eget",
+      "suggestions": [
+        "ha"
+      ],
+      "message": "Implijit ha evit an derez-kevatal.",
+      "short": ""
+    },
+    {
+      "rule": "KET",
+      "from": 1151,
+      "to": 1157,
+      "text": "ha ket",
+      "suggestions": [
+        "ha n’eo ket"
+      ],
+      "message": "N’haller ket implijout «ket» hep verb evel e galleg.",
+      "short": ""
+    },
+    {
+      "rule": "BISKOAZH_BIKEN[2]",
+      "from": 1166,
+      "to": 1174,
+      "text": "Biskoazh",
+      "suggestions": [
+        "Biken"
+      ],
+      "message": "«Biskoazh» a zo evit an amzer dremenet hepken. A fellout a rae deoc’h skrivañ biken?",
+      "short": ""
+    },
+    {
+      "rule": "O_DA[2]",
+      "from": 1243,
+      "to": 1247,
+      "text": "d’",
+      "suggestions": [
+        "oc’h"
+      ],
+      "message": "Ha fellout a rae deoc’h skrivañ oc’h?",
+      "short": ""
+    },
+    {
+      "rule": "GWAZH_GWAZ[3]",
+      "from": 1269,
+      "to": 1274,
+      "text": "kwazh",
+      "suggestions": [
+        "kwaz"
+      ],
+      "message": "Ha fellout a rae deoc’h skrivañ kwaz?",
+      "short": ""
+    }
+  ]
+}

@@ -358,8 +358,8 @@ static int parse_rule(ll_parse_ctx *ctx, xmlNodePtr n, group_ctx *grp, const ll_
             }
             r->regexp_pattern = ll_arena_strdup(ctx->arena, pat);
             r->regexp_case_sensitive = cs;
-            if (ll_regex_compile(ctx->regex_pool, pat, !cs, 0, &r->regexp_re,
-                                 ctx->err, ctx->errsz) != 0) {
+            if (ll_regex_compile_flags(ctx->regex_pool, pat, !cs, 0, LL_REGEX_SPLIT, &r->regexp_re,
+                                       ctx->err, ctx->errsz) != 0) {
                 r->unsupported = ll_arena_strdup(ctx->arena, ctx->err[0] ? ctx->err : "invalid regexp rule");
                 ctx->failed = 0;
             }

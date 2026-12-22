@@ -240,8 +240,10 @@ LL_API int ll_engine_new(ll_engine **out);
 LL_API void ll_engine_free(ll_engine *engine);
 
 /* Loads a language pack. Supported language codes are "es" (Spanish),
- * "gl" (Galician), "it" (Italian), "da" (Danish), "sk" (Slovak) and "en"
- * (English). data_dir is the directory containing grammar.xml/packs,
+ * "gl" (Galician), "it" (Italian), "da" (Danish), "sk" (Slovak), "ro"
+ * (Romanian), "fr" (French), "ast" (Asturian), "br" (Breton), "pt"
+ * (Portuguese, plus "pt-PT", "pt-BR", "pt-AO" and "pt-MZ") and "en" (English,
+ * plus its regional variants). data_dir is the directory containing grammar.xml/packs,
  * disambiguation.xml/packs, dictionaries, etc.; it is copied by the library
  * and may be NULL to use the compiled-in data directories. May be called
  * multiple times to load several languages into one engine; it must not be

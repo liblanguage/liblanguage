@@ -38,7 +38,7 @@ jobs:
       - name: Build language bundles
         run: |
           mkdir -p dist
-          for lang in es gl it da sk ro en fr; do
+          for lang in es gl it da sk ro en fr ast br pt; do
             ./build/ll-data bundle "data/$lang" "dist/$lang.llpack" --compress \
               --language "$lang" --license "See data/$lang license files" \
               --provenance "LanguageTool 6.8 data ($LL_DATA_TAG)" \
@@ -46,7 +46,7 @@ jobs:
           done
       - name: Verify language bundles
         run: |
-          for lang in es gl it da sk ro en fr; do
+          for lang in es gl it da sk ro en fr ast br pt; do
             ./build/ll-conformance --lang "$lang" --data-dir "dist/$lang.llpack" --max-fail 1
           done
       - name: Publish GitHub release

@@ -291,6 +291,64 @@ static const extra_msgs EXTRA_FR = {
         "Ce paragraphe contient plus de {0} mots à la position marquée, pensez à le raccourcir.",
 };
 
+static const extra_msgs EXTRA_AST = {
+    .desc_unpaired_brackets =
+        "Paréntesis, comines, esclamaciones, interrogaciones y asemeyaos despareyaos",
+    .unpaired_brackets = "Símbolu despareyáu: paez que falta \"{0}\"",
+};
+
+static const extra_msgs EXTRA_PT_BR = {
+    .desc_repetition = "Repetição de palavra (ex: vai vai)",
+    .desc_repetition_short = "Repetição de palavra",
+    .repetition = "Possível erro de escrita: você repetiu uma palavra",
+    .desc_rep_begin = "Frases seguidas começando com a mesma palavra",
+    .rep_begin_word = "Três frases seguidas começam com a mesma palavra.",
+    .rep_begin_adv = "Duas frases seguidas começam com o mesmo advérbio.",
+    .rep_begin_thes =
+        "Considere reformular a frase ou use um dicionário para encontrar um sinônimo.",
+    .desc_unpaired_brackets = "Símbolos de chaves, parênteses, colchetes, aspas, etc. sem par",
+    .unpaired_brackets = "Símbolo sem par: \"{0}\" aparentemente está ausente",
+    .long_sentence_desc = "Legibilidade: frase com mais de {0} palavras",
+    .long_sentence_msg =
+        "Essa frase possui mais de {0} palavras na posição indicada, considere uma revisão",
+    .long_paragraph_desc = "Legibilidade: parágrafo ultrapassa em {0} palavras",
+    .long_paragraph_msg = "O parágrafo ultrapassa em {0} palavras, considere uma revisão",
+    .empty_line_desc = "Linha vazia",
+    .empty_line_msg = "Por favor delete a linha vazia abaixo e use formatação em seu lugar.",
+    .ws_para_desc = "Caractere de espaço no fim do parágrafo",
+    .ws_para_msg = "Por favor delete o caractere de espaço no fim do parágrafo.",
+    .ws_para_begin_desc = "Caractere de espaço no começo do parágrafo",
+    .ws_para_begin_msg = "Por favor delete o caractere de espaço no início do parágrafo.",
+    .para_repeat_desc = "Mesmo começo do parágrafo",
+    .para_repeat_msg = "Mesmo começo que o último parágrafo",
+};
+
+static const extra_msgs EXTRA_PT_PT = {
+    .desc_repetition = "Repetição de palavras (por exemplo, 'de de')",
+    .desc_repetition_short = "Repetição de palavras",
+    .repetition = "Possível erro de digitação. Repetiu uma palavra.",
+    .desc_rep_begin = "Frases seguidas começadas com a mesma palavra",
+    .rep_begin_word = "Três frases seguidas começadas com a mesma palavra",
+    .rep_begin_adv = "Duas frases seguidas começadas com o mesmo advérbio",
+    .rep_begin_thes = "Considere reescrever a frase, ou procurar sinónimos",
+    .desc_unpaired_brackets =
+        "Chavetas, parênteses, pontos de exclamação e símbolos semelhantes sem par",
+    .unpaired_brackets = "Símbolo sem par: parece faltar ''{0}''",
+    .long_sentence_desc = "Legibilidade: frase com mais de {0} palavras",
+    .long_sentence_msg = "Na posição marcada, esta frase excede as {0} palavras. Considere rever.",
+    .long_paragraph_desc = "Legibilidade: parágrafo excede as {0} palavras",
+    .long_paragraph_msg = "O parágrafo tem mais de {0} palavras aqui. Considere rever.",
+    .empty_line_desc = "Linhas Vazias",
+    .empty_line_msg =
+        "Apague a linha em branco abaixo e utilize formatação para dar o espaçamento",
+    .ws_para_desc = "Caracteres de espaço no fim do parágrafo.",
+    .ws_para_msg = "Apague o caractere de espaço no fim do parágrafo.",
+    .ws_para_begin_desc = "Caractere de espaço no início do parágrafo",
+    .ws_para_begin_msg = "Apague o espaço de caractere no início do parágrafo.",
+    .para_repeat_desc = "Início de parágrafo repetido",
+    .para_repeat_msg = "O mesmo começo que o parágrafo anterior",
+};
+
 static const extra_msgs *extra_msgs_for_code(const char *code) {
     if (!code) return NULL;
     if (strcmp(code, "es") == 0) return &EXTRA_ES;
@@ -300,6 +358,9 @@ static const extra_msgs *extra_msgs_for_code(const char *code) {
     if (strcmp(code, "sk") == 0) return &EXTRA_SK;
     if (strcmp(code, "ro") == 0) return &EXTRA_RO;
     if (strcmp(code, "fr") == 0) return &EXTRA_FR;
+    if (strcmp(code, "ast") == 0) return &EXTRA_AST;
+    if (strcmp(code, "pt-BR") == 0) return &EXTRA_PT_BR;
+    if (ll_is_portuguese_code(code)) return &EXTRA_PT_PT;
     if (strncmp(code, "en", 2) == 0 && (code[2] == '\0' || code[2] == '-')) return &EXTRA_EN;
     return NULL;
 }
@@ -724,6 +785,13 @@ static char *format_unpaired_msg(const char *pattern, const char *other) {
     memcpy(out, pattern, pre);
     memcpy(out + pre, other ? other : "", ol);
     memcpy(out + pre + ol, pos + 3, post + 1);
+    /* MessageFormat: '' is an escaped apostrophe. */
+    char *w = out;
+    for (const char *r = out; *r; r++) {
+        *w++ = *r;
+        if (r[0] == '\'' && r[1] == '\'') r++;
+    }
+    *w = '\0';
     return out;
 }
 
@@ -1328,7 +1396,8 @@ typedef enum {
     WR_GENERIC = 0,
     WR_SPANISH,
     WR_ITALIAN,
-    WR_ENGLISH
+    WR_ENGLISH,
+    WR_PORTUGUESE
 } word_repeat_variant;
 
 typedef struct {
@@ -1514,6 +1583,45 @@ static int wr_english_ignore(const ll_token *tokens, size_t n, size_t position) 
     return -1; /* fall through to super.ignore */
 }
 
+/* PortugueseWordRepeatRule: "Vulpes vulpes" */
+static const char *const PT_TAUTONYMS[] = {
+#include "lang/pt/portuguese_tautonyms.inc"
+};
+
+static int wr_portuguese_tautonym(const char *genus, const char *species) {
+    if (!genus || !species || genus[0] != species[0] - ('a' - 'A') ||
+        strcmp(genus + 1, species + 1) != 0)
+        return 0;
+    size_t lo = 0, hi = sizeof(PT_TAUTONYMS) / sizeof(PT_TAUTONYMS[0]);
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        int c = strcmp(species, PT_TAUTONYMS[mid]);
+        if (c == 0) return 1;
+        if (c < 0) hi = mid;
+        else lo = mid + 1;
+    }
+    return 0;
+}
+
+static int wr_portuguese_ignore(const ll_token *tokens, size_t pos) {
+    static const char *const reduplicated[] = {"blá", "se", "sapiens", "tuk"};
+    static const char *const pronouns[] = {"mas", "a",  "o",   "as",  "os", "na",
+                                           "no",  "nas", "nos", "se"};
+    for (size_t i = 0; i < sizeof(reduplicated) / sizeof(reduplicated[0]); i++)
+        if (wr_word_repetition_of(reduplicated[i], tokens, pos)) return 1;
+    if (pos == 0) return 0;
+    const char *word = tokens[pos].text ? tokens[pos].text : "";
+    if (wr_portuguese_tautonym(tokens[pos - 1].text, word)) return 1;
+    /* "Coloquem-na na sala." */
+    if (pos > 1 && tokens[pos - 2].text && strcmp(tokens[pos - 2].text, "-") == 0 &&
+        !tokens[pos - 1].whitespace_before &&
+        str_in(word, pronouns, sizeof(pronouns) / sizeof(pronouns[0])))
+        return 1;
+    /* "Logo logo"; the Java pattern folds only ASCII letters. */
+    return strcasecmp(word, "já") == 0 || strcasecmp(word, "logo") == 0 ||
+           strcasecmp(word, "fácil") == 0;
+}
+
 static int wr_ignore(const word_repeat_cfg *cfg, const ll_token *tokens, size_t n, size_t pos) {
     if (cfg->variant == WR_SPANISH) {
         if (pos > 0 && (tok_has_pos(&tokens[pos], "_allow_repeat") ||
@@ -1528,6 +1636,8 @@ static int wr_ignore(const word_repeat_cfg *cfg, const ll_token *tokens, size_t 
     } else if (cfg->variant == WR_ENGLISH) {
         int r = wr_english_ignore(tokens, n, pos);
         if (r >= 0) return r;
+    } else if (cfg->variant == WR_PORTUGUESE) {
+        if (wr_portuguese_ignore(tokens, pos)) return 1;
     }
     static const char *const names[] = {"Phi", "Li", "Xiao", "Duran", "Wagga",
                                         "Abdullah", "Nwe", "Pago", "Cao"};
@@ -1548,7 +1658,7 @@ static int word_repeat_match(ll_language *lang, ll_rule *rule, ll_token *tokens,
             prev_token = "";
             continue;
         }
-        if (wr_is_word(token) && prev_token && strcasecmp(prev_token, token) == 0 &&
+        if (wr_is_word(token) && prev_token && ll_utf8_equal_fold(prev_token, token) &&
             !wr_ignore(cfg, tokens, n_tokens, i)) {
             const char *sugs[1] = {prev_token};
             if (ll_native_push_match(out, rule, tokens[i - 1].start, tokens[i].end,
@@ -1569,7 +1679,8 @@ typedef enum {
     WRB_GENERIC = 0,
     WRB_SPANISH,
     WRB_ENGLISH,
-    WRB_ROMANIAN
+    WRB_ROMANIAN,
+    WRB_PORTUGUESE
 } wrb_variant;
 
 typedef struct {
@@ -1601,6 +1712,24 @@ static const char *const WRB_EN_EMPHASIS[] = {"Absolutely", "Clearly", "Obviousl
                                               "Indeed", "Importantly", "Undoubtedly"};
 static const char *const WRB_EN_EXPLAIN[] = {"Especially", "Specifically", "Particularly"};
 
+static const char *const WRB_PT_ADVERBS[] = {
+    "Abaixo", "Acaso", "Acima", "Acolá", "Ademais", "Adentro", "Adiante", "Adicionalmente",
+    "Afinal", "Afora", "Agora", "Aí", "Ainda", "Além", "Algures", "Ali", "Aliás", "Amanhã",
+    "Amiúde", "Antigamente", "Aonde", "Apenas", "Apesar", "Aquém", "Aqui", "Assaz", "Assim",
+    "Até", "Atrás", "Bastante", "Bem", "Bondosamente", "Breve", "Cá", "Casualmente", "Cedo",
+    "Certamente", "Certo", "Constantemente", "Cuidadosamente", "Dantes", "Debaixo", "Debalde",
+    "Decerto", "Defronte", "Demais", "Demasiado", "Dentro", "Depois", "Depressa", "Detrás",
+    "Devagar", "Doravante", "E", "Efetivamente", "Embaixo", "Embora", "Enfim", "Então",
+    "Entrementes", "Exclusivamente", "Externamente", "Fora", "Frequentemente", "Generosamente",
+    "Hoje", "Imediatamente", "Inclusivamente", "Inda", "Já", "Jamais", "Lá", "Logo", "Longe",
+    "Mais", "Mal", "Mas", "Melhor", "Menos", "Mesmo", "Muito", "Não", "Nem", "Nenhures",
+    "Nunca", "Onde", "Ontem", "Ora", "Ou", "Outra", "Outro", "Outrora", "Outrossim", "Perto",
+    "Pior", "Porventura", "Possivelmente", "Pouco", "Primeiramente", "Primeiro",
+    "Principalmente", "Provavelmente", "Provisoriamente", "Quanto", "Quão", "Quase", "Quiçá",
+    "Realmente", "Salvo", "Seguidamente", "Sempre", "Senão", "Será", "Sim", "Simplesmente",
+    "Só", "Sobremaneira", "Sobremodo", "Sobretudo", "Somente", "Sucessivamente", "Talvez",
+    "Também", "Tampouco", "Tanto", "Tão", "Tarde", "Ultimamente", "Unicamente"};
+
 static int wrb_is_exception(const wrb_cfg *cfg, const char *token) {
     if (!token) return 0;
     if (str_in(token, WRB_BASE_EXCEPTIONS,
@@ -1630,6 +1759,9 @@ static int wrb_is_adverb(const wrb_cfg *cfg, const ll_token *tok) {
     } else if (cfg->variant == WRB_ENGLISH) {
         return str_in(token, WRB_EN_ADD, 5) || str_in(token, WRB_EN_CONTRAST, 3) ||
                str_in(token, WRB_EN_EMPHASIS, 7) || str_in(token, WRB_EN_EXPLAIN, 3);
+    } else if (cfg->variant == WRB_PORTUGUESE) {
+        return str_in(token, WRB_PT_ADVERBS,
+                      sizeof(WRB_PT_ADVERBS) / sizeof(WRB_PT_ADVERBS[0]));
     } else if (cfg->variant == WRB_ROMANIAN) {
         int is_adv = 0;
         for (size_t i = 0; i < tok->n_readings; i++) {
@@ -2754,6 +2886,25 @@ static const char *const FR_BRACKET_START[] = {"[", "(", "{"};
 static const char *const FR_BRACKET_END[] = {"]", ")", "}"};
 static const unpaired_cfg CFG_FR_BRACKETS = {FR_BRACKET_START, FR_BRACKET_END, 3, 0, &EXTRA_FR};
 
+/* GenericUnpairedBracketsRule defaults. */
+static const char *const AST_BRACKET_START[] = {"[", "(", "{", "\"", "'"};
+static const char *const AST_BRACKET_END[] = {"]", ")", "}", "\"", "'"};
+static const unpaired_cfg CFG_AST_BRACKETS = {AST_BRACKET_START, AST_BRACKET_END, 5, 0, &EXTRA_AST};
+
+static const char *const PT_BRACKET_START[] = {"[", "(", "{", "\"", "“"};
+static const char *const PT_BRACKET_END[] = {"]", ")", "}", "\"", "”"};
+
+/* Portuguese has two message bundles: [0] = pt-BR, [1] = the others. */
+static const unpaired_cfg CFG_PT_BRACKETS[2] = {
+    {PT_BRACKET_START, PT_BRACKET_END, 5, 0, &EXTRA_PT_BR},
+    {PT_BRACKET_START, PT_BRACKET_END, 5, 0, &EXTRA_PT_PT}};
+static const word_repeat_cfg WR_CFG_PT[2] = {{&EXTRA_PT_BR, WR_PORTUGUESE},
+                                             {&EXTRA_PT_PT, WR_PORTUGUESE}};
+static const wrb_cfg WRB_CFG_PT[2] = {{&EXTRA_PT_BR, WRB_PORTUGUESE},
+                                      {&EXTRA_PT_PT, WRB_PORTUGUESE}};
+static const long_sentence_cfg LS_CFG_PT[2] = {{&EXTRA_PT_BR, 50}, {&EXTRA_PT_PT, 50}};
+static const long_paragraph_cfg LP_CFG_PT[2] = {{&EXTRA_PT_BR, 220}, {&EXTRA_PT_PT, 220}};
+
 static const quotes_cfg CFG_EN_QUOTES = {&EXTRA_EN};
 
 static const word_repeat_cfg WR_CFG_ES = {&EXTRA_ES, WR_SPANISH};
@@ -2776,12 +2927,48 @@ static const long_paragraph_cfg LP_CFG_GL = {&EXTRA_GL, 220};
 static const long_paragraph_cfg LP_CFG_EN = {&EXTRA_EN, 220};
 static const long_paragraph_cfg LP_CFG_FR = {&EXTRA_FR, 220};
 
-int ll_generic_native_rules_init_extra(ll_language *lang, const char *lang_code,
-                                       const char *data_dir, char *err, size_t errsz) {
+static int init_portuguese(ll_language *lang, const char *code, const extra_msgs *m, char *err,
+                           size_t errsz) {
+    int v = m == &EXTRA_PT_BR ? 0 : 1;
+    const char *style = ll_portuguese_category(code, "STYLE");
+    if (ll_native_add_rule(lang, "UNPAIRED_BRACKETS", m->desc_unpaired_brackets, "PUNCTUATION",
+                           ll_portuguese_category(code, "PUNCTUATION"), "typographical", NULL, 0,
+                           0, NULL, unpaired_brackets_text_match, (void *)&CFG_PT_BRACKETS[v],
+                           NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "TOO_LONG_SENTENCE", m->long_sentence_desc, "STYLE", style,
+                           "style", NULL, 0, 1, NULL, long_sentence_text_match,
+                           (void *)&LS_CFG_PT[v], NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "TOO_LONG_PARAGRAPH", m->long_paragraph_desc, "STYLE", style,
+                           "style", NULL, 1, 1, NULL, long_paragraph_text_match,
+                           (void *)&LP_CFG_PT[v], NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "WHITESPACE_PARAGRAPH", m->ws_para_desc, "STYLE", style, "style",
+                           NULL, 1, 0, NULL, whitespace_paragraph_text_match, (void *)m, NULL,
+                           err, errsz) != 0 ||
+        ll_native_add_rule(lang, "WHITESPACE_PARAGRAPH_BEGIN", m->ws_para_begin_desc, "STYLE",
+                           style, "style", NULL, 1, 0, whitespace_paragraph_begin_match, NULL,
+                           (void *)m, NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "EMPTY_LINE", m->empty_line_desc, "STYLE", style, "style", NULL,
+                           1, 0, NULL, empty_line_text_match, (void *)m, NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "PARAGRAPH_REPEAT_BEGINNING_RULE", m->para_repeat_desc, "STYLE",
+                           style, "style", NULL, 1, 0, NULL, para_repeat_match, (void *)m, NULL,
+                           err, errsz) != 0 ||
+        ll_native_add_rule(lang, "PORTUGUESE_WORD_REPEAT_RULE", m->desc_repetition, "REPETITIONS",
+                           ll_portuguese_category(code, "REPETITIONS"), "duplication", NULL, 0, 0,
+                           word_repeat_match, NULL, (void *)&WR_CFG_PT[v], NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "PORTUGUESE_WORD_REPEAT_BEGINNING_RULE", m->desc_rep_begin,
+                           "STYLE", style, "style", NULL, 0, 0, NULL, wrb_text_match,
+                           (void *)&WRB_CFG_PT[v], NULL, err, errsz) != 0)
+        return -1;
+    return 0;
+}
+
+static int init_extra_rules(ll_language *lang, const char *lang_code,
+                            const char *data_dir, char *err, size_t errsz) {
     (void)data_dir;
     if (!lang) return 0;
     const extra_msgs *m = extra_msgs_for_code(lang_code);
     if (!m) return 0;
+    if (ll_is_portuguese_code(lang_code)) return init_portuguese(lang, lang_code, m, err, errsz);
     int is_es = strcmp(lang_code, "es") == 0;
     int is_gl = strcmp(lang_code, "gl") == 0;
     int is_it = strcmp(lang_code, "it") == 0;
@@ -2790,6 +2977,7 @@ int ll_generic_native_rules_init_extra(ll_language *lang, const char *lang_code,
     int is_ro = strcmp(lang_code, "ro") == 0;
     int is_en = strncmp(lang_code, "en", 2) == 0 && (lang_code[2] == '\0' || lang_code[2] == '-');
     int is_fr = strcmp(lang_code, "fr") == 0;
+    int is_ast = strcmp(lang_code, "ast") == 0;
 
     if (is_es) {
         if (ll_native_add_rule(lang, "ES_UNPAIRED_BRACKETS", m->desc_unpaired_brackets,
@@ -2892,6 +3080,12 @@ int ll_generic_native_rules_init_extra(ll_language *lang, const char *lang_code,
                                "REPETITIONS_STYLE", "Repetitions (Style)", "style", NULL, 0, 0,
                                NULL, wrb_text_match, (void *)&WRB_CFG_RO, NULL, err, errsz) != 0)
             return -1;
+    } else if (is_ast) {
+        if (ll_native_add_rule(lang, "UNPAIRED_BRACKETS", m->desc_unpaired_brackets,
+                               "PUNCTUATION", "Puntuación", "typographical", NULL, 0, 0, NULL,
+                               unpaired_brackets_text_match, (void *)&CFG_AST_BRACKETS, NULL, err,
+                               errsz) != 0)
+            return -1;
     } else if (is_fr) {
         if (ll_native_add_rule(lang, "UNPAIRED_BRACKETS", m->desc_unpaired_brackets,
                                "PUNCTUATION", "Ponctuation", "typographical", NULL, 0, 0, NULL,
@@ -2958,6 +3152,26 @@ int ll_generic_native_rules_init_extra(ll_language *lang, const char *lang_code,
                                "REPETITIONS_STYLE", "Repetitions (Style)", "style", NULL, 0, 0,
                                NULL, wrb_text_match, (void *)&WRB_CFG_EN, NULL, err, errsz) != 0)
             return -1;
+    }
+    return 0;
+}
+
+int ll_generic_native_rules_init_extra(ll_language *lang, const char *lang_code,
+                                       const char *data_dir, char *err, size_t errsz) {
+    if (init_extra_rules(lang, lang_code, data_dir, err, errsz) != 0) return -1;
+    /* The long sentence/paragraph descriptions name the word limit. */
+    for (size_t i = 0; lang && i < lang->n_native_rules; i++) {
+        ll_native_rule *nr = &lang->native_rules[i];
+        int limit = 0;
+        if (nr->text_match == long_sentence_text_match)
+            limit = ((const long_sentence_cfg *)nr->data)->max_words;
+        else if (nr->text_match == long_paragraph_text_match)
+            limit = ((const long_paragraph_cfg *)nr->data)->max_words;
+        if (!limit) continue;
+        char *name = format_int_msg(nr->rule.name, limit);
+        if (!name) return -1;
+        nr->rule.name = ll_arena_strdup(&lang->arena, name);
+        free(name);
     }
     return 0;
 }

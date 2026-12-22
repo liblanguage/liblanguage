@@ -46,6 +46,39 @@ both readability rules, the three data-driven French rules and the two
 `FRENCH_WHITESPACE` rules). All 14 are implemented natively; they are not part
 of the 108 count, which covers only es/gl/it/da/sk/en/ro.
 
+Asturian (`ast`), Breton (`br`) and Portuguese (`pt`) are also outside the 108 count. Their rules
+come from `getRelevantRules()` in LanguageTool 6.8 and are all implemented:
+
+- `ast`, **6** rules: `COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`,
+  `UNPAIRED_BRACKETS`, `MORFOLOGIK_RULE_AST`, `UPPERCASE_SENTENCE_START`,
+  `WHITESPACE_RULE`.
+- `br`, **7** rules: `COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`,
+  `MORFOLOGIK_RULE_BR_FR`, `UPPERCASE_SENTENCE_START`, `WHITESPACE_RULE`,
+  `SENTENCE_WHITESPACE`, `BR_TOPO`. `BretonCompoundRule` (`BR_COMPOUNDS`) exists
+  in the LanguageTool sources but is never registered, so it is not implemented.
+- `pt`, **34** rules, inherited by every variant:
+  - generic: `COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`,
+    `UPPERCASE_SENTENCE_START`, `WHITESPACE_RULE`, `SENTENCE_WHITESPACE`,
+    `PUNCTUATION_PARAGRAPH_END`, `UNPAIRED_BRACKETS`, `TOO_LONG_SENTENCE`;
+    off by default — `TOO_LONG_PARAGRAPH`, `WHITESPACE_PARAGRAPH`,
+    `WHITESPACE_PARAGRAPH_BEGIN`, `EMPTY_LINE`, `PARAGRAPH_REPEAT_BEGINNING_RULE`;
+  - Portuguese: `MORFOLOGIK_RULE_PT`, `PORTUGUESE_WORD_REPEAT_RULE`,
+    `PORTUGUESE_WORD_REPEAT_BEGINNING_RULE`, `PT_SIMPLE_REPLACE_ORTHOGRAPHY`,
+    `PT_SIMPLE_REPLACE`, `PT_BARBARISMS_REPLACE`, `PT_CLICHE_REPLACE`,
+    `PT_REDUNDANCY_REPLACE`, `PT_WORDINESS_REPLACE`, `PT_WIKIPEDIA_COMMON_ERRORS`,
+    `PT_ENGLISH_CONTRACTION_ORTHOGRAPHY`, `PT_COMPOUNDS_POST_REFORM`,
+    `PT_COLOUR_HYPHENATION`, `PORTUGUESE_WRONG_WORD_IN_CONTEXT`,
+    `PT_WORD_COHERENCY`, `UNIDADES_METRICAS`; off by default —
+    `PT_DIACRITICS_REPLACE`, `ACCENTUATION_CHECK_PT`, `FILLER_WORDS_PT`,
+    `READABILITY_RULE_SIMPLE_PT`, `READABILITY_RULE_DIFFICULT_PT`.
+- `pt-PT` adds `PT_POSAO_DASH_RULE`, `PT_AGREEMENT_REPLACE`,
+  `PT_PT_SIMPLE_REPLACE`, `PT_ARCHAISMS_REPLACE` and its own word lists for five
+  of the rules above (same ids); `pt-BR` adds the same with `PT_BR_SIMPLE_REPLACE`
+  and without `PT_AGREEMENT_REPLACE`. `pt-AO` and `pt-MZ` add
+  `PT_COMPOUNDS_PRE_REFORM` and `PT_PREAO_DASH_RULE`. LanguageTool registers
+  `PT_COMPOUNDS_POST_REFORM` twice for `pt-PT`/`pt-BR`; here it exists once.
+- Not implemented: `PortugueseConfusionProbabilityRule` (needs n-gram data).
+
 ## Implemented natively in C
 
 ### Generic rules (`src/core/native_rules.c`)
@@ -55,23 +88,27 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 
 | Rule ID | Languages | Notes |
 |---|---|---|
-| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro, fr | `CommaWhitespaceRule` |
-| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro, fr | `DoublePunctuationRule` |
-| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro, fr | `MultipleWhitespaceRule` |
-| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro, fr | `UppercaseSentenceStartRule` |
-| `SENTENCE_WHITESPACE` | gl, en variants, fr | `SentenceWhitespaceRule` |
-| `PUNCTUATION_PARAGRAPH_END` | gl, en variants | `PunctuationMarkAtParagraphEnd` (picky) |
+| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt | `CommaWhitespaceRule` |
+| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro, fr, ast, br, pt | `DoublePunctuationRule` |
+| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt | `MultipleWhitespaceRule` |
+| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro, fr, ast, br, pt | `UppercaseSentenceStartRule` |
+| `SENTENCE_WHITESPACE` | gl, en variants, fr, br, pt | `SentenceWhitespaceRule` |
+| `PUNCTUATION_PARAGRAPH_END` | gl, en variants, pt | `PunctuationMarkAtParagraphEnd` (picky) |
 
 ### Additional native rule implementations
 
 | File | Rules |
 |---|---|
-| `src/core/native_rules_extra.c` | `UNPAIRED_BRACKETS` (gl/it/da/sk/ro/fr), `ES_UNPAIRED_BRACKETS`, `EN_UNPAIRED_BRACKETS`, `EN_UNPAIRED_QUOTES`, `SPANISH_WORD_REPEAT_RULE`, `ITALIAN_WORD_REPEAT_RULE`, `ENGLISH_WORD_REPEAT_RULE`, `WORD_REPEAT_RULE` (sk/ro), `SPANISH_WORD_REPEAT_BEGINNING_RULE`, `ENGLISH_WORD_REPEAT_BEGINNING_RULE`, `ROMANIAN_WORD_REPEAT_BEGINNING_RULE`, `ES_QUESTION_MARK`, `WHITESPACE_PUNCTUATION` (it), `TOO_LONG_SENTENCE` (es/gl/en/fr), `TOO_LONG_PARAGRAPH`, `WHITESPACE_PARAGRAPH`, `WHITESPACE_PARAGRAPH_BEGIN`, `EMPTY_LINE`, `PARAGRAPH_REPEAT_BEGINNING_RULE`, `PUNCTUATION_PARAGRAPH_END2` (en) |
+| `src/core/native_rules_extra.c` | `UNPAIRED_BRACKETS` (gl/it/da/sk/ro/fr/ast), `ES_UNPAIRED_BRACKETS`, `EN_UNPAIRED_BRACKETS`, `EN_UNPAIRED_QUOTES`, `SPANISH_WORD_REPEAT_RULE`, `ITALIAN_WORD_REPEAT_RULE`, `ENGLISH_WORD_REPEAT_RULE`, `WORD_REPEAT_RULE` (sk/ro), `SPANISH_WORD_REPEAT_BEGINNING_RULE`, `ENGLISH_WORD_REPEAT_BEGINNING_RULE`, `ROMANIAN_WORD_REPEAT_BEGINNING_RULE`, `ES_QUESTION_MARK`, `WHITESPACE_PUNCTUATION` (it), `TOO_LONG_SENTENCE` (es/gl/en/fr), `TOO_LONG_PARAGRAPH`, `WHITESPACE_PARAGRAPH`, `WHITESPACE_PARAGRAPH_BEGIN`, `EMPTY_LINE`, `PARAGRAPH_REPEAT_BEGINNING_RULE`, `PUNCTUATION_PARAGRAPH_END2` (en) |
 | `src/core/native_replace.c` | `ES_SIMPLE_REPLACE_SIMPLE`, `FR_SIMPLE_REPLACE_SIMPLE`, `ES_SIMPLE_REPLACE_VERBS`, `ES_WIKIPEDIA_COMMON_ERRORS`, `GL_SIMPLE_REPLACE`, `GL_CAST_WORDS`, `GL_REDUNDANCY_REPLACE`, `GL_WORDINESS_REPLACE`, `GL_BARBARISM_REPLACE`, `GL_WIKIPEDIA_COMMON_ERRORS`, `RO_SIMPLE_REPLACE`, `EN_SIMPLE_REPLACE`, `PROFANITY`, `EN_DIACRITICS_REPLACE_ORTHOGRAPHY`, `EN_PLAIN_ENGLISH_REPLACE`, `EN_REDUNDANCY_REPLACE`, `EN_CONTRACTION_SPELLING`, `EN_US_SIMPLE_REPLACE`, `EN_GB_SIMPLE_REPLACE`, `EN_NZ_SIMPLE_REPLACE` |
 | `src/core/native_compound.c` | `ES_COMPOUNDS`, `EN_COMPOUNDS`, `SK_COMPOUNDS`, `RO_COMPOUND`, `FR_COMPOUNDS` |
 | `src/core/native_misc.c` | `EN_SPECIFIC_CASE`, `SPANISH_WRONG_WORD_IN_CONTEXT`, `ENGLISH_WRONG_WORD_IN_CONTEXT`, `EN_DASH_RULE`, `EN_CONSISTENT_APOS` |
 | `src/core/native_repeated.c` | `ES_REPEATEDWORDS`, `EN_REPEATEDWORDS`, `FR_REPEATEDWORDS` (synonyms data, synthesis, language-specific anti-patterns and postag adjustment) |
 | `src/lang/fr/french_native.c` | `FRENCH_WHITESPACE`, `FRENCH_WHITESPACE_STRICT` (`QuestionWhitespaceRule`/`QuestionWhitespaceStrictRule`, including their anti-patterns and thin/non-breaking space suggestions) |
+| `src/lang/br/breton_native.c` | `BR_TOPO` (`TopoReplaceRule`, French place names from `topo.txt`) |
+| `src/lang/pt/portuguese_native.c` | `ACCENTUATION_CHECK_PT` (`PortugueseAccentuationCheckRule`), `PT_WORD_COHERENCY` |
+| `src/core/native_coherency.c` | shared `WordCoherencyRule` for `EN_WORD_COHERENCY` and `PT_WORD_COHERENCY` |
+| `init_portuguese()` in `src/core/native_{rules_extra,replace,compound,misc,style,units}.c` | the other Portuguese rules listed above |
 | `src/core/native_style.c` | `READABILITY_RULE_DIFFICULT`, `READABILITY_RULE_SIMPLE`, `TOO_OFTEN_USED_VERB_EN`, `TOO_OFTEN_USED_NOUN_EN`, `TOO_OFTEN_USED_ADJECTIVE_EN` |
 | `src/core/native_units.c` | `METRIC_UNITS_EN_US`, `METRIC_UNITS_EN_IMPERIAL` (unit families, naturalness sorting, number parsing/formatting, converted-in-text checks and anti-patterns) |
 
@@ -85,6 +122,7 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 | `MORFOLOGIK_RULE_SK_SK` | sk | synthetic speller rule (`src/core/spelling.c` + `src/lang/sk/slovak.c` hooks) |
 | `MORFOLOGIK_RULE_RO_RO` | ro | synthetic speller rule (`src/core/spelling.c` + `src/lang/ro/romanian.c` hooks) |
 | `FR_SPELLING_RULE` | fr | synthetic speller rule (`src/core/spelling.c` + `src/lang/fr/french_spelling.c` hooks, French Morfologik dictionary + plain lists) |
+| `MORFOLOGIK_RULE_PT` / `_PT_PT` / `_PT_BR` / `_PT_AO` / `_PT_MZ` | pt variants | synthetic speller rule (`src/core/spelling.c` + `src/lang/pt/portuguese_spelling.c` hooks); words of the other dialect are reported with the id suffix `_DIALECT` |
 | `HUNSPELL_RULE` | gl, da | `src/core/hunspell.c`: optional `libhunspell` backend loaded dynamically with `dlopen` (`LIBLANGUAGE_HUNSPELL_LIBRARY` overrides the library path); implements `HunspellRule` tokenization/masking, ignore/prohibit lists, split/join handling and suggestions. If libhunspell is not installed the rule reports no errors. |
 
 Hunspell suggestion lists depend on the installed libhunspell version (and

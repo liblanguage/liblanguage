@@ -22,6 +22,8 @@ static ll_language *g_sk = NULL;
 static ll_language *g_en = NULL;
 static ll_language *g_ro = NULL;
 static ll_language *g_fr = NULL;
+static ll_language *g_ast = NULL;
+static ll_language *g_br = NULL;
 
 static void test_fsa_tagger(void) {
     ll_morph_entries me;
@@ -593,6 +595,306 @@ static void test_romanian_pack(void) {
         CHECK(ll_speller_check(sp, "propozitie", &misspelled) == LL_OK && misspelled == 1,
               "ro speller flags propozitie");
     }
+}
+
+static int tokens_are(ll_language *lang, const char *text, const char *const *want, size_t n) {
+    ll_raw_token_vec toks;
+    if (ll_tokenize(lang, text, &toks) != 0) return 0;
+    int ok = toks.n == n;
+    for (size_t i = 0; ok && i < n; i++) ok = strcmp(toks.items[i].text, want[i]) == 0;
+    ll_raw_token_vec_free(&toks);
+    return ok;
+}
+#define TOKENS_ARE(lang, text, ...)                                                       \
+    tokens_are(lang, text, (const char *const[]){__VA_ARGS__},                            \
+               sizeof((const char *const[]){__VA_ARGS__}) / sizeof(const char *))
+
+/* Number of matches of one rule; from/to receive the first match's offsets. */
+static size_t rule_matches(const char *lang, const char *text, const char *rule, size_t *from,
+                           size_t *to) {
+    ll_result *res = check_rules_lang(lang, text, rule);
+    if (!res) return (size_t)-1;
+    size_t n = ll_result_count(res);
+    if (n > 0 && from) *from = ll_result_get(res, 0)->from;
+    if (n > 0 && to) *to = ll_result_get(res, 0)->to;
+    ll_result_free(res);
+    return n;
+}
+
+/* Rule ids (without the rule index) of a default check, joined with spaces. */
+static int default_rules_are(const char *lang, const char *text, const char *want) {
+    ll_result *res = NULL;
+    if (ll_check(g_engine, lang, text, NULL, &res) != LL_OK) return 0;
+    char got[512] = "";
+    for (size_t i = 0; i < ll_result_count(res); i++) {
+        const char *id = ll_result_get(res, i)->rule_id;
+        size_t n = strlen(got);
+        snprintf(got + n, sizeof(got) - n, "%s%.*s", n ? " " : "", (int)strcspn(id, "["), id);
+    }
+    ll_result_free(res);
+    int ok = strcmp(got, want) == 0;
+    if (!ok) printf("%s rules: %s\n", lang, got);
+    return ok;
+}
+
+static void test_asturian_pack(void) {
+    CHECK(g_ast != NULL, "asturian language loaded");
+    if (!g_ast) return;
+
+    /* CFSA (v1) part-of-speech dictionary. */
+    CHECK(g_ast->tagger.dict.fsa.version == 0xc5, "ast CFSA dictionary");
+    ll_reading *rs = NULL;
+    size_t nr = 0;
+    ll_tagger_tag_word(&g_ast->tagger, "pallabres", &rs, &nr);
+    CHECK(nr >= 1 && rs[0].lemma && strcmp(rs[0].lemma, "pallabra") == 0 && rs[0].pos,
+          "ast tagger pallabres");
+    ll_readings_free(rs, nr);
+
+    /* AsturianTest.testLanguage */
+    CHECK(default_rules_are("ast",
+              "Apega testu equí. o revisa toes les pallabres de esti testu pa ver dalgún de los "
+              "problemis que LanguageTool ye pa deteutar. ¿Tas avecáu con los correutores "
+              "gramaticales? Has date cuenta de que entá nun son perfeutos.",
+              "MORFOLOGIK_RULE_AST UPPERCASE_SENTENCE_START TOU_CONTR PREPOS_APOSTR "
+              "MORFOLOGIK_RULE_AST MORFOLOGIK_RULE_AST MORFOLOGIK_RULE_AST CON_CONTR QUE_APOSTR"),
+          "ast demo text rules");
+
+    /* MorfologikAsturianSpellerRuleTest (byte offsets: "¿" is two bytes). */
+    size_t from = 0, to = 0;
+    CHECK(rule_matches("ast", "¿Tas avezáu colos correutores gramaticales?", "MORFOLOGIK_RULE_AST",
+                       NULL, NULL) == 0, "ast speller accepts avezáu");
+    CHECK(rule_matches("ast", "¿Tas avecáu colos correutores gramaticales?", "MORFOLOGIK_RULE_AST",
+                       &from, &to) == 1 && from == 6 && to == 13, "ast speller flags avecáu");
+    ll_result *res = check_rules_lang("ast", "¿Tas avecáu colos correutores gramaticales?",
+                                      "MORFOLOGIK_RULE_AST");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->suggestion_count > 5 &&
+          strcmp(ll_result_get(res, 0)->suggestions[5], "avezáu") == 0, "ast speller suggestion");
+    ll_result_free(res);
+
+    /* AsturianSRXSentenceTokenizerTest */
+    const char *srx = "De secute, los hackers de Minix aportaron idegues y códigu al núcleu Linux, y "
+                      "güey recibiera contribuciones de miles de programadores. Torvalds sigue "
+                      "lliberando nueves versiones del núcleu.";
+    size_t *st = NULL, *en = NULL, n = 0;
+    CHECK(ll_srx_segment(g_ast->srx, srx, &st, &en, &n) == 0 && n == 2, "ast SRX sentences");
+    free(st);
+    free(en);
+
+    CHECK(rule_matches("ast", "Un testu (ensin zarrar.", "UNPAIRED_BRACKETS", NULL, NULL) == 1,
+          "ast unpaired brackets");
+}
+
+static void test_breton_pack(void) {
+    CHECK(g_br != NULL, "breton language loaded");
+    if (!g_br) return;
+
+    /* BretonWordTokenizerTest (whitespace is not part of the raw tokens). */
+    CHECK(TOKENS_ARE(g_br, "Test c'h", "Test", "c’h"), "br tokenizer c'h");
+    CHECK(TOKENS_ARE(g_br, "Test c’h", "Test", "c’h"), "br tokenizer c’h");
+    CHECK(TOKENS_ARE(g_br, "C'hwerc'h merc'h gwerc'h war c'hwerc'h marc'h kalloc'h", "C’hwerc’h",
+                     "merc’h", "gwerc’h", "war", "c’hwerc’h", "marc’h", "kalloc’h"),
+          "br tokenizer trigraphs");
+    CHECK(TOKENS_ARE(g_br, "Test n’eo", "Test", "n’", "eo"), "br tokenizer n’eo");
+    CHECK(TOKENS_ARE(g_br, "n'eo c\xCA\xBChoar 'ni'", "n’", "eo", "c’hoar", "'", "ni’"),
+          "br tokenizer apostrophe variants");
+    CHECK(TOKENS_ARE(g_br, "d'a@example.com n'http://example.com/x", "d’", "a@example.com", "n’",
+                     "http://example.com/x"), "br tokenizer e-mail and URL");
+    CHECK(TOKENS_ARE(g_br, "a\x01" "b n'", "a\x01" "b", "n’"), "br tokenizer keeps U+0001");
+    ll_raw_token_vec toks;
+    ll_tokenize(g_br, "Test n'eo", &toks);
+    CHECK(toks.n == 3 && toks.items[1].start == 5 && toks.items[1].end == 7 &&
+          toks.items[2].start == 7 && toks.items[2].end == 9, "br tokenizer source offsets");
+    ll_raw_token_vec_free(&toks);
+
+    /* BretonTagger retries without -mañ/-se/-hont. */
+    ll_reading *plain = NULL, *suffixed = NULL;
+    size_t np = 0, ns = 0;
+    ll_breton_tag_word(g_br, "frazenn", &plain, &np);
+    ll_breton_tag_word(g_br, "frazenn-MAÑ", &suffixed, &ns);
+    CHECK(np >= 1 && plain[0].pos && ns == np && suffixed[0].pos &&
+          strcmp(plain[0].pos, suffixed[0].pos) == 0 &&
+          strcmp(suffixed[0].token, "frazenn-MAÑ") == 0, "br tagger suffix");
+    ll_readings_free(plain, np);
+    ll_readings_free(suffixed, ns);
+    ll_breton_tag_word(g_br, "zzzz-mañ", &plain, &np);
+    CHECK(np == 1 && !plain[0].pos, "br tagger unknown word");
+    ll_readings_free(plain, np);
+
+    /* BretonTest.testLanguage */
+    CHECK(default_rules_are("br",
+              "Lakait amañ ho testenn vrezhonek da vezañ gwiriet. Pe implijit an frazenn-mañ gant "
+              "meur a fazioù yezhadurel enni.", "AR LIES"), "br demo text rules");
+
+    /* MorfologikBretonSpellerRuleTest */
+    static const char *const good[] = {
+        "Penaos emañ kont ganit?", "C'hwerc'h merc'h gwerc'h war c'hwerc'h marc'h kalloc'h",
+        "C’hwerc’h merc’h gwerc‘h war c‘hwerc‘h marc'h kalloc‘h", "Evel-just",
+        "Barrek-tre eo LanguageTool", "LanguageTool!", ",", "123454", "a",
+    };
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++)
+        CHECK(rule_matches("br", good[i], "MORFOLOGIK_RULE_BR_FR", NULL, NULL) == 0, good[i]);
+    size_t from = 0, to = 0;
+    CHECK(rule_matches("br", "Evel-juste", "MORFOLOGIK_RULE_BR_FR", &from, &to) == 1 &&
+          from == 5 && to == 10, "br speller checks hyphen parts");
+    CHECK(rule_matches("br", "C’hreizhig-don", "MORFOLOGIK_RULE_BR_FR", &from, &to) == 1 &&
+          from == 0 && to == 12, "br speller offsets, typographic apostrophe");
+    CHECK(rule_matches("br", "C'hreizhig-don", "MORFOLOGIK_RULE_BR_FR", &from, &to) == 1 &&
+          from == 0 && to == 10, "br speller offsets, ASCII apostrophe");
+    CHECK(rule_matches("br", "aõh", "MORFOLOGIK_RULE_BR_FR", NULL, NULL) == 1, "br speller aõh");
+    ll_speller *sp = NULL;
+    int bad = -1;
+    CHECK(ll_engine_get_speller(g_engine, "br", &sp) == LL_OK && sp, "br speller handle");
+    if (sp) {
+        CHECK(ll_speller_check(sp, "Evel-just", &bad) == LL_OK && bad == 0, "br speller hyphen ok");
+        CHECK(ll_speller_check(sp, "Evel-juste", &bad) == LL_OK && bad == 1, "br speller hyphen bad");
+    }
+
+    /* TopoReplaceRuleTest */
+    CHECK(rule_matches("br", "France a zo ur vro.", "BR_TOPO", &from, &to) == 1 && from == 0 &&
+          to == 6, "br place name");
+    CHECK(rule_matches("br", "France 3 a zo ur chadenn skinwel.", "BR_TOPO", NULL, NULL) == 0,
+          "br France 3 exception");
+    ll_result *res = check_rules_lang("br", "France a zo ur vro.", "BR_TOPO");
+    CHECK(res && result_has_suggestion(res, "BR_TOPO", "Frañs") &&
+          result_has_suggestion(res, "BR_TOPO", "bro-C’hall"), "br place name suggestions");
+    ll_result_free(res);
+}
+
+/* Truncated or damaged CFSA v1 dictionaries must never read out of bounds. */
+static void test_portuguese_pack(void) {
+    ll_language *pt = NULL;
+    for (size_t i = 0; i < g_engine->n_langs; i++)
+        if (strcmp(g_engine->langs[i].code, "pt-BR") == 0) pt = &g_engine->langs[i];
+    CHECK(pt != NULL, "Brazilian Portuguese loaded");
+    if (!pt) return;
+
+    /* PortugueseWordTokenizerTest */
+    CHECK(TOKENS_ARE(pt, "Agora isto é- realmente!- um teste.", "Agora", "isto", "é", "-",
+                     "realmente", "!", "-", "um", "teste", "."), "pt tokenizer final hyphen");
+    CHECK(TOKENS_ARE(pt, "Montemor-o-Novo húngaro-americano", "Montemor-o-Novo", "húngaro", "-",
+                     "americano"), "pt tokenizer hyphens");
+    CHECK(TOKENS_ARE(pt, "dir-lhe-ia dê-mo", "dir-lhe-ia", "dê", "-", "mo"), "pt tokenizer clitics");
+    CHECK(TOKENS_ARE(pt, "R$45,00 50%OFF 666@50 §1º", "R$", "45,00", "50%", "OFF", "666", "@50",
+                     "§", "1º"), "pt tokenizer symbols");
+    CHECK(TOKENS_ARE(pt, "38 000 000,00", "38 000 000,00"), "pt tokenizer thousands");
+    CHECK(TOKENS_ARE(pt, "10x10mm 10×10mm", "10x10mm", "10", "×", "10mm"), "pt tokenizer units");
+
+    /* PortugueseTest.testLanguage */
+    CHECK(default_rules_are("pt-BR",
+              "Cole aqui seu texto...ou verifique esta texto, afim de revelar alguns dos dos "
+              "problemas que o LanguageTool consegue detectar.",
+              "SPACE_AFTER_PUNCTUATION GENERAL_GENDER_AGREEMENT_ERRORS AFIM_DE "
+              "PORTUGUESE_WORD_REPEAT_RULE"), "pt demo text rules");
+
+    /* Expected matches (and first suggestion) from LanguageTool's JUnit tests. */
+    static const struct {
+        const char *lang, *rule, *text;
+        size_t n;
+        const char *suggestion;
+    } cases[] = {
+#define SP "MORFOLOGIK_RULE_PT_BR"
+        {"pt-BR", SP, "Covid-19, COVID-19", 0, NULL},
+        {"pt-BR", SP, "A familia.", 1, "família"},
+        {"pt-BR", SP, "amarlhe", 1, "amar-lhe"},
+        {"pt-BR", SP, "facto", 1, "fato"},
+        {"pt-PT", "MORFOLOGIK_RULE_PT_PT", "fato", 0, NULL},
+        {"pt-BR", SP, "detetariam", 1, "detectariam"},
+        {"pt-PT", "MORFOLOGIK_RULE_PT_PT", "detectariam", 1, "detetariam"},
+        {"pt-MZ", "MORFOLOGIK_RULE_PT_MZ", "direção", 1, "direcção"},
+        {"pt-MZ", "MORFOLOGIK_RULE_PT_MZ", "direcção", 0, NULL},
+        {"pt-BR", SP, "amámos", 1, "amamos"},
+        {"pt-BR", SP, "pingüim", 1, "pinguim"},
+        {"pt-BR", SP, "retratozinho finaizitos funereamente", 0, NULL},
+        {"pt-BR", SP, "professor(es) J&F 0xdeadbeef 31h40min 3d6 §1º-A", 0, NULL},
+        {"pt-BR", SP, "Rhythm and Blues, BIG BANDS", 0, NULL},
+        {"pt-BR", SP, "0xQ34", 1, NULL},
+        {"pt-BR", SP, "quizese", 1, "quisesse"},
+        {"pt-BR", "UPPERCASE_SENTENCE_START", "— esta, com travessão, é nova!", 1, "Esta"},
+        {"pt-BR", "UPPERCASE_SENTENCE_START", "— Esta, com travessão (M), é nova!", 0, NULL},
+        {"pt-BR", "PORTUGUESE_WORD_REPEAT_BEGINNING_RULE",
+         "Este exemplo está correto. Este segundo também. Este terceiro exemplo não.", 1, NULL},
+        {"pt-BR", "PORTUGUESE_WORD_REPEAT_RULE", "Logo logo vamos. blá blá. Aaptos aaptos", 0, NULL},
+        {"pt-BR", "PORTUGUESE_WORD_REPEAT_RULE", "Este é é um teste.", 1, "é"},
+        {"pt-BR", "PT_COMPOUNDS_POST_REFORM", "super-herói", 0, NULL},
+        {"pt-BR", "PT_COMPOUNDS_POST_REFORM", "ultra-realismo", 1, "ultrarrealismo"},
+        {"pt-BR", "PT_COMPOUNDS_POST_REFORM", "Grã Bretanha", 1, "Grã-Bretanha"},
+        {"pt-MZ", "PT_COMPOUNDS_PRE_REFORM", "Um ultra som.", 1, "ultra-som"},
+        {"pt-BR", "PT_COLOUR_HYPHENATION", "azul claro", 1, "azul-claro"},
+        {"pt-PT", "PT_POSAO_DASH_RULE", "ab—reação", 1, NULL},
+        {"pt-MZ", "PT_PREAO_DASH_RULE", "abaixa—língua", 1, NULL},
+        {"pt-BR", "PT_BR_SIMPLE_REPLACE", "Vou de autocarro.", 1, "ônibus"},
+        {"pt-BR", "PT_BR_SIMPLE_REPLACE", "Jerónimo Soares", 0, NULL},
+        {"pt-BR", "PT_SIMPLE_REPLACE_ORTHOGRAPHY", "Ja volto.", 1, "Já"},
+        {"pt-BR", "PT_SIMPLE_REPLACE_ORTHOGRAPHY", "Disse-me sotto voce.", 0, NULL},
+        {"pt-BR", "PT_CLICHE_REPLACE", "Teste. A todo o vapor!", 1, "O mais rápido possível"},
+        {"pt-BR", "DIACRITICS", "Carrinho de bebe.", 1, "bebê"},
+        {"pt-PT", "DIACRITICS", "Carrinho de bebe.", 1, "bebé"},
+        {"pt-BR", "UNIDADES_METRICAS", "Isto tem 5'6\" de altura.", 1, " 5'6\" (1,68 m)"},
+        {"pt-BR", "UNIDADES_METRICAS", "Sendo a latitude 8º32'00\" e a longitude 39º22'49\".", 0,
+         NULL},
+        {"pt-BR", "UNIDADES_METRICAS", "Com altura de 4,8 mm × 5,2 cm (2,5 cm²).", 0, NULL},
+        {"pt-BR", "PT_WORD_COHERENCY", "Foi um período duradouro. Tão marcante e duradoiro.", 1,
+         "duradouro"},
+        {"pt-BR", "PORTUGUESE_WRONG_WORD_IN_CONTEXT", "O acidente infringiu grandes danos.", 1,
+         "infligiu"},
+#undef SP
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ll_result *res = check_rules_lang(cases[i].lang, cases[i].text, cases[i].rule);
+        CHECK(res && ll_result_count(res) == cases[i].n &&
+              (!cases[i].suggestion || result_has_suggestion(res, "", cases[i].suggestion)),
+              cases[i].text);
+        ll_result_free(res);
+    }
+
+    /* PortugueseAccentuationCheckRule is off by default. */
+    ll_check_options opts;
+    ll_check_options_init(&opts);
+    const char *rules[1] = {"ACCENTUATION_CHECK_PT"};
+    opts.rules = rules;
+    opts.rule_count = 1;
+    ll_result *res = NULL;
+    CHECK(ll_check(g_engine, "pt-BR", "Uma historia de amor.", &opts, &res) == LL_OK &&
+          ll_result_count(res) == 0, "pt accentuation rule off by default");
+    ll_result_free(res);
+    res = NULL;
+    opts.include_disabled = 1;
+    CHECK(ll_check(g_engine, "pt-BR", "Uma historia de amor.", &opts, &res) == LL_OK &&
+          ll_result_count(res) == 1 &&
+          result_has_suggestion(res, "ACCENTUATION_CHECK_PT", "história"), "pt accentuation rule");
+    ll_result_free(res);
+}
+
+static void test_cfsa_corruption(void) {
+    char path[1024], tmpl[] = "/tmp/ll-cfsa-XXXXXX", err[256];
+    if (!g_ast) return;
+    snprintf(path, sizeof(path), "%s/asturian.dict", g_ast->data_dir);
+    char *data = NULL;
+    size_t len = 0;
+    CHECK(ll_read_file(path, &data, &len, err, sizeof(err)) == 0 && len > 4096, "read CFSA dict");
+    int fd = mkstemp(tmpl);
+    CHECK(fd >= 0, "cfsa mkstemp");
+    if (!data || fd < 0) {
+        free(data);
+        return;
+    }
+    close(fd);
+    static const size_t sizes[] = {8, 39, 40, 41, 44, 60, 1000, 4096};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        FILE *f = fopen(tmpl, "wb");
+        if (!f) break;
+        fwrite(data, 1, sizes[i], f);
+        fclose(f);
+        ll_fsa fsa;
+        int rc = ll_fsa_load(tmpl, &fsa, err, sizeof(err));
+        CHECK(sizes[i] > 40 || rc != 0, "truncated CFSA header rejected");
+        if (rc != 0) continue;
+        ll_bytes_vec v;
+        if (ll_fsa_lookup_encoded_sep(&fsa, "pallabres", '+', &v) == 0) ll_bytes_vec_free(&v);
+        ll_fsa_free(&fsa);
+    }
+    unlink(tmpl);
+    free(data);
 }
 
 static void test_french_pack(void) {
@@ -1230,6 +1532,25 @@ static void test_regex_java_semantics(void) {
                                  &re, err, sizeof(err)) == 0 &&
           !ll_regex_match(re, "Adió") && ll_regex_match(re, "Adios"),
           "LL_REGEX_ASCII_BOUNDARY restores Java ASCII SRX boundaries");
+    CHECK(ll_regex_compile(&pool, "[a[b-d]x]+", 0, 1, &re, err, sizeof(err)) == 0 &&
+          ll_regex_match(re, "abdx") && !ll_regex_match(re, "a[b"), "Java character class union");
+    /* An alternation over PCRE2's size limit, only usable through ll_regex_search(). */
+    size_t cap = 40000 * 16, o = 0;
+    char *big = (char *)malloc(cap);
+    CHECK(big != NULL, "split regex buffer");
+    if (big) {
+        for (int i = 0; i < 40000; i++)
+            o += (size_t)snprintf(big + o, cap - o, "%sw%d[xy]", i ? "|" : "", i);
+        pcre2_match_data *md = pcre2_match_data_create(8, NULL);
+        CHECK(md && ll_regex_compile_flags(&pool, big, 0, 0, LL_REGEX_SPLIT, &re, err,
+                                           sizeof(err)) == 0 &&
+              ll_regex_search(re, "__w39999y", 9, 0, md) > 0 &&
+              pcre2_get_ovector_pointer(md)[0] == 2 &&
+              ll_regex_search(re, "w7x", 3, 0, md) > 0 &&
+              ll_regex_search(re, "w7z", 3, 0, md) <= 0, "split regex search");
+        pcre2_match_data_free(md);
+        free(big);
+    }
     ll_regex_pool_free(&pool);
     ll_arena_free(&arena);
 }
@@ -1707,7 +2028,7 @@ static void test_api_v2(void) {
           "strict UTF-8 validator");
 
     /* Supported and loaded language introspection. */
-    CHECK(ll_supported_language_count() == 14, "supported language count");
+    CHECK(ll_supported_language_count() == 21, "supported language count");
     int saw_en = 0, saw_es = 0, saw_gl = 0, saw_it = 0, saw_da = 0, saw_sk = 0, saw_ro = 0,
         saw_fr = 0;
     int saw_variants = 0;
@@ -1743,7 +2064,7 @@ static void test_api_v2(void) {
           "supported language index bounds");
 
     size_t nlangs = 0;
-    CHECK(ll_engine_language_count(g_engine, &nlangs) == LL_OK && nlangs == 8,
+    CHECK(ll_engine_language_count(g_engine, &nlangs) == LL_OK && nlangs == 13,
           "engine language count");
     int found_es = 0;
     for (size_t i = 0; i < nlangs; i++) {
@@ -3781,7 +4102,12 @@ int main(void) {
     CHECK(ll_engine_load_language(g_engine, "en", NULL) == 0, "load_language en");
     CHECK(ll_engine_load_language(g_engine, "ro", NULL) == 0, "load_language ro");
     CHECK(ll_engine_load_language(g_engine, "fr", NULL) == 0, "load_language fr");
-    if (g_engine->n_langs < 8) return 1;
+    CHECK(ll_engine_load_language(g_engine, "ast", NULL) == 0, "load_language ast");
+    CHECK(ll_engine_load_language(g_engine, "br", NULL) == 0, "load_language br");
+    CHECK(ll_engine_load_language(g_engine, "pt-BR", NULL) == 0, "load_language pt-BR");
+    CHECK(ll_engine_load_language(g_engine, "pt-PT", NULL) == 0, "load_language pt-PT");
+    CHECK(ll_engine_load_language(g_engine, "pt-MZ", NULL) == 0, "load_language pt-MZ");
+    if (g_engine->n_langs < 13) return 1;
     g_lang = &g_engine->langs[0];
     g_gl = &g_engine->langs[1];
     g_it = &g_engine->langs[2];
@@ -3790,6 +4116,8 @@ int main(void) {
     g_en = &g_engine->langs[5];
     g_ro = &g_engine->langs[6];
     g_fr = &g_engine->langs[7];
+    g_ast = &g_engine->langs[8];
+    g_br = &g_engine->langs[9];
     test_fsa_tagger();
     test_tokenizer();
     test_speller();
@@ -3804,6 +4132,10 @@ int main(void) {
     test_english_pack();
     test_romanian_pack();
     test_french_pack();
+    test_asturian_pack();
+    test_breton_pack();
+    test_portuguese_pack();
+    test_cfsa_corruption();
     test_spanish_spelling();
     test_english_spelling();
     test_fast_regex();

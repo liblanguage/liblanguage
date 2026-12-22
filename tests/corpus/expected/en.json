@@ -254,7 +254,7 @@
       "to": 1250,
       "text": "(",
       "suggestions": [],
-      "message": "Unpaired symbol: '')'' seems to be missing",
+      "message": "Unpaired symbol: ')' seems to be missing",
       "short": ""
     },
     {
@@ -263,7 +263,7 @@
       "to": 1276,
       "text": "\"",
       "suggestions": [],
-      "message": "Unpaired symbol: ''\"'' seems to be missing",
+      "message": "Unpaired symbol: '\"' seems to be missing",
       "short": ""
     },
     {

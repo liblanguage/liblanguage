@@ -1,0 +1,177 @@
+{
+  "language": "pt-PT",
+  "corpus": "pt-PT.txt",
+  "matches": [
+    {
+      "rule": "POSSESSIVE_WITHOUT_ARTICLE[1]",
+      "from": 0,
+      "to": 5,
+      "text": "Nossa",
+      "suggestions": [
+        "A nossa"
+      ],
+      "message": "Será que quis dizer:",
+      "short": ""
+    },
+    {
+      "rule": "EQUIPES",
+      "from": 6,
+      "to": 12,
+      "text": "equipe",
+      "suggestions": [
+        "equipa"
+      ],
+      "message": "Grafia do Brasil. Substitua por equipa.",
+      "short": ""
+    },
+    {
+      "rule": "PT_DATE_WEEKDAY[1]",
+      "from": 55,
+      "to": 70,
+      "text": "sexta-feira, 26",
+      "suggestions": [
+        "terça-feira, 26",
+        "sexta-feira, 29"
+      ],
+      "message": "Esta data não é sexta-feira, é terça-feira.",
+      "short": ""
+    },
+    {
+      "rule": "POSSESSIVE_WITHOUT_ARTICLE[1]",
+      "from": 102,
+      "to": 122,
+      "text": "características sua",
+      "suggestions": [
+        "características a sua"
+      ],
+      "message": "Será que quis dizer:",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_PT_PT",
+      "from": 126,
+      "to": 133,
+      "text": "familia",
+      "suggestions": [
+        "família",
+        "famílias",
+        "familiar"
+      ],
+      "message": "Possível erro ortográfico",
+      "short": "Erro ortográfico"
+    },
+    {
+      "rule": "PT_AGREEMENT_REPLACE_DETECTADA",
+      "from": 152,
+      "to": 161,
+      "text": "detectada",
+      "suggestions": [
+        "detetada"
+      ],
+      "message": "'detectada' é uma forma do antigo acordo ortográfico. No novo acordo ortográfico, a palavra escreve-se assim: detetada.",
+      "short": "Forma do Acordo Ortográfico de 45."
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_PT_PT_DIALECT",
+      "from": 186,
+      "to": 191,
+      "text": "bebê",
+      "suggestions": [
+        "bebé"
+      ],
+      "message": "Possível erro de ortografia: esta é a grafia utilizada no português brasileiro.",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_PT_PT_DIALECT",
+      "from": 214,
+      "to": 221,
+      "text": "ônibus",
+      "suggestions": [
+        "ónibus"
+      ],
+      "message": "Possível erro de ortografia: esta é a grafia utilizada no português brasileiro.",
+      "short": ""
+    },
+    {
+      "rule": "DIACRITICS[11]",
+      "from": 240,
+      "to": 244,
+      "text": "bebe",
+      "suggestions": [
+        "bebé"
+      ],
+      "message": "Quando escrita sem acento, esta palavra é um verbo. Se pretende referir-se a um substantivo ou adjetivo, deve utilizar a forma acentuada.",
+      "short": ""
+    },
+    {
+      "rule": "PT_COLOUR_HYPHENATION_AZUL_MARINHO",
+      "from": 257,
+      "to": 269,
+      "text": "azul marinho",
+      "suggestions": [
+        "azul-marinho"
+      ],
+      "message": "Nomes de cores são palavras compostas e devem ser hifenizados.",
+      "short": "Nomes de cores são palavras compostas."
+    },
+    {
+      "rule": "PT_COMPOUNDS_POST_REFORM_ULTRA_SOM",
+      "from": 275,
+      "to": 284,
+      "text": "ultra som",
+      "suggestions": [
+        "ultrassom"
+      ],
+      "message": "Esta palavra é composta por justaposição.",
+      "short": "Este conjunto forma uma palavra composta."
+    },
+    {
+      "rule": "PORTUGUESE_WORD_REPEAT_RULE",
+      "from": 291,
+      "to": 296,
+      "text": "é é",
+      "suggestions": [
+        "é"
+      ],
+      "message": "Possível erro de digitação. Repetiu uma palavra.",
+      "short": "Repetição de palavras"
+    },
+    {
+      "rule": "SPACE_BEFORE_PUNCTUATION2[1]",
+      "from": 315,
+      "to": 322,
+      "text": "café ,",
+      "suggestions": [
+        "café,"
+      ],
+      "message": "Remova o espaço antes deste sinal de pontuação.",
+      "short": ""
+    },
+    {
+      "rule": "UNIDADES_METRICAS",
+      "from": 348,
+      "to": 357,
+      "text": "10 milhas",
+      "suggestions": [
+        "10 milhas (aprox. 16 km)",
+        "10 milhas (16,09 km)",
+        "10 milhas (aprox. 16 quilômetros)",
+        "10 milhas (16,09 quilômetros)",
+        "10 milhas (aprox. 16.093 m)",
+        "10 milhas (16.093,44 m)"
+      ],
+      "message": "Deseja adicionar automaticamente uma conversão ao sistema métrico?",
+      "short": "Adicionar conversão ao sistema métrico?"
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 376,
+      "to": 377,
+      "text": "(",
+      "suggestions": [],
+      "message": "Símbolo sem par: parece faltar ')'",
+      "short": ""
+    }
+  ]
+}

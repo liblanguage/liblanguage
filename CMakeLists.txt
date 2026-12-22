@@ -62,6 +62,7 @@ set(LL_SOURCES
     src/core/native_repeated.c
     src/core/native_style.c
     src/core/native_units.c
+    src/core/native_coherency.c
     src/core/pattern.c
     src/core/matcher.c
     src/core/suggestions.c
@@ -70,6 +71,7 @@ set(LL_SOURCES
     src/core/hunspell.c
     src/core/spelling.c
     src/core/multitoken.c
+    src/core/multiword_chunker.c
     src/core/srx.c
     src/core/disambig.c
     src/core/engine.c
@@ -89,6 +91,19 @@ set(LL_SOURCES
     src/lang/da/danish.c
     src/lang/sk/slovak.c
     src/lang/ro/romanian.c
+    src/lang/ast/asturian.c
+    src/lang/br/breton.c
+    src/lang/br/breton_tokenizer.c
+    src/lang/br/breton_tagger.c
+    src/lang/br/breton_filters.c
+    src/lang/br/breton_native.c
+    src/lang/pt/portuguese.c
+    src/lang/pt/portuguese_tokenizer.c
+    src/lang/pt/portuguese_tagger.c
+    src/lang/pt/portuguese_synth.c
+    src/lang/pt/portuguese_filters.c
+    src/lang/pt/portuguese_spelling.c
+    src/lang/pt/portuguese_native.c
     src/lang/en/english.c
     src/lang/en/english_tokenizer.c
     src/lang/en/english_chunker.c
@@ -196,7 +211,7 @@ install(TARGETS language
 )
 install(DIRECTORY include/liblanguage DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data")
-    install(DIRECTORY data/es data/gl data/it data/da data/sk data/ro data/en data/fr
+    install(DIRECTORY data/es data/gl data/it data/da data/sk data/ro data/en data/fr data/ast data/br data/pt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/liblanguage)
 else()
     message(WARNING "data/ not found; run scripts/fetch_data.py to install language data")

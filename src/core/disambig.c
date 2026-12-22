@@ -447,6 +447,7 @@ void ll_disambiguator_free(ll_disambiguator *d) {
     ll_strmap_free(&d->multiwords, multiword_free);
     ll_strmap_free(&d->global_no_space, chunk_entry_free);
     ll_strmap_free(&d->global_space, chunk_entry_free);
+    for (int i = 0; i < 2; i++) ll_mw_chunker_free(d->chunkers[i]);
     if (d->has_english) ll_tagger_free(&d->english_tagger);
     memset(d, 0, sizeof(*d));
 }
@@ -458,6 +459,15 @@ void ll_disambiguator_free(ll_disambiguator *d) {
 static int token_is_tagged(const ll_token *tok) {
     for (size_t i = 0; i < tok->n_readings; i++)
         if (tok->readings[i].pos && tok->readings[i].pos[0]) return 1;
+    return 0;
+}
+
+/* Has a POS tag other than the SENT_END/PARA_END markers. */
+static int token_is_tagged_word(const ll_token *tok) {
+    for (size_t i = 0; i < tok->n_readings; i++) {
+        const char *p = tok->readings[i].pos;
+        if (p && *p && strcmp(p, "SENT_END") != 0 && strcmp(p, "PARA_END") != 0) return 1;
+    }
     return 0;
 }
 
@@ -1197,8 +1207,16 @@ static int disambig_anti_overlap(ll_disambig_rule *r, ll_token *tokens, int n_to
 
 void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *main_tagger) {
     if (!s || s->n_tokens == 0) return;
-    apply_global_chunker(d, s);
-    apply_multiwords(d, s);
+    if (d->chunkers[0] || d->chunkers[1]) {
+        unsigned char *untagged = (unsigned char *)calloc(s->n_tokens, 1);
+        if (!untagged) return;
+        for (size_t i = 1; i < s->n_tokens; i++) untagged[i] = !token_is_tagged_word(&s->tokens[i]);
+        for (int i = 0; i < 2; i++) ll_mw_chunker_apply(d->chunkers[i], s, untagged);
+        free(untagged);
+    } else {
+        apply_global_chunker(d, s);
+        apply_multiwords(d, s);
+    }
     ll_arena scratch;
     ll_arena_init(&scratch);
     ll_regex_pool temp_pool = {0};

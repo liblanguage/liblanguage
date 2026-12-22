@@ -199,7 +199,9 @@ typedef struct {
 } wwic_entry;
 
 typedef struct {
-    int spanish;
+    const char *message;       /* $SUGGESTION, $WRONGWORD */
+    const char *long_message;  /* plus $EXPLANATION_SUGGESTION, $EXPLANATION_WRONGWORD */
+    const char *short_message;
     int match_lemmas;
     wwic_entry *items;
     size_t n, cap;
@@ -325,20 +327,8 @@ static char *literal_replace_first(const char *s, const char *from, const char *
 
 static char *wwic_message(wwic_data *d, const char *wrong, const char *sugg,
                           const char *expl_sugg, const char *expl_wrong) {
-    const char *base;
-    const char *long_base;
-    if (d->spanish) {
-        base = "¿Quería decir <suggestion>$SUGGESTION</suggestion> en vez de \"$WRONGWORD\"?";
-        long_base =
-            "¿Quería decir <suggestion>$SUGGESTION</suggestion> ($EXPLANATION_SUGGESTION) en vez de \"$WRONGWORD\" ($EXPLANATION_WRONGWORD)?";
-    } else {
-        base =
-            "Possibly confused word: Did you mean <suggestion>$SUGGESTION</suggestion> instead of '$WRONGWORD'?";
-        long_base =
-            "Possibly confused word: Did you mean <suggestion>$SUGGESTION</suggestion> (= $EXPLANATION_SUGGESTION) instead of '$WRONGWORD' (= $EXPLANATION_WRONGWORD)?";
-    }
     int use_long = expl_sugg && *expl_sugg && expl_wrong && *expl_wrong;
-    char *m1 = literal_replace_first(use_long ? long_base : base, "$SUGGESTION", sugg ? sugg : "");
+    char *m1 = literal_replace_first(use_long ? d->long_message : d->message, "$SUGGESTION", sugg ? sugg : "");
     char *m2 = m1 ? literal_replace_first(m1, "$WRONGWORD", wrong ? wrong : "") : NULL;
     free(m1);
     char *m3 = NULL, *m4 = NULL;
@@ -476,8 +466,7 @@ static int wwic_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
             }
             const char *sugs[1] = {repl};
             int rc = ll_native_push_match(out, rule, start_pos, end_pos, msg,
-                                          d->spanish ? "Posible confusión" : "Possibly confused word",
-                                          sugs, 1);
+                                          d->short_message, sugs, 1);
             if (rc == 0 && rid) {
                 out->items[out->n - 1].rule_id = strdup(rid);
             }
@@ -491,12 +480,14 @@ static int wwic_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
 }
 
 /* ------------------------------------------------------------------ */
-/* EN_DASH_RULE (AbstractDashRule)                                    */
+/* EN_DASH_RULE, PT_*_DASH_RULE (AbstractDashRule)                                    */
 /* ------------------------------------------------------------------ */
 
 typedef struct {
     ll_strmap variants;
     size_t max_len;
+    const char *message;
+    const char *word_chars; /* non-ASCII characters that are not a boundary */
 } dash_data;
 
 static void dash_free(void *p) {
@@ -572,8 +563,24 @@ static int dash_hit_cmp(const void *a, const void *b) {
     return 0;
 }
 
-static int dash_is_boundary_byte(char c) {
-    return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
+/* AbstractDashRule.isBoundary for the character at p (len bytes left). */
+static int dash_is_boundary(const dash_data *d, const char *p, size_t len) {
+    unsigned char c = (unsigned char)*p;
+    if (c < 0x80) return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
+    if (!d->word_chars) return 1;
+    uint32_t cp = 0;
+    size_t k = ll_utf8_decode(p, &cp);
+    char ch[8];
+    if (k == 0 || k > len || k >= sizeof(ch)) return 1;
+    memcpy(ch, p, k);
+    ch[k] = '\0';
+    return strstr(d->word_chars, ch) == NULL;
+}
+
+static int dash_boundary_before(const dash_data *d, const char *s, size_t pos) {
+    size_t p = pos - 1;
+    while (p > 0 && ((unsigned char)s[p] & 0xC0) == 0x80) p--;
+    return dash_is_boundary(d, s + p, pos - p);
 }
 
 static int dash_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t nt,
@@ -625,8 +632,8 @@ static int dash_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
         for (size_t q = 0; q < n_starts; q++)
             if (starts[q] == begin) { skip = 1; break; }
         if (skip) continue;
-        if (begin > 0 && !dash_is_boundary_byte(s[begin - 1])) continue;
-        if (end < slen && !dash_is_boundary_byte(s[end])) continue;
+        if (begin > 0 && !dash_boundary_before(d, s, begin)) continue;
+        if (end < slen && !dash_is_boundary(d, s + end, slen - end)) continue;
         /* suggestion: replace " ?[–—] ?" with "-" */
         size_t cap = (end - begin) * 2 + 4, o = 0;
         char *sug = (char *)malloc(cap);
@@ -656,7 +663,7 @@ static int dash_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
         sug[o] = '\0';
         const char *sugs[1] = {sug};
         int rc = ll_native_push_match(out, rule, s_start + begin, s_start + end,
-                                      "A dash was used instead of a hyphen.", "", sugs, 1);
+                                      d->message, "", sugs, 1);
         free(sug);
         if (rc != 0) {
             free(starts);
@@ -748,13 +755,56 @@ static int consistent_apos_text_match(ll_language *lang, ll_rule *rule, const ch
 /* Registration                                                       */
 /* ------------------------------------------------------------------ */
 
+static int init_portuguese(ll_language *lang, const char *code, const char *data_dir, char *err,
+                           size_t errsz) {
+    wwic_data *w = (wwic_data *)calloc(1, sizeof(*w));
+    if (!w) return -1;
+    w->message = "Pretende dizer <suggestion>$SUGGESTION</suggestion> em vez de $WRONGWORD?";
+    w->long_message =
+        "Considere <suggestion>$SUGGESTION</suggestion>, i.e. $EXPLANATION_SUGGESTION, em vez de "
+        "'$WRONGWORD', i.e. $EXPLANATION_WRONGWORD?";
+    w->short_message = "Possível confusão de termos. Verifique.";
+    if (wwic_load(w, data_dir, "wrongWordInContext.txt", err, errsz) != 0) {
+        wwic_free(w);
+        return -1;
+    }
+    if (ll_native_add_rule(lang, "PORTUGUESE_WRONG_WORD_IN_CONTEXT",
+                           "Confusão de palavra dentro do contexto (p.ex. infligir/infringir, etc.)",
+                           "SEMANTICS", ll_portuguese_category(code, "SEMANTICS"), "grammar", NULL,
+                           0, 0, wwic_match, NULL, w, wwic_free, err, errsz) != 0)
+        return -1;
+    int pre_reform = strcmp(code, "pt-AO") == 0 || strcmp(code, "pt-MZ") == 0;
+    if (!pre_reform && strcmp(code, "pt-BR") != 0 && strcmp(code, "pt-PT") != 0) return 0;
+    dash_data *d = (dash_data *)calloc(1, sizeof(*d));
+    if (!d) return -1;
+    ll_strmap_init(&d->variants);
+    d->message = "Um travessão foi utilizado em vez de um hífen.";
+    d->word_chars = "ÂâÃãÇçÊêÓóÔôÕõü";
+    if (dash_load(d, data_dir,
+                  pre_reform ? "pre-reform-compounds.txt" : "post-reform-compounds.txt", err,
+                  errsz) != 0) {
+        dash_free(d);
+        return -1;
+    }
+    return ll_native_add_rule(lang, pre_reform ? "PT_PREAO_DASH_RULE" : "PT_POSAO_DASH_RULE",
+                              "Travessões no lugar de hífens", "TYPOGRAPHY",
+                              ll_portuguese_category(code, "TYPOGRAPHY"), "typographical", NULL, 0,
+                              1, dash_match, NULL, d, dash_free, err, errsz);
+}
+
 int ll_misc_native_rules_init(ll_language *lang, const char *lang_code, const char *data_dir,
                               char *err, size_t errsz) {
     if (!lang || !lang_code || !data_dir) return 0;
+    if (ll_is_portuguese_code(lang_code))
+        return init_portuguese(lang, lang_code, data_dir, err, errsz);
     if (strcmp(lang_code, "es") == 0) {
         wwic_data *d = (wwic_data *)calloc(1, sizeof(*d));
         if (!d) return -1;
-        d->spanish = 1;
+        d->message =
+            "¿Quería decir <suggestion>$SUGGESTION</suggestion> en vez de \"$WRONGWORD\"?";
+        d->long_message =
+            "¿Quería decir <suggestion>$SUGGESTION</suggestion> ($EXPLANATION_SUGGESTION) en vez de \"$WRONGWORD\" ($EXPLANATION_WRONGWORD)?";
+        d->short_message = "Posible confusión";
         d->match_lemmas = 1;
         if (wwic_load(d, data_dir, "wrongWordInContext.txt", err, errsz) != 0) {
             wwic_free(d);
@@ -787,7 +837,11 @@ int ll_misc_native_rules_init(ll_language *lang, const char *lang_code, const ch
         {
             wwic_data *d = (wwic_data *)calloc(1, sizeof(*d));
             if (!d) return -1;
-            d->spanish = 0;
+            d->message =
+                "Possibly confused word: Did you mean <suggestion>$SUGGESTION</suggestion> instead of '$WRONGWORD'?";
+            d->long_message =
+                "Possibly confused word: Did you mean <suggestion>$SUGGESTION</suggestion> (= $EXPLANATION_SUGGESTION) instead of '$WRONGWORD' (= $EXPLANATION_WRONGWORD)?";
+            d->short_message = "Possibly confused word";
             d->match_lemmas = 0;
             if (wwic_load(d, data_dir, "wrongWordInContext.txt", err, errsz) != 0) {
                 wwic_free(d);
@@ -803,6 +857,7 @@ int ll_misc_native_rules_init(ll_language *lang, const char *lang_code, const ch
             dash_data *d = (dash_data *)calloc(1, sizeof(*d));
             if (!d) return -1;
             ll_strmap_init(&d->variants);
+            d->message = "A dash was used instead of a hyphen.";
             if (dash_load(d, data_dir, "compounds.txt", err, errsz) != 0) {
                 dash_free(d);
                 return -1;

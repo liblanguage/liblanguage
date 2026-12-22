@@ -118,7 +118,7 @@ Strategy for new languages:
 
 ## 5.4 Portability Checklist
 
-- [x] Read CFSA2 with explicit types and bounds checks.
+- [x] Read CFSA2, CFSA (v1) and FSA5 with explicit types and bounds checks.
 - [x] UTF-8 decoding/encoding for tokenizer/tagger/case handling via vendored `utf8proc`.
 - [x] Unicode `ToLower`/`EqualFold`/uppercase helpers (watch `İ`, `ß`, etc.).
 - [x] PCRE2 UTF+UCP regex layer with Java compatibility (`(?iu)` handling, `\—`, `\uXXXX`, nested quantifiers, `(?=.)` non-empty handling, anchoring `\A(?:...)\z`, longest-valid `$N` replacements).
@@ -159,4 +159,4 @@ See [PLAN.md](PLAN.md) for the concrete plan and progress log.
 - **Data format**: original XML remains the source of truth; `ll-data` compiled packs (version 3) are preferred automatically when present, with XML fallback. Packs cover grammar/style/disambiguation XML; dictionaries and text resources remain native files.
 - **Licenses**: LGPL on data and code; static linking obligations should be reviewed before offering static-link distributions.
 - **Performance**: matcher is O(positions × tokens × readings); profile long texts and consider indexes by first token/tag (as LanguageTool does with token hints/anchors) and per-thread buffers.
-- **Sentence splitting**: SRX is implemented and used for all eight packs; the heuristic fallback is only for packs without SRX data.
+- **Sentence splitting**: SRX is implemented and used for all ten packs; the heuristic fallback is only for packs without SRX data.

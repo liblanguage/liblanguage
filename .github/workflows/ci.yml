@@ -41,9 +41,14 @@ jobs:
           ./build/ll-conformance --lang ro --data-dir data/ro
           ./build/ll-conformance --lang en --data-dir data/en
           ./build/ll-conformance --lang fr --data-dir data/fr
+          ./build/ll-conformance --lang ast
+          ./build/ll-conformance --lang br
+          for lang in pt pt-PT pt-AO pt-MZ; do ./build/ll-conformance --lang $lang; done
+          # One upstream pt-BR example (DIACRITICS[11]) expects the pt-PT spelling.
+          ./build/ll-conformance --lang pt-BR | grep -F "7657/7658"
       - name: Data manifests
         run: |
-          for lang in es gl it da sk en ro fr; do python3 .data-repo/scripts/lt_data.py verify data/$lang; done
+          for lang in es gl it da sk en ro fr ast br pt; do python3 .data-repo/scripts/lt_data.py verify data/$lang; done
       - name: Benchmark smoke
         run: |
           ./build/ll-bench --lang gl --iterations 2 --json
@@ -81,6 +86,9 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1
         run: |
           ./build-asan/ll-conformance --lang gl --data-dir data/gl --max-fail 1
+          ./build-asan/ll-conformance --lang ast --max-fail 1
+          ./build-asan/ll-conformance --lang br --max-fail 1
+          ./build-asan/ll-conformance --lang pt-PT --max-fail 1
           ./build-asan/ll-conformance --lang es --data-dir data/es --max-fail 1
 
   pack-only-no-xml:
@@ -108,6 +116,9 @@ jobs:
           ./build-xml/ll-data bundle data/en /tmp/en.llpack --compress
           ./build-xml/ll-data bundle data/ro /tmp/ro.llpack --compress
           ./build-xml/ll-data bundle data/fr /tmp/fr.llpack --compress
+          ./build-xml/ll-data bundle data/ast /tmp/ast.llpack --compress
+          ./build-xml/ll-data bundle data/br /tmp/br.llpack --compress
+          ./build-xml/ll-data bundle data/pt /tmp/pt.llpack --compress
       - name: Configure pack-only build (no libxml2)
         run: |
           cmake -S . -B build-noxml -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -121,6 +132,9 @@ jobs:
           ./build-noxml/ll-conformance --lang en-GB --data-dir /tmp/en.llpack --max-fail 1
           ./build-noxml/ll-conformance --lang ro --data-dir /tmp/ro.llpack --max-fail 1
           ./build-noxml/ll-conformance --lang fr --data-dir /tmp/fr.llpack --max-fail 1
+          ./build-noxml/ll-conformance --lang ast --data-dir /tmp/ast.llpack --max-fail 1
+          ./build-noxml/ll-conformance --lang br --data-dir /tmp/br.llpack --max-fail 1
+          ./build-noxml/ll-conformance --lang pt-PT --data-dir /tmp/pt.llpack --max-fail 1
           printf 'Os can está no prado.\n' | ./build-noxml/ll-check --lang gl --data-dir /tmp/gl.llpack
           printf 'I love organise.\n' | ./build-noxml/ll-check --lang en-GB --data-dir /tmp/en.llpack --rules OXFORD_SPELLING_Z_NOT_S
 

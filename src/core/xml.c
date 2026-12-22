@@ -129,7 +129,51 @@ static char *decode_entity_value(const char *s, size_t len) {
     return out;
 }
 
-static void parse_entities_text(const char *text, entity_map *m) {
+/* External entity files are referenced with the path they have in the
+ * LanguageTool source tree. Data directories keep the last directory level
+ * ("entities/chars.ent"), next to the XML file or one level above it (variant
+ * rule files). */
+static int read_external_entity(const char *xml_path, const char *system_id, size_t sys_len,
+                                char **out, char *err, size_t errsz) {
+    const char *rel = system_id + sys_len;
+    int slashes = 0;
+    while (rel > system_id) {
+        if (rel[-1] == '/' && ++slashes == 2) break;
+        rel--;
+    }
+    size_t rel_len = (size_t)(system_id + sys_len - rel);
+    const char *slash = strrchr(xml_path, '/');
+    size_t dir_len = slash ? (size_t)(slash - xml_path) + 1 : 0;
+    char *path = (char *)malloc(dir_len + rel_len + 1);
+    if (!path) {
+        ll_set_error(err, errsz, "out of memory");
+        return -1;
+    }
+    for (int level = 0; level < 2; level++) {
+        memcpy(path, xml_path, dir_len);
+        memcpy(path + dir_len, rel, rel_len);
+        path[dir_len + rel_len] = '\0';
+        char dummy[64];
+        if (ll_read_file(path, out, NULL, dummy, sizeof(dummy)) == 0) {
+            free(path);
+            return 0;
+        }
+        /* Parent directory; an empty prefix means there is none to try. */
+        if (dir_len < 2) break;
+        dir_len--;
+        while (dir_len > 0 && xml_path[dir_len - 1] != '/') dir_len--;
+        if (dir_len == 0) break;
+    }
+    free(path);
+    ll_set_error(err, errsz, "cannot open external entity %.*s of %s", (int)rel_len, rel, xml_path);
+    return -1;
+}
+
+/* Collects general entities. Parameter entities declared with SYSTEM are
+ * loaded where they are referenced ("%name;"), as an XML parser does; the
+ * first declaration of an entity wins. */
+static int parse_entities_text(const char *text, const char *xml_path, entity_map *m,
+                               entity_map *params, char *err, size_t errsz) {
     const char *p = text;
     while (*p) {
         /* Ignore declarations inside XML comments (LanguageTool data often
@@ -140,20 +184,39 @@ static void parse_entities_text(const char *text, entity_map *m) {
             p = e + 3;
             continue;
         }
+        if (params && strncmp(p, "<rules", 6) == 0) params = NULL; /* end of the DTD */
+        if (params && *p == '%') {
+            const char *name = p + 1;
+            const char *e = name;
+            while (isalnum((unsigned char)*e) || *e == '_' || *e == '-' || *e == '.') e++;
+            const char *system_id = *e == ';' ? entity_find(params, name, (size_t)(e - name)) : NULL;
+            if (system_id) {
+                char *ext = NULL;
+                if (read_external_entity(xml_path, system_id, strlen(system_id), &ext, err, errsz) != 0)
+                    return -1;
+                int rc = parse_entities_text(ext, xml_path, m, NULL, err, errsz);
+                free(ext);
+                if (rc != 0) return -1;
+                p = e + 1;
+                continue;
+            }
+        }
         if (strncmp(p, "<!ENTITY", 8) != 0) {
             p++;
             continue;
         }
         p += 8;
         while (*p && isspace((unsigned char)*p)) p++;
-        if (*p == '%') { /* parameter entity declaration, skip */
-            while (*p && *p != '>') p++;
-            if (*p) p++;
-            continue;
+        int is_param = *p == '%';
+        if (is_param) {
+            p++;
+            while (*p && isspace((unsigned char)*p)) p++;
         }
         const char *name = p;
         while (*p && !isspace((unsigned char)*p)) p++;
         size_t nlen = (size_t)(p - name);
+        while (*p && isspace((unsigned char)*p)) p++;
+        int is_system = strncmp(p, "SYSTEM", 6) == 0;
         while (*p && *p != '"' && *p != '\'') p++;
         if (*p != '"' && *p != '\'') break;
         char quote = *p++;
@@ -162,11 +225,19 @@ static void parse_entities_text(const char *text, entity_map *m) {
         if (*p != quote) break;
         size_t vlen = (size_t)(p - val);
         p++;
+        if (is_param) {
+            if (params && is_system && !entity_find(params, name, nlen)) {
+                char *copy = strndup(val, vlen);
+                if (copy) entity_map_add(params, name, nlen, copy);
+            }
+            continue;
+        }
         if (!entity_find(m, name, nlen)) {
             char *decoded = decode_entity_value(val, vlen);
             if (decoded) entity_map_add(m, name, nlen, decoded);
         }
     }
+    return 0;
 }
 
 static int load_entities(const char *path, entity_map *m, char *err, size_t errsz) {
@@ -174,9 +245,9 @@ static int load_entities(const char *path, entity_map *m, char *err, size_t errs
     if (!path || !*path) return 0;
     char *text = NULL;
     if (ll_read_file(path, &text, NULL, err, errsz) != 0) return -1;
-    parse_entities_text(text, m);
+    int rc = parse_entities_text(text, path, m, NULL, err, errsz);
     free(text);
-    return 0;
+    return rc;
 }
 
 static char *expand_entities_text(const char *doc, const entity_map *ents) {
@@ -249,7 +320,15 @@ xmlDocPtr ll_xml_load_rules(const char *xml_path, const char *entities_path,
         entity_map_free(&ents);
         return NULL;
     }
-    parse_entities_text(doc_text, &ents);
+    entity_map params;
+    memset(&params, 0, sizeof(params));
+    int prc = parse_entities_text(doc_text, xml_path, &ents, &params, err, errsz);
+    entity_map_free(&params);
+    if (prc != 0) {
+        free(doc_text);
+        entity_map_free(&ents);
+        return NULL;
+    }
     char *expanded = expand_entities_text(doc_text, &ents);
     free(doc_text);
     entity_map_free(&ents);
