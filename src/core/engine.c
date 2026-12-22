@@ -81,6 +81,7 @@ static void language_free(ll_language *lang) {
     ll_hunspell_free(lang->hunspell);
     lang->hunspell = NULL;
     ll_speller_free(lang->speller);
+    ll_speller_free(lang->personal);
     ll_multitoken_free(lang->multitoken);
     ll_srx_free(lang->srx);
     ll_regex_pool_free(&lang->regex_pool);
@@ -90,6 +91,12 @@ static void language_free(ll_language *lang) {
     free(lang->code);
     free(lang->data_dir);
     memset(lang, 0, sizeof(*lang));
+}
+
+/* The spellers point to their language, which moves when others are loaded. */
+static void attach_spellers(ll_language *lang) {
+    ll_speller_set_language(lang->speller, lang);
+    ll_speller_set_language(lang->personal, lang);
 }
 
 int ll_engine_new(ll_engine **out) {
@@ -342,6 +349,19 @@ int ll_language_is_installed(const char *lang_code, const char *data_dir) {
     return installed;
 }
 
+int ll_language_has_speller(const char *lang_code) {
+    clear_last_error();
+    if (!find_loader(lang_code)) {
+        set_last_error("unsupported language: %s", lang_code ? lang_code : "(null)");
+        return 0;
+    }
+    static const char *const with_hunspell[] = {"da", "de", "gl"};
+    for (size_t i = 0; i < sizeof(with_hunspell) / sizeof(*with_hunspell); i++)
+        if (strncmp(lang_code, with_hunspell[i], 2) == 0 && (!lang_code[2] || lang_code[2] == '-'))
+            return ll_hunspell_available();
+    return 1;
+}
+
 static int load_language_from(ll_engine *engine, const ll_language_loader *loader, const char *lang_code,
                               const char *data_dir);
 
@@ -427,7 +447,7 @@ static int load_language_from(ll_engine *engine, const ll_language_loader *loade
         return LL_ERROR_OUT_OF_MEMORY;
     }
     language_collect_diagnostics(&lang);
-    if (lang.speller) ll_speller_set_language(lang.speller, &lang);
+    attach_spellers(&lang);
     ll_language *nl = (ll_language *)realloc(engine->langs, (engine->n_langs + 1) * sizeof(ll_language));
     if (!nl) {
         set_last_error("out of memory");
@@ -438,7 +458,7 @@ static int load_language_from(ll_engine *engine, const ll_language_loader *loade
     engine->langs[engine->n_langs++] = lang;
     for (size_t i = 0; i < engine->n_langs; i++) {
         if (engine->langs[i].spelling) engine->langs[i].spelling->lang = &engine->langs[i];
-        if (engine->langs[i].speller) ll_speller_set_language(engine->langs[i].speller, &engine->langs[i]);
+        attach_spellers(&engine->langs[i]);
     }
     return LL_OK;
 }
@@ -508,8 +528,7 @@ int ll_engine_unload_language(ll_engine *engine, const char *lang_code) {
     }
     for (size_t i = 0; i < engine->n_langs; i++) {
         if (engine->langs[i].spelling) engine->langs[i].spelling->lang = &engine->langs[i];
-        if (engine->langs[i].speller)
-            ll_speller_set_language(engine->langs[i].speller, &engine->langs[i]);
+        attach_spellers(&engine->langs[i]);
     }
     return LL_OK;
 }
@@ -2290,12 +2309,18 @@ int ll_engine_get_speller(ll_engine *engine, const char *lang_code, ll_speller *
         set_last_error("language not loaded: %s", lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
-    if (!lang->speller) {
+    if (lang->spelling && lang->spelling->hooks->needs_hunspell && !lang->hunspell) {
+        /* It would accept every word. */
+        set_last_error("the speller of %s needs libhunspell and its dictionary", lang_code);
+        return LL_ERROR_NOT_SUPPORTED;
+    }
+    ll_speller *speller = lang->speller ? lang->speller : lang->personal;
+    if (!speller) {
         set_last_error("language %s has no speller", lang_code);
         return LL_ERROR_NOT_SUPPORTED;
     }
-    ll_speller_set_language(lang->speller, lang);
-    *out = lang->speller;
+    attach_spellers(lang);
+    *out = speller;
     return LL_OK;
 }
 

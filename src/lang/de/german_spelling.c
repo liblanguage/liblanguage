@@ -338,7 +338,7 @@ static int has_latin_letter(const char *s) {
 
 /* isIgnoredNoCase() */
 static int is_ignored(ctx *c, const char *word) {
-    return in_set(&c->rule->ignore_words, word) || ll_utf8_len(word) <= 1 ||
+    return in_set(&c->rule->ignore_words, word) || ll_utf8_len(word) <= 1 || ll_speller_knows(c->lang->personal, word) ||
            (is(c, P_FIRST_UPPER_CASE, word) && in_set(&c->rule->ignore_words, lower(c, word)));
 }
 
@@ -1515,6 +1515,7 @@ static const ll_spelling_hooks german_spelling_hooks = {
     .check_word = hook_check,
     .word_suggestions = hook_suggest,
     .free_state = free_spelling,
+    .needs_hunspell = 1,
 };
 
 /* ------------------------------------------------------------------ */

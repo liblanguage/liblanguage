@@ -606,6 +606,7 @@ typedef struct ll_spelling_hooks {
     int (*check_word)(ll_language *lang, const char *word);
     int (*word_suggestions)(ll_language *lang, const char *word, ll_strvec *out);
     void (*free_state)(void *state);
+    int needs_hunspell; /* finds nothing without libhunspell */
 } ll_spelling_hooks;
 
 struct ll_spelling_rule {
@@ -685,6 +686,7 @@ struct ll_language {
     void *state; /* owned by the language pack, see ll_language_ops.free_state */
     ll_speller *speller;
     ll_hunspell *hunspell;
+    ll_speller *personal; /* words added by the user, for the languages with Hunspell */
     ll_spelling_rule *spelling;
     ll_native_rule *native_rules;
     size_t n_native_rules;
@@ -737,6 +739,10 @@ typedef struct ll_weighted_vec {
 
 void ll_weighted_vec_free(ll_weighted_vec *v);
 ll_speller *ll_speller_new(const char *dict_path, const char *info_path, char *err, size_t errsz);
+/* A speller that only knows the words that are added to it. */
+ll_speller *ll_speller_new_empty(char *err, size_t errsz);
+/* Whether the word is in a speller of that kind (NULL: no), also with other case. */
+int ll_speller_knows(const ll_speller *sp, const char *word);
 void ll_speller_free(ll_speller *sp);
 int ll_speller_add_plain_word(ll_speller *sp, const char *word);
 int ll_speller_remove_plain_word(ll_speller *sp, const char *word);
@@ -768,6 +774,8 @@ int ll_spelling_is_url_or_email(const char *token);
 int ll_spelling_add_plain_file(ll_language *lang, const char *path, char *err, size_t errsz);
 int ll_spelling_add_ignore_file(ll_language *lang, const char *path, char *err, size_t errsz);
 int ll_spelling_add_prohibit_file(ll_language *lang, const char *path, char *err, size_t errsz);
+/* Whether libhunspell is installed. */
+int ll_hunspell_available(void);
 ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *err, size_t errsz);
 void ll_hunspell_free(ll_hunspell *h);
 int ll_hunspell_spell(ll_hunspell *h, const char *word);
@@ -775,6 +783,7 @@ int ll_hunspell_suggest(ll_hunspell *h, const char *word, ll_strvec *out);
 int ll_hunspell_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tokens,
                                const char *text, ll_rule_match_vec *out);
 int ll_hunspell_check_word(ll_language *lang, const char *word);
+int ll_hunspell_word_suggestions(ll_language *lang, const char *word, ll_strvec *out);
 extern const ll_spelling_hooks ll_hunspell_spelling_hooks;
 ll_rule *ll_spelling_rule_get(ll_language *lang);
 int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tokens,

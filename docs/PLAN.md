@@ -414,3 +414,8 @@ Acceptance criteria:
   - Asturian, Breton, Portuguese, German and Catalan, faster spelling suggestions and the fixes of the comparison with LanguageTool 6.8. Needs the data snapshot `data-2026.12.1-lt68`.
   - `ll_engine_load_language()` returns `LL_ERROR_NOT_FOUND` instead of `LL_ERROR_LOAD_FAILED` when a language has no data, `ll_language_is_installed()` checks it without loading, and the compiled-in data directories can hold a `language.llpack` too.
   - The tags `v0.2.1` and `v0.2.2` still reported version 0.2.0; the release workflow now stops if the version and the tag differ.
+
+- **2026-12-22 — Public speller for Galician and Danish.**
+  - `ll_engine_get_speller()` also works for `gl` and `da`, with the same word lists and suggestions as their spelling rule. `ll_language_has_speller()` tells if a language has a speller without loading it.
+  - Fixed: without `libhunspell` the German speller accepted every word; now there is none (`LL_ERROR_NOT_SUPPORTED`). Words added to the German speller were still reported.
+  - Fixed: the copies of the Hunspell dictionaries that a `language.llpack` needs stayed in the temporary directory if the program ended without freeing the engine. They are deleted as soon as Hunspell has read them.

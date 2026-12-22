@@ -25,7 +25,7 @@ The shared library exports only the public symbols (declared with `LL_API`); int
 | `LL_ERROR_CHECK_FAILED` | -6 | Analysis failed while checking text |
 | `LL_ERROR_CANCELLED` | -7 | Cancelled through `ll_check_options.cancel` |
 | `LL_ERROR_TEXT_TOO_LARGE` | -8 | Text exceeds `ll_check_options.max_text_bytes` |
-| `LL_ERROR_NOT_SUPPORTED` | -9 | Operation not supported by this language (for example a speller for `gl`) |
+| `LL_ERROR_NOT_SUPPORTED` | -9 | Operation not supported by this language (for example the speller of `gl` without `libhunspell`) |
 | `LL_ERROR_ABI_MISMATCH` | -10 | `abi_version` does not match `LL_ABI_VERSION` |
 | `LL_ERROR_NOT_FOUND` | -11 | The requested rule was not found, or there is no data for the language (it is not installed) |
 
@@ -118,7 +118,7 @@ Output structs must be initialized with their `*_INIT` macro; the library valida
 
 ### Public speller
 
-`ll_speller` is a borrowed handle obtained with `ll_engine_get_speller(engine, code, &speller)`; it is valid until `ll_engine_free()`. It is available for the Morfologik-based languages (`es`, English variants, `it`, `sk`, `ro`, `fr`); `gl` and `da` use the Hunspell rule internally and return `LL_ERROR_NOT_SUPPORTED` here, as do unknown/unloaded languages.
+`ll_speller` is a borrowed handle obtained with `ll_engine_get_speller(engine, code, &speller)`; it is valid until `ll_engine_free()`. Every language has one, but those of German, Galician and Danish need `libhunspell` in the system: without it this function returns `LL_ERROR_NOT_SUPPORTED`. `ll_language_has_speller(code)` tells it without loading the language. An unknown or unloaded language is `LL_ERROR_LANGUAGE_NOT_LOADED`.
 
 - `ll_speller_check(speller, word, &misspelled)` — sets 0/1; respects ignore/prohibit lists and language spelling hooks when available.
 - `ll_speller_suggest(speller, word, max_suggestions, &suggestions, &count)` — returns malloc'd strings; free with `ll_suggestions_free(suggestions, count)` (`max_suggestions == 0` = unlimited). Uses the same suggestion pipeline as the spelling rule when available.
@@ -133,6 +133,7 @@ Output structs must be initialized with their `*_INIT` macro; the library valida
 int  ll_engine_new(ll_engine **out);
 void ll_engine_free(ll_engine *engine);
 int  ll_language_is_installed(const char *lang_code, const char *data_dir);
+int  ll_language_has_speller(const char *lang_code);
 int  ll_engine_load_language(ll_engine *engine, const char *lang_code, const char *data_dir);
 
 size_t ll_supported_language_count(void);
@@ -270,4 +271,4 @@ $ cc example.c $(pkg-config --cflags --libs liblanguage) -o example
 
 ## 6.8 Python bindings
 
-`bindings/python/liblanguage.py` wraps this API with `ctypes`: `Engine` (with `is_installed()`, `languages()`, `rules()`, `rule()`, `categories()`, `speller()`, `check()`, `check_sentence()`, `analyze()`, `load_rules_file()`, `unload_language()`, `diagnostics()`), `CheckOptions`, `Match` (including `category_name` and `rule_url`), `LanguageInfo`, `RuleInfo`, `CategoryInfo`, `Speller`, `Analysis`/`AnalysisSentence`/`AnalysisToken`/`TokenReading`, `Diagnostic`, `supported_languages()`, `version()`, and `LanguageError` with `.status`. See [`bindings/python/README.md`](../bindings/python/README.md).
+`bindings/python/liblanguage.py` wraps this API with `ctypes`: `Engine` (with `is_installed()`, `has_speller()`, `languages()`, `rules()`, `rule()`, `categories()`, `speller()`, `check()`, `check_sentence()`, `analyze()`, `load_rules_file()`, `unload_language()`, `diagnostics()`), `CheckOptions`, `Match` (including `category_name` and `rule_url`), `LanguageInfo`, `RuleInfo`, `CategoryInfo`, `Speller`, `Analysis`/`AnalysisSentence`/`AnalysisToken`/`TokenReading`, `Diagnostic`, `supported_languages()`, `version()`, and `LanguageError` with `.status`. See [`bindings/python/README.md`](../bindings/python/README.md).

@@ -394,9 +394,20 @@ class TestLibLanguage(unittest.TestCase):
             speller.remove_prohibit_word("casa")
             self.assertFalse(speller.check("casa"))
 
-            with self.assertRaises(LanguageError) as ctx:
-                engine.speller("gl")
-            self.assertEqual(ctx.exception.status, -9)
+    def test_hunspell_speller(self):
+        with Engine() as engine:
+            self.assertTrue(engine.has_speller("es"))
+            self.assertFalse(engine.has_speller("xx"))
+            engine.load_language("gl")
+            if not engine.has_speller("gl"):
+                with self.assertRaises(LanguageError) as ctx:
+                    engine.speller("gl")
+                self.assertEqual(ctx.exception.status, -9)
+                self.skipTest("needs libhunspell")
+            speller = engine.speller("gl")
+            self.assertFalse(speller.check("cidade"))
+            self.assertTrue(speller.check("cidadde"))
+            self.assertIn("cidade", speller.suggest("cidadde"))
 
 
 

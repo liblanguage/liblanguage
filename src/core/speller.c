@@ -470,6 +470,7 @@ static int sp_load_metadata(ll_speller *sp, const char *info_path, char *err, si
 }
 
 static void sp_folds_init(void);
+static int sp_is_in_plain(const ll_speller *sp, const char *word);
 static once_flag sp_folds_once = ONCE_FLAG_INIT;
 
 ll_speller *ll_speller_new(const char *dict_path, const char *info_path, char *err, size_t errsz) {
@@ -500,6 +501,23 @@ ll_speller *ll_speller_new(const char *dict_path, const char *info_path, char *e
         return NULL;
     }
     return sp;
+}
+
+ll_speller *ll_speller_new_empty(char *err, size_t errsz) {
+    ll_speller *sp = (ll_speller *)calloc(1, sizeof(ll_speller));
+    if (!sp) {
+        ll_set_error(err, errsz, "out of memory");
+        return NULL;
+    }
+    call_once(&sp_folds_once, sp_folds_init);
+    ll_strmap_init(&sp->plain_words);
+    sp->separator = '_';
+    sp->convert_case = 1;
+    return sp;
+}
+
+int ll_speller_knows(const ll_speller *sp, const char *word) {
+    return sp && sp->n_plain > 0 && word && *word && !ll_speller_is_misspelled(sp, word);
 }
 
 void ll_speller_free(ll_speller *sp) {
@@ -611,6 +629,10 @@ int ll_speller_suggest_words(const ll_speller *sp, const char *word, ll_strvec *
 
 int ll_speller_add_personal_word(ll_speller *sp, const char *word) {
     if (!sp || !word || !*word) return -1;
+    ll_speller *personal = sp->lang ? sp->lang->personal : NULL;
+    if (personal && personal != sp && !sp_is_in_plain(sp, word) &&
+        ll_speller_add_plain_word(personal, word) != 0)
+        return -1;
     if (ll_speller_add_plain_word(sp, word) != 0) return -1;
     if (sp->lang && sp->lang->spelling) ll_spelling_remove_prohibit_word(sp->lang, word);
     return 0;
@@ -618,6 +640,8 @@ int ll_speller_add_personal_word(ll_speller *sp, const char *word) {
 
 int ll_speller_remove_personal_word(ll_speller *sp, const char *word) {
     if (!sp || !word || !*word) return -1;
+    ll_speller *personal = sp->lang ? sp->lang->personal : NULL;
+    if (personal && personal != sp) ll_speller_remove_plain_word(personal, word);
     ll_speller_remove_plain_word(sp, word);
     return 0;
 }

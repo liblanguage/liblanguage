@@ -263,6 +263,11 @@ LL_API int ll_engine_load_language(ll_engine *engine, const char *lang_code,
  * It only looks for the files: loading them can still fail if they are damaged. */
 LL_API int ll_language_is_installed(const char *lang_code, const char *data_dir);
 
+/* Returns 1 if ll_engine_get_speller() works for lang_code once it is loaded,
+ * and 0 if it does not or the code is unknown. German, Galician and Danish need
+ * libhunspell in the system. */
+LL_API int ll_language_has_speller(const char *lang_code);
+
 /* Appends user rules/categories from an extra LanguageTool grammar XML file
  * to a loaded language (same format as grammar.xml, without phrases/unifier
  * definitions). Rebuilds the rule index and diagnostics; not concurrent with
@@ -339,8 +344,8 @@ LL_API int ll_analysis_token_get(const ll_analysis *analysis, size_t index,
                                  ll_analysis_token *out);
 
 /* Public speller API. The ll_speller handle is borrowed from the engine
- * (valid until ll_engine_free) and is returned for languages with spelling
- * support ("es" and "en"). Read-only calls may be concurrent; mutation
+ * (valid until ll_engine_free). LL_ERROR_NOT_SUPPORTED: the language needs
+ * libhunspell and it is not installed. Read-only calls may be concurrent; mutation
  * (add/remove word/ignore/prohibit) is not thread-safe with checks. */
 LL_API int ll_engine_get_speller(ll_engine *engine, const char *lang_code, ll_speller **out);
 LL_API int ll_speller_check(const ll_speller *speller, const char *word, int *misspelled);

@@ -984,6 +984,7 @@ int ll_spelling_init(ll_language *lang, const ll_spelling_hooks *hooks,
     sr->message = ll_arena_strdup(&lang->arena, message ? message : "");
     sr->short_message = ll_arena_strdup(&lang->arena, short_message ? short_message : "");
     lang->spelling = sr;
+    if (hooks && hooks->needs_hunspell && !(lang->personal = ll_speller_new_empty(err, errsz))) return -1;
     if (lang->speller) ll_speller_set_language(lang->speller, lang);
     return 0;
 }
@@ -1097,8 +1098,7 @@ int ll_spelling_suggestions(ll_language *lang, const char *word, ll_strvec *out)
     if (lang->spelling && lang->spelling->hooks->word_suggestions)
         return lang->spelling->hooks->word_suggestions(lang, word, out);
     if (lang->hunspell) {
-        ll_hunspell_suggest(lang->hunspell, word, out);
-        return 0;
+        return ll_hunspell_word_suggestions(lang, word, out);
     }
     if (lang->spelling) {
         spelling_calc_suggestions(lang->spelling, word, out);

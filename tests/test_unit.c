@@ -2386,9 +2386,6 @@ static void test_api_v2(void) {
     /* Public speller API. */
     ll_speller *sp = NULL;
     CHECK(ll_engine_get_speller(g_engine, "es", &sp) == LL_OK && sp != NULL, "get es speller");
-    ll_speller *sp_gl = NULL;
-    CHECK(ll_engine_get_speller(g_engine, "gl", &sp_gl) == LL_ERROR_NOT_SUPPORTED && sp_gl == NULL,
-          "gl has no speller");
     int miss = -1;
     CHECK(sp && ll_speller_check(sp, "casa", &miss) == LL_OK && miss == 0, "speller check casa");
     CHECK(ll_speller_check(sp, "casaa", &miss) == LL_OK && miss == 1, "speller check casaa");
@@ -2436,6 +2433,57 @@ static void test_api_v2(void) {
           "speller suggest validates args");
 }
 
+
+static int suggests(ll_speller *sp, const char *word, const char *expected) {
+    char **sugg = NULL;
+    size_t n = 0;
+    int found = 0;
+    if (ll_speller_suggest(sp, word, 0, &sugg, &n) != LL_OK) return 0;
+    for (size_t i = 0; i < n; i++) found |= strcmp(sugg[i], expected) == 0;
+    ll_suggestions_free(sugg, n);
+    return found;
+}
+
+/* The public speller of the languages that use libhunspell. */
+static void test_hunspell_spellers(void) {
+    static const struct { const char *code, *good, *bad; } langs[] = {
+        {"gl", "cidade", "cidadde"}, {"da", "spørgsmål", "spørgsmåll"}, {"de-DE", "Straße", "Strase"}};
+    CHECK(ll_language_has_speller("es") == 1 && ll_language_has_speller("en-GB") == 1, "es has a speller");
+    CHECK(ll_language_has_speller("xx") == 0 && ll_language_has_speller(NULL) == 0, "unknown language");
+    for (size_t i = 0; i < 3; i++) {
+        const char *code = langs[i].code;
+        ll_speller *sp = NULL;
+        int rc = ll_engine_get_speller(g_engine, code, &sp), bad = -1;
+        if (!ll_language_has_speller(code)) {
+            CHECK(rc == LL_ERROR_NOT_SUPPORTED && !sp, "no speller without libhunspell");
+            continue;
+        }
+        CHECK(rc == LL_OK && sp, code);
+        if (!sp) continue;
+        CHECK(ll_speller_check(sp, langs[i].good, &bad) == LL_OK && bad == 0, langs[i].good);
+        CHECK(ll_speller_check(sp, langs[i].bad, &bad) == LL_OK && bad == 1, langs[i].bad);
+        CHECK(suggests(sp, langs[i].bad, langs[i].good), "suggestion");
+        /* Words of the user. */
+        CHECK(ll_speller_check(sp, "xqzzten", &bad) == LL_OK && bad == 1, "unknown word");
+        CHECK(ll_speller_add_word(sp, "xqzzten") == LL_OK, "add a word");
+        CHECK(ll_speller_check(sp, "xqzzten", &bad) == LL_OK && bad == 0, "added word");
+        CHECK(ll_speller_check(sp, "Xqzzten", &bad) == LL_OK && bad == 0, "added word, capitalized");
+        CHECK(suggests(sp, "xqzztenn", "xqzzten"), "suggest an added word");
+        CHECK(ll_speller_remove_word(sp, "xqzzten") == LL_OK, "remove a word");
+        CHECK(ll_speller_check(sp, "xqzzten", &bad) == LL_OK && bad == 1, "removed word");
+        /* Removing a word of the dictionary does nothing. */
+        ll_speller_add_word(sp, langs[i].good);
+        ll_speller_remove_word(sp, langs[i].good);
+        CHECK(ll_speller_check(sp, langs[i].good, &bad) == LL_OK && bad == 0, "word of the dictionary");
+        CHECK(ll_speller_add_prohibit_word(sp, langs[i].good) == LL_OK, "prohibit");
+        CHECK(ll_speller_check(sp, langs[i].good, &bad) == LL_OK && bad == 1, "prohibited word");
+        CHECK(!suggests(sp, langs[i].bad, langs[i].good), "a prohibited word is not suggested");
+        CHECK(ll_speller_remove_prohibit_word(sp, langs[i].good) == LL_OK, "allow again");
+        CHECK(ll_speller_add_ignore_word(sp, "xqzzten") == LL_OK, "ignore");
+        CHECK(ll_speller_check(sp, "xqzzten", &bad) == LL_OK && bad == 0, "ignored word");
+        ll_speller_remove_ignore_word(sp, "xqzzten");
+    }
+}
 
 static void test_analysis_unload(void) {
     ll_analysis *an = NULL;
@@ -4367,6 +4415,7 @@ int main(void) {
     test_regex_java_semantics();
     test_pack_roundtrip();
     test_api_v2();
+    test_hunspell_spellers();
     test_analysis_unload();
     test_user_rules();
     test_generic_native_rules();

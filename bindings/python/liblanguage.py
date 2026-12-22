@@ -456,6 +456,8 @@ def _load_library(library_path: str | os.PathLike[str] | None = None) -> ctypes.
     lib.ll_check.restype = ctypes.c_int
     lib.ll_language_is_installed.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
     lib.ll_language_is_installed.restype = ctypes.c_int
+    lib.ll_language_has_speller.argtypes = [ctypes.c_char_p]
+    lib.ll_language_has_speller.restype = ctypes.c_int
     lib.ll_check_sentence.argtypes = check_args
     lib.ll_check_sentence.restype = ctypes.c_int
     lib.ll_check_options_init.argtypes = [ctypes.POINTER(_LlCheckOptions)]
@@ -783,6 +785,14 @@ class Engine:
         self._require_open()
         code = _encode_cstr(lang_code, "lang_code")
         return bool(self._lib.ll_language_is_installed(code, self._data_path(lang_code, data_dir)))
+
+    def has_speller(self, lang_code: str) -> bool:
+        """Return whether :meth:`speller` works for ``lang_code``, without loading it.
+
+        German, Galician and Danish need ``libhunspell`` in the system.
+        """
+        self._require_open()
+        return bool(self._lib.ll_language_has_speller(_encode_cstr(lang_code, "lang_code")))
 
     def load_language(self, lang_code: str, data_dir: str | os.PathLike[str] | None = None) -> "Engine":
         """Load a language pack (``"es"``, ``"gl"``, ``"it"``, ``"da"``, ``"sk"``,

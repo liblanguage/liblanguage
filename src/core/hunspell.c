@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <threads.h>
 
 #ifdef _WIN32
 /* Dynamic loading of Hunspell is currently implemented for POSIX systems. */
@@ -33,26 +34,21 @@ typedef struct ll_hunspell {
     hs_spell_fn spell;
     hs_suggest_fn suggest;
     hs_free_list_fn free_list;
-    char *tmp_aff;
-    char *tmp_dic;
     char *wordchars;
     atomic_flag lock;
 } ll_hunspell;
 
 static void *g_hs_lib = NULL;
-static int g_hs_tried = 0;
 static hs_create_fn g_hs_create = NULL;
 static hs_destroy_fn g_hs_destroy = NULL;
 static hs_spell_fn g_hs_spell = NULL;
 static hs_suggest_fn g_hs_suggest = NULL;
 static hs_free_list_fn g_hs_free_list = NULL;
 
-static int hs_load_library(void) {
-#if defined(_WIN32)
-    return -1;
-#else
-    if (g_hs_tried) return g_hs_create ? 0 : -1;
-    g_hs_tried = 1;
+static once_flag g_hs_once = ONCE_FLAG_INIT;
+
+static void hs_load_library(void) {
+#if !defined(_WIN32)
     const char *env = getenv("LIBLANGUAGE_HUNSPELL_LIBRARY");
     const char *candidates[10];
     size_t nc = 0;
@@ -82,10 +78,14 @@ static int hs_load_library(void) {
         g_hs_spell = sp;
         g_hs_suggest = su;
         g_hs_free_list = fl;
-        return 0;
+        return;
     }
-    return -1;
 #endif
+}
+
+int ll_hunspell_available(void) {
+    call_once(&g_hs_once, hs_load_library);
+    return g_hs_create != NULL;
 }
 
 static char *hs_read_wordchars(const char *aff_path) {
@@ -147,7 +147,7 @@ static int hs_extract_to_temp(const char *path, char **out_path) {
 ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *err,
                               size_t errsz) {
     if (!aff_path || !dic_path) return NULL;
-    if (hs_load_library() != 0) return NULL;
+    if (!ll_hunspell_available()) return NULL;
     const char *use_aff = aff_path;
     const char *use_dic = dic_path;
     char *tmp_aff = NULL, *tmp_dic = NULL;
@@ -170,29 +170,21 @@ ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *
     }
 #endif
     void *handle = g_hs_create(use_aff, use_dic);
+#if !defined(_WIN32)
+    /* Hunspell has read them. A program that ends without freeing the engine
+     * would leave them there. */
+    if (tmp_aff) unlink(tmp_aff);
+    if (tmp_dic) unlink(tmp_dic);
+#endif
+    free(tmp_aff);
+    free(tmp_dic);
     if (!handle) {
-        if (tmp_aff) {
-            unlink(tmp_aff);
-            free(tmp_aff);
-        }
-        if (tmp_dic) {
-            unlink(tmp_dic);
-            free(tmp_dic);
-        }
         ll_set_error(err, errsz, "failed to open hunspell dictionary");
         return NULL;
     }
     ll_hunspell *h = (ll_hunspell *)calloc(1, sizeof(*h));
     if (!h) {
         g_hs_destroy(handle);
-        if (tmp_aff) {
-            unlink(tmp_aff);
-            free(tmp_aff);
-        }
-        if (tmp_dic) {
-            unlink(tmp_dic);
-            free(tmp_dic);
-        }
         return NULL;
     }
     h->lib = g_hs_lib;
@@ -201,8 +193,6 @@ ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *
     h->spell = g_hs_spell;
     h->suggest = g_hs_suggest;
     h->free_list = g_hs_free_list;
-    h->tmp_aff = tmp_aff;
-    h->tmp_dic = tmp_dic;
     h->wordchars = hs_read_wordchars(aff_path);
     atomic_flag_clear(&h->lock);
     return h;
@@ -211,16 +201,6 @@ ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *
 void ll_hunspell_free(ll_hunspell *h) {
     if (!h) return;
     if (h->handle && h->destroy) h->destroy(h->handle);
-#if !defined(_WIN32)
-    if (h->tmp_aff) {
-        unlink(h->tmp_aff);
-        free(h->tmp_aff);
-    }
-    if (h->tmp_dic) {
-        unlink(h->tmp_dic);
-        free(h->tmp_dic);
-    }
-#endif
     free(h->wordchars);
     free(h);
 }
@@ -347,7 +327,7 @@ static int hs_is_in_ignored_set(const ll_spelling_rule *sr, const char *word) {
     if (!word) return 0;
     if (hs_map_has(&sr->ignore_words, word)) return 1;
     if (strcmp(word, "LanguageTool") == 0 || strcmp(word, "LanguageTooler") == 0) return 1;
-    return 0;
+    return ll_speller_knows(sr->lang->personal, word);
 }
 
 static int hs_ignore_word(const ll_spelling_rule *sr, const char *word) {
@@ -380,7 +360,7 @@ static int hs_is_alphabetic_single(const char *word) {
     return ll_utf8_is_letter(last);
 }
 
-const ll_spelling_hooks ll_hunspell_spelling_hooks = {0};
+const ll_spelling_hooks ll_hunspell_spelling_hooks = {.needs_hunspell = 1};
 
 static int hs_is_misspelled(ll_hunspell *h, const ll_spelling_rule *sr, const char *word) {
     if (!word) return 0;
@@ -784,4 +764,18 @@ int ll_hunspell_check_word(ll_language *lang, const char *word) {
     if (prohibited) return 1;
     if (hs_ignore_word(sr, word)) return 0;
     return hs_is_misspelled(lang->hunspell, sr, word);
+}
+
+int ll_hunspell_word_suggestions(ll_language *lang, const char *word, ll_strvec *out) {
+    if (!lang || !lang->spelling || !lang->hunspell || !word || !*word) return 0;
+    char *clean = hs_cut_dot(word);
+    if (!clean) return -1;
+    hs_calc_suggestions(lang, lang->hunspell, lang->spelling, word, clean, out);
+    ll_weighted_vec personal = {0};
+    ll_speller_get_suggestions(lang->personal, clean, 2, &personal);
+    for (size_t i = 0; i < personal.n; i++)
+        if (!hs_vec_contains(out, personal.items[i].word)) ll_strvec_push(out, personal.items[i].word);
+    ll_weighted_vec_free(&personal);
+    free(clean);
+    return 0;
 }

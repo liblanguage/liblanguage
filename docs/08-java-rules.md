@@ -170,7 +170,7 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 | `MORFOLOGIK_RULE_RO_RO` | ro | synthetic speller rule (`src/core/spelling.c` + `src/lang/ro/romanian.c` hooks) |
 | `FR_SPELLING_RULE` | fr | synthetic speller rule (`src/core/spelling.c` + `src/lang/fr/french_spelling.c` hooks, French Morfologik dictionary + plain lists) |
 | `MORFOLOGIK_RULE_PT` / `_PT_PT` / `_PT_BR` / `_PT_AO` / `_PT_MZ` | pt variants | synthetic speller rule (`src/core/spelling.c` + `src/lang/pt/portuguese_spelling.c` hooks); words of the other dialect are reported with the id suffix `_DIALECT` |
-| `HUNSPELL_RULE` | gl, da | `src/core/hunspell.c`: optional `libhunspell` backend loaded dynamically with `dlopen` (`LIBLANGUAGE_HUNSPELL_LIBRARY` overrides the library path); implements `HunspellRule` tokenization/masking, ignore/prohibit lists, split/join handling and suggestions. If libhunspell is not installed the rule reports no errors. |
+| `HUNSPELL_RULE` | gl, da | `src/core/hunspell.c`: optional `libhunspell` backend loaded dynamically with `dlopen` (`LIBLANGUAGE_HUNSPELL_LIBRARY` overrides the library path); implements `HunspellRule` tokenization/masking, ignore/prohibit lists, split/join handling and suggestions. If libhunspell is not installed the rule reports no errors and there is no public speller. |
 
 Hunspell suggestion lists depend on the installed libhunspell version (and
 LanguageTool's bundled libhunspell behaves statefully/nondeterministically for
