@@ -999,6 +999,14 @@ static void test_portuguese_pack(void) {
           ll_result_count(res) == 1 &&
           result_has_suggestion(res, "ACCENTUATION_CHECK_PT", "história"), "pt accentuation rule");
     ll_result_free(res);
+    /* The specific id of a word list match has no priority of its own, so the later rule wins. */
+    ll_check_options_init(&opts);
+    res = NULL;
+    CHECK(ll_check(g_engine, "pt-PT", "O ultra-som mostrou tudo. ", &opts, &res) == LL_OK, "check ultra-som");
+    CHECK(res && ll_result_count(res) == 1 &&
+              strncmp(ll_result_get(res, 0)->rule_id, "AO90_COMPOUNDS_GENERIC_PREFIX", 29) == 0,
+          "pt-PT priority of a specific rule id");
+    ll_result_free(res);
 }
 
 static void test_cfsa_corruption(void) {

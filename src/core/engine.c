@@ -1101,8 +1101,19 @@ static int result_add_match(ll_result *res, const ll_language *lang, const ll_ru
         res->match_rules = nr;
         res->cap_matches = nc;
     }
+    const ll_rule *rule = rm->rule;
+    if (rm->rule_id && !rm->rule_id_is_label) {
+        /* SpecificIdRule: priorities and overlaps see the specific id. */
+        ll_rule *own = (ll_rule *)ll_arena_alloc(&res->arena, sizeof(*own));
+        if (!own) return -1;
+        *own = *rm->rule;
+        own->id = ll_arena_strdup(&res->arena, rm->rule_id);
+        if (!own->id) return -1;
+        own->priority = 0;
+        rule = own;
+    }
     ll_match *m = &res->matches[res->n_matches];
-    res->match_rules[res->n_matches] = rm->rule;
+    res->match_rules[res->n_matches] = rule;
     res->n_matches++;
     memset(m, 0, sizeof(*m));
     m->struct_size = sizeof(*m);

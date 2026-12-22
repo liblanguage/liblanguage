@@ -116,15 +116,15 @@
       "short": "Nomes de cores são palavras compostas."
     },
     {
-      "rule": "PT_COMPOUNDS_POST_REFORM_ULTRA_SOM",
+      "rule": "AO90_COMPOUNDS_GENERIC_PREFIX[18]",
       "from": 275,
       "to": 284,
       "text": "ultra som",
       "suggestions": [
         "ultrassom"
       ],
-      "message": "Esta palavra é composta por justaposição.",
-      "short": "Este conjunto forma uma palavra composta."
+      "message": "Este prefixo não é hifenizado neste contexto.",
+      "short": ""
     },
     {
       "rule": "PORTUGUESE_WORD_REPEAT_RULE",

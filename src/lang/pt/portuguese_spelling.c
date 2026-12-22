@@ -193,6 +193,7 @@ static void replace_match(ll_rule_match *rm, const char *message, const char *id
     rm->short_message = strdup("");
     free(rm->rule_id);
     rm->rule_id = id ? strdup(id) : NULL;
+    rm->rule_id_is_label = 1;
 }
 
 static char *replace_all(const char *s, const char *from, const char *to) {

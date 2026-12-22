@@ -541,7 +541,10 @@ int ll_pattern_token_matches(const ll_pattern_token *t, const ll_reading *r, int
 
 typedef struct ll_rule_match {
     ll_rule *rule;
-    char *rule_id; /* optional per-match rule id override (SpecificIdRule) */
+    char *rule_id; /* optional per-match rule id override */
+    /* 0: rule_id names a rule of its own (SpecificIdRule), also for priorities and
+     * overlaps. 1: it is only a label of the match (RuleMatch.setSpecificRuleId). */
+    char rule_id_is_label;
     char *url;     /* optional per-match URL */
     size_t from, to;
     char *message;

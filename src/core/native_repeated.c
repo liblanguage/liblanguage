@@ -656,7 +656,10 @@ static int repeated_text_match(ll_language *lang, ll_rule *rule, const char *tex
                                                    d->short_message, sptr, sugs.n);
                     free(sptr);
                     ll_strvec_free(&sugs);
-                    if (prc == 0 && rid) out->items[out->n - 1].rule_id = strdup(rid);
+                    if (prc == 0 && rid) {
+                        out->items[out->n - 1].rule_id = strdup(rid);
+                        out->items[out->n - 1].rule_id_is_label = 1;
+                    }
                     free(rid);
                     if (prc != 0) {
                         rc = -1;
