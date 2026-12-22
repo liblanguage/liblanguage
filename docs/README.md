@@ -22,10 +22,12 @@ Raw language data is kept in the companion `liblanguage/liblanguage-data` reposi
    - Pack compiler CLI, `LLPK` binary format, runtime discovery, pack-only conformance and measurements.
 8. [LanguageTool Java rules inventory](08-java-rules.md)
    - Native Java rules implemented in C (all 108), spellers and transformed `REP_*` style rules.
-9. [Project plan](PLAN.md)
+9. [Implementation notes](09-implementation-notes.md)
+   - What each source file does and how the main parts work.
+10. [Project plan](PLAN.md)
    - Current status, phased plan, milestones, acceptance criteria, risks and progress log.
 
-There is also an operational summary for agents in [`../AGENTS.md`](../AGENTS.md).
+There is also a short guide for agents in [`../AGENTS.md`](../AGENTS.md).
 
 ## One-page summary
 
