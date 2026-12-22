@@ -1027,6 +1027,8 @@ static void test_languagetool_parity(void) {
         /* Accepted phrases of spelling_global.txt. */
         {"br", "Ur film gant Jacques Tati.", NULL},
         {"br", "Ur film gant Tati.", "MORFOLOGIK_RULE_BR_FR"},
+        {"gl", "Uso Firefox en Windows.", NULL},
+        {"da", "Jeg bruger Firefox og Windows.", NULL},
         /* is_goal_specific */
         {"pt-BR", "São pressupostos diferentes.", NULL},
         /* The order of rules with the same priority. */

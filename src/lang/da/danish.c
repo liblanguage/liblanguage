@@ -83,21 +83,23 @@ int ll_danish_load_language(ll_language *lang, const char *data_dir, char *err, 
         char *dic = path_join(data_dir, "hunspell/da_DK.dic");
         char *ign = path_join(data_dir, "hunspell/ignore.txt");
         char *spl = path_join(data_dir, "hunspell/spelling.txt");
+        char *global = path_join(data_dir, "spelling_global.txt");
         char *pro = path_join(data_dir, "hunspell/prohibit.txt");
         char *prc = path_join(data_dir, "hunspell/prohibit_custom.txt");
         if (aff && dic) lang->hunspell = ll_hunspell_open(aff, dic, NULL, 0);
         if (ll_spelling_init(lang, &ll_hunspell_spelling_hooks, "HUNSPELL_RULE",
                              "Mulig stavefejl", "Mulig stavefejl fundet", "Stavefejl", err,
                              errsz) != 0) {
-            free(aff); free(dic); free(ign); free(spl); free(pro); free(prc);
+            free(aff); free(dic); free(ign); free(spl); free(global); free(pro); free(prc);
             goto cleanup;
         }
         lang->spelling->rule.category_name = ll_arena_strdup(&lang->arena, "Mulig slåfejl");
         if (ign) ll_spelling_add_ignore_file(lang, ign, NULL, 0);
         if (spl) ll_spelling_add_ignore_file(lang, spl, NULL, 0);
+        if (global) ll_spelling_add_ignore_file(lang, global, NULL, 0);
         if (pro) ll_spelling_add_prohibit_file(lang, pro, NULL, 0);
         if (prc) ll_spelling_add_prohibit_file(lang, prc, NULL, 0);
-        free(aff); free(dic); free(ign); free(spl); free(pro); free(prc);
+        free(aff); free(dic); free(ign); free(spl); free(global); free(pro); free(prc);
     }
     lang->loaded = 1;
     rc = 0;
