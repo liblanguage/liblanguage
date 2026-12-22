@@ -117,6 +117,7 @@ int ll_spelling_is_url_or_email(const char *token) {
 }
 
 static int spelling_token_tagged(const ll_token *tok) {
+    if (tok->empty_tag) return 1;
     for (size_t i = 0; i < tok->n_readings; i++) {
         const char *p = tok->readings[i].pos;
         if (!p || !*p) continue;
@@ -852,10 +853,36 @@ static void spelling_match_hyphen_parts(ll_spelling_rule *sr, const char *word, 
     }
 }
 
-int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tokens,
-                               const char *text, ll_rule_match_vec *out) {
-    memset(out, 0, sizeof(*out));
-    if (!lang || !lang->spelling || !tokens) return 0;
+typedef struct spelling_phrase {
+    struct spelling_phrase *next; /* with the same first token */
+    size_t n;
+    char *tokens[];
+} spelling_phrase;
+
+/* Makes the speller ignore (on) the accepted phrases of a sentence, or undoes that. */
+static void mark_phrases(const ll_spelling_rule *sr, ll_token *tokens, size_t n_tokens, int on) {
+    enum { MARK = 2 }; /* ignore_spelling set here */
+    for (size_t i = 0; i < n_tokens; i++) {
+        if (!on) {
+            if (tokens[i].ignore_spelling == MARK) tokens[i].ignore_spelling = 0;
+            continue;
+        }
+        const spelling_phrase *ph =
+            tokens[i].text ? (const spelling_phrase *)ll_strmap_get(&sr->phrases, tokens[i].text) : NULL;
+        for (; ph; ph = ph->next) {
+            size_t k = 1;
+            while (k < ph->n && i + k < n_tokens && tokens[i + k].text &&
+                   strcmp(tokens[i + k].text, ph->tokens[k]) == 0)
+                k++;
+            if (k < ph->n) continue;
+            for (k = 0; k < ph->n; k++)
+                if (!tokens[i + k].ignore_spelling) tokens[i + k].ignore_spelling = MARK;
+        }
+    }
+}
+
+static int match_sentence(ll_language *lang, ll_token *tokens, size_t n_tokens, const char *text,
+                          ll_rule_match_vec *out) {
     if (lang->spelling->hooks->match_sentence)
         return lang->spelling->hooks->match_sentence(lang, tokens, n_tokens, text, out);
     if (lang->hunspell)
@@ -889,12 +916,11 @@ int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tok
     return 0;
 }
 
-int ll_spelling_has_match(ll_language *lang, ll_token *tokens, size_t n_tokens, const char *text) {
-    ll_spelling_rule *sr = lang ? lang->spelling : NULL;
-    if (!sr || !tokens) return 0;
+static int has_match(ll_language *lang, ll_token *tokens, size_t n_tokens, const char *text) {
+    ll_spelling_rule *sr = lang->spelling;
     if (lang->hunspell || sr->hooks->match_sentence || sr->hooks->review_match || sr->hooks->split_on_hyphen) {
         ll_rule_match_vec found = {0};
-        ll_spelling_match_sentence(lang, tokens, n_tokens, text, &found);
+        match_sentence(lang, tokens, n_tokens, text, &found);
         int any = found.n > 0;
         ll_rule_match_vec_free(&found);
         return any;
@@ -907,6 +933,24 @@ int ll_spelling_has_match(ll_language *lang, ll_token *tokens, size_t n_tokens, 
         if (spelling_is_misspelled_word(sr, word) || spelling_prohibited(sr, word)) return 1;
     }
     return 0;
+}
+
+int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tokens,
+                               const char *text, ll_rule_match_vec *out) {
+    memset(out, 0, sizeof(*out));
+    if (!lang || !lang->spelling || !tokens) return 0;
+    mark_phrases(lang->spelling, tokens, n_tokens, 1);
+    int rc = match_sentence(lang, tokens, n_tokens, text, out);
+    mark_phrases(lang->spelling, tokens, n_tokens, 0);
+    return rc;
+}
+
+int ll_spelling_has_match(ll_language *lang, ll_token *tokens, size_t n_tokens, const char *text) {
+    if (!lang || !lang->spelling || !tokens) return 0;
+    mark_phrases(lang->spelling, tokens, n_tokens, 1);
+    int any = has_match(lang, tokens, n_tokens, text);
+    mark_phrases(lang->spelling, tokens, n_tokens, 0);
+    return any;
 }
 
 /* ------------------------------------------------------------------ */
@@ -928,6 +972,7 @@ int ll_spelling_init(ll_language *lang, const ll_spelling_hooks *hooks,
     }
     ll_strmap_init(&sr->ignore_words);
     ll_strmap_init(&sr->prohibit_words);
+    ll_strmap_init(&sr->phrases);
     sr->lang = lang;
     sr->hooks = hooks;
     sr->rule.id = ll_arena_strdup(&lang->arena, rule_id);
@@ -948,13 +993,39 @@ void ll_spelling_free(ll_language *lang) {
     ll_spelling_rule *sr = lang->spelling;
     ll_strmap_free(&sr->ignore_words, NULL);
     ll_strmap_free(&sr->prohibit_words, NULL);
+    ll_strmap_free(&sr->phrases, NULL);
     if (sr->hooks && sr->hooks->free_state && sr->hook_state)
         sr->hooks->free_state(sr->hook_state);
     free(sr);
     lang->spelling = NULL;
 }
 
-static void spelling_load_raw_lines(ll_strmap *map, const char *path, char *err, size_t errsz) {
+/* SpellingCheckRule.addIgnoreWords(): a line of several tokens is accepted only as a whole. */
+static void spelling_add_accepted(ll_spelling_rule *sr, const char *line) {
+    ll_raw_token_vec toks = {0};
+    size_t n = 0;
+    if (!sr->hooks->accept_whole_lines && ll_tokenize(sr->lang, line, &toks) == 0 && toks.n > 1) {
+        spelling_phrase *ph =
+            (spelling_phrase *)ll_arena_alloc(&sr->lang->arena, sizeof(*ph) + toks.n * sizeof(ph->tokens[0]));
+        for (size_t i = 0; ph && i < toks.n; i++) {
+            const char *t = toks.items[i].text;
+            while (*t && isspace((unsigned char)*t)) t++;
+            if (*t) ph->tokens[n++] = ll_arena_strdup(&sr->lang->arena, toks.items[i].text);
+        }
+        if (ph && n > 0) {
+            ph->n = n;
+            ph->next = (spelling_phrase *)ll_strmap_get(&sr->phrases, ph->tokens[0]);
+            ll_strmap_put(&sr->phrases, ph->tokens[0], ph, NULL);
+        }
+    } else {
+        map_put_sentinel(&sr->ignore_words, line);
+    }
+    ll_raw_token_vec_free(&toks);
+}
+
+/* sr: add the lines to the accepted words and phrases; otherwise to map. */
+static void spelling_load_raw_lines(ll_spelling_rule *sr, ll_strmap *map, const char *path, char *err,
+                                    size_t errsz) {
     char *content = NULL;
     if (ll_read_file(path, &content, NULL, err, errsz) != 0) {
         if (err && errsz) err[0] = '\0';
@@ -971,7 +1042,8 @@ static void spelling_load_raw_lines(ll_strmap *map, const char *path, char *err,
         if (hash) *hash = '\0';
         size_t pl = strlen(p);
         while (pl > 0 && isspace((unsigned char)p[pl - 1])) p[--pl] = '\0';
-        if (pl > 0) map_put_sentinel(map, p);
+        if (pl > 0 && sr) spelling_add_accepted(sr, p);
+        else if (pl > 0) map_put_sentinel(map, p);
     }
     free(content);
 }
@@ -981,19 +1053,19 @@ int ll_spelling_add_plain_file(ll_language *lang, const char *path, char *err, s
     if (lang->speller) {
         if (ll_speller_add_words_file(lang->speller, path, lang, err, errsz) != 0) return -1;
     }
-    spelling_load_raw_lines(&lang->spelling->ignore_words, path, err, errsz);
+    spelling_load_raw_lines(lang->spelling, NULL, path, err, errsz);
     return 0;
 }
 
 int ll_spelling_add_ignore_file(ll_language *lang, const char *path, char *err, size_t errsz) {
     if (!lang || !lang->spelling || !path) return 0;
-    spelling_load_raw_lines(&lang->spelling->ignore_words, path, err, errsz);
+    spelling_load_raw_lines(lang->spelling, NULL, path, err, errsz);
     return 0;
 }
 
 int ll_spelling_add_prohibit_file(ll_language *lang, const char *path, char *err, size_t errsz) {
     if (!lang || !lang->spelling || !path) return 0;
-    spelling_load_raw_lines(&lang->spelling->prohibit_words, path, err, errsz);
+    spelling_load_raw_lines(NULL, &lang->spelling->prohibit_words, path, err, errsz);
     return 0;
 }
 

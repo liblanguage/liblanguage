@@ -44,6 +44,64 @@ static void print_json_string(const char *s) {
     putchar('"');
 }
 
+/* file: NULL for the standard input. */
+static void print_json(const char *lang, const char *file, const char *text, const ll_result *res) {
+    printf("{\"language\":\"%s\"", lang);
+    if (file) {
+        printf(",\"file\":");
+        print_json_string(file);
+    }
+    printf(",\"matches\":[");
+    for (size_t i = 0; i < ll_result_count(res); i++) {
+        const ll_match *m = ll_result_get(res, i);
+        if (i) putchar(',');
+        printf("{\"rule\":"); print_json_string(m->rule_id);
+        printf(",\"ruleName\":"); print_json_string(m->rule_name);
+        printf(",\"category\":"); print_json_string(m->category_id);
+        printf(",\"categoryName\":"); print_json_string(m->category_name ? m->category_name : "");
+        printf(",\"ruleUrl\":"); print_json_string(m->rule_url ? m->rule_url : "");
+        printf(",\"type\":"); print_json_string(m->type);
+        printf(",\"message\":"); print_json_string(m->message);
+        printf(",\"short\":"); print_json_string(m->short_message ? m->short_message : "");
+        printf(",\"from\":%zu,\"to\":%zu,\"line\":%zu,\"column\":%zu,\"text\":", m->from, m->to, m->line, m->column);
+        char *frag = strndup(text + m->from, m->to - m->from);
+        print_json_string(frag);
+        free(frag);
+        printf(",\"suggestions\":[");
+        for (size_t s = 0; s < m->suggestion_count; s++) {
+            if (s) putchar(',');
+            print_json_string(m->suggestions[s]);
+        }
+        printf("]}");
+    }
+    printf("]}\n");
+}
+
+static void print_result(int json, const char *lang, const char *file, const char *text, const ll_result *res) {
+    if (json) {
+        print_json(lang, file, text, res);
+        return;
+    }
+    if (ll_result_count(res) == 0) {
+        if (file) printf("%s: ", file);
+        printf("Sin errores.\n");
+    }
+    for (size_t i = 0; i < ll_result_count(res); i++) {
+        const ll_match *m = ll_result_get(res, i);
+        printf("%s:%zu:%zu: %.*s [%s] (%s)\n", file ? file : "<stdin>", m->line, m->column,
+               (int)(m->to - m->from), text + m->from, m->rule_id, m->rule_name);
+        printf("    %s\n", m->message);
+        if (m->suggestion_count > 0) {
+            printf("    Sugerencias: ");
+            for (size_t s = 0; s < m->suggestion_count; s++) {
+                if (s) printf(" | ");
+                printf("%s", m->suggestions[s]);
+            }
+            printf("\n");
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     int json = 0, include_all = 0, include_picky = 0, keep_overlaps = 0, include_filtered = 0, no_spelling = 0, sentence = 0;
     const char *rules_csv = NULL, *exclude_rules_csv = NULL;
@@ -125,48 +183,7 @@ int main(int argc, char **argv) {
             free(text);
             rc = 1;
         } else {
-            if (json) {
-                printf("{\"language\":\"%s\",\"matches\":[", lang_code);
-                for (size_t i = 0; i < ll_result_count(res); i++) {
-                    const ll_match *m = ll_result_get(res, i);
-                    if (i) putchar(',');
-                    printf("{\"rule\":"); print_json_string(m->rule_id);
-                    printf(",\"ruleName\":"); print_json_string(m->rule_name);
-                    printf(",\"category\":"); print_json_string(m->category_id);
-                    printf(",\"categoryName\":"); print_json_string(m->category_name ? m->category_name : "");
-                    printf(",\"ruleUrl\":"); print_json_string(m->rule_url ? m->rule_url : "");
-                    printf(",\"type\":"); print_json_string(m->type);
-                    printf(",\"message\":"); print_json_string(m->message);
-                    printf(",\"short\":"); print_json_string(m->short_message ? m->short_message : "");
-                    printf(",\"from\":%zu,\"to\":%zu,\"line\":%zu,\"column\":%zu,\"text\":", m->from, m->to, m->line, m->column);
-                    char *frag = strndup(text + m->from, m->to - m->from);
-                    print_json_string(frag);
-                    free(frag);
-                    printf(",\"suggestions\":[");
-                    for (size_t s = 0; s < m->suggestion_count; s++) {
-                        if (s) putchar(',');
-                        print_json_string(m->suggestions[s]);
-                    }
-                    printf("]}");
-                }
-                printf("]}\n");
-            } else {
-                if (ll_result_count(res) == 0) printf("Sin errores.\n");
-                for (size_t i = 0; i < ll_result_count(res); i++) {
-                    const ll_match *m = ll_result_get(res, i);
-                    printf("<stdin>:%zu:%zu: %.*s [%s] (%s)\n", m->line, m->column,
-                           (int)(m->to - m->from), text + m->from, m->rule_id, m->rule_name);
-                    printf("    %s\n", m->message);
-                    if (m->suggestion_count > 0) {
-                        printf("    Sugerencias: ");
-                        for (size_t s = 0; s < m->suggestion_count; s++) {
-                            if (s) printf(" | ");
-                            printf("%s", m->suggestions[s]);
-                        }
-                        printf("\n");
-                    }
-                }
-            }
+            print_result(json, lang_code, NULL, text, res);
             ll_result_free(res);
             free(text);
         }
@@ -186,23 +203,7 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "ll-check: %s\n", ll_last_error());
                 rc = 1;
             } else {
-                if (!json) {
-                    if (ll_result_count(res) == 0) printf("%s: Sin errores.\n", files[fi]);
-                    for (size_t i = 0; i < ll_result_count(res); i++) {
-                        const ll_match *m = ll_result_get(res, i);
-                        printf("%s:%zu:%zu: %.*s [%s] (%s)\n", files[fi], m->line, m->column,
-                               (int)(m->to - m->from), text + m->from, m->rule_id, m->rule_name);
-                        printf("    %s\n", m->message);
-                        if (m->suggestion_count > 0) {
-                            printf("    Sugerencias: ");
-                            for (size_t s = 0; s < m->suggestion_count; s++) {
-                                if (s) printf(" | ");
-                                printf("%s", m->suggestions[s]);
-                            }
-                            printf("\n");
-                        }
-                    }
-                }
+                print_result(json, lang_code, files[fi], text, res);
                 ll_result_free(res);
             }
             free(text);

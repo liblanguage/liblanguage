@@ -398,6 +398,7 @@ static int english_load_variant_map(const char *path, ll_strmap *map, int key_in
 }
 
 static const ll_spelling_hooks english_spelling_hooks = {
+    .accept_whole_lines = 1,
     .ignore_tagged_words = 0,
     .ignore_words_with_length = 1,
     .check_compound = 1,

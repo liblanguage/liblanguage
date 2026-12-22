@@ -184,10 +184,8 @@ static char *compound_normalize(const char *in) {
     }
     res[r] = '\0';
     free(out);
-    /* trim again */
-    char *t = trim_java(res);
-    free(res);
-    return t;
+    /* Not trimmed again: "- word" becomes " word", which no list has. */
+    return res;
 }
 
 static int str_has_space(const char *s) {
@@ -325,7 +323,20 @@ static char *merge_compound(const char *str, int uncap_mid, int pt_doubling) {
 static int compound_is_correct_spell(ll_language *lang, compound_data *d, const char *word) {
     if (d->kind == COMP_EN) {
         if (!lang->speller) return 1;
-        return !ll_speller_is_misspelled(lang->speller, word);
+        /* MorfologikSpellerRule.isMisspelled(), with checkCompound */
+        if (!ll_speller_is_misspelled(lang->speller, word)) return 1;
+        if (!strchr(word, '-')) return 0;
+        char part[128];
+        for (const char *p = word; *p;) {
+            size_t l = strcspn(p, "-");
+            if (l >= sizeof(part)) return 0;
+            memcpy(part, p, l);
+            part[l] = '\0';
+            if (l > 0 && ll_speller_is_misspelled(lang->speller, part)) return 0;
+            p += l;
+            if (*p) p++;
+        }
+        return 1;
     }
     if (d->kind == COMP_DE || d->kind == COMP_DE_SWISS) return !ll_german_rejects(lang, word);
     if (d->kind == COMP_CA) return ll_catalan_is_tagged(lang, word, 1);

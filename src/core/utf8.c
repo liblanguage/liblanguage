@@ -97,26 +97,6 @@ size_t ll_utf8_len_n(const char *s, size_t n) {
     return count;
 }
 
-static char *map_string(const char *s, utf8proc_option_t opts) {
-    if (!s) return NULL;
-    utf8proc_uint8_t *out = NULL;
-    utf8proc_ssize_t n = utf8proc_map((const utf8proc_uint8_t *)s, (utf8proc_ssize_t)strlen(s), &out,
-                                      (utf8proc_option_t)(UTF8PROC_STABLE | opts));
-    if (n < 0) {
-        free(out);
-        return strdup(s);
-    }
-    char *r = (char *)malloc((size_t)n + 1);
-    if (!r) {
-        free(out);
-        return NULL;
-    }
-    memcpy(r, out, (size_t)n);
-    r[n] = '\0';
-    free(out);
-    return r;
-}
-
 char *ll_utf8_tolower(const char *s) {
     /* Use per-codepoint lowercasing to mirror Go strings.ToLower (no full case folding). */
     size_t cap = strlen(s) * 4 + 8, len = 0;
@@ -209,7 +189,23 @@ char *ll_utf8_casefold(const char *s) {
         out[n] = '\0';
         return out;
     }
-    return map_string(s, UTF8PROC_CASEFOLD);
+    /* Character by character, like String.equalsIgnoreCase(): "ß" is not "ss". */
+    char *out = (char *)malloc(n * 2 + 1);
+    if (!out) return NULL;
+    size_t o = 0;
+    for (size_t i = 0; i < n;) {
+        uint32_t cp = 0;
+        size_t k = ll_utf8_decode(s + i, &cp);
+        if (k == 0) {
+            out[o++] = s[i++];
+            continue;
+        }
+        if (cp != 0xDF) cp = (uint32_t)utf8proc_tolower(utf8proc_toupper((utf8proc_int32_t)cp));
+        o += ll_utf8_encode(cp, out + o);
+        i += k;
+    }
+    out[o] = '\0';
+    return out;
 }
 
 static char *change_first_char_case(const char *s, int upper) {

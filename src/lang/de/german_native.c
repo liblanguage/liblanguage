@@ -56,7 +56,17 @@ int ll_de_tok_tagged(const ll_token *t) {
     return t->sent_start;
 }
 
-int ll_de_tok_unknown(const ll_token *t) { return !ll_de_tok_tagged(t); }
+/* AnalyzedTokenReadings.isPosTagUnknown(), decided before the word is marked as English. */
+int ll_de_tok_unknown(const ll_token *t) {
+    if (t->sent_start) return 0;
+    for (size_t i = 0; i < t->n_readings; i++) {
+        const char *p = t->readings[i].pos;
+        if (p && *p && strcmp(p, "SENT_END") != 0 && strcmp(p, "PARA_END") != 0 &&
+            strcmp(p, "_english_ignore_") != 0)
+            return 0;
+    }
+    return 1;
+}
 
 int ll_de_has_final_space(const ll_token *tokens, size_t n, const char *text) {
     if (n == 0) return 0;

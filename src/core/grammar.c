@@ -210,6 +210,7 @@ typedef struct {
     char *default_attr;
     char *type;
     int picky;
+    int goal_specific;
     int priority;
     int min_prev_matches;
     int distance_tokens;
@@ -218,6 +219,11 @@ typedef struct {
     xmlNodePtr *antis;
     size_t n_antis;
 } group_ctx;
+
+/* The is_goal_specific attribute, or the inherited value without one. */
+static int goal_specific(xmlNodePtr n, int inherited) {
+    return ll_xml_has_attr(n, "is_goal_specific") ? ll_xml_attr_is(n, "is_goal_specific", "true") : inherited;
+}
 
 static int parse_rule(ll_parse_ctx *ctx, xmlNodePtr n, group_ctx *grp, const ll_grammar_category *cat,
                       int sub_id, int counter, ll_pattern **group_antis, size_t n_group_antis,
@@ -262,6 +268,7 @@ static int parse_rule(ll_parse_ctx *ctx, xmlNodePtr n, group_ctx *grp, const ll_
                      (strcmp(default_attr, "off") == 0 ||
                       strcmp(default_attr, "temp_off") == 0);
     r->picky = (cat && cat->picky) || (grp && grp->picky) || xml_attr_has_tag(n, "picky");
+    r->goal_specific = goal_specific(n, grp ? grp->goal_specific : cat->goal_specific);
     r->priority = xml_attr_int(n, "prio", 0);
     if (r->priority == 0 && grp) r->priority = grp->priority;
     if (r->priority == 0 && cat) r->priority = cat->priority;
@@ -487,20 +494,20 @@ static int grammar_load_file(ll_grammar *g, ll_parse_ctx *ctx, const char *gramm
         ci.default_off = ll_xml_attr_is(cat, "default", "off") ||
                          ll_xml_attr_is(cat, "default", "temp_off");
         ci.picky = xml_attr_has_tag(cat, "picky");
+        ci.goal_specific = goal_specific(cat, 0);
         ci.priority = xml_attr_int(cat, "prio", 0);
         ci.type = arena_attr(ctx, cat, "type");
-        ll_grammar_category *existing = NULL;
+        /* The rules keep the attributes of the category of their own file. */
+        int existing = 0;
         if (!reset && ci.id) {
             for (size_t k = 0; k < g->n_categories; k++) {
                 if (g->categories[k].id && strcmp(g->categories[k].id, ci.id) == 0) {
-                    existing = &g->categories[k];
+                    existing = 1;
                     break;
                 }
             }
         }
-        if (existing) {
-            ci = *existing;
-        } else {
+        if (!existing) {
             g->categories = (ll_grammar_category *)ll_arena_grow(ctx->arena, g->categories,
                                                               g->n_categories * sizeof(ll_grammar_category),
                                                               (g->n_categories + 1) * sizeof(ll_grammar_category));
@@ -527,6 +534,7 @@ static int grammar_load_file(ll_grammar *g, ll_parse_ctx *ctx, const char *gramm
                 grp.default_attr = arena_attr(ctx, ch, "default");
                 grp.type = arena_attr(ctx, ch, "type");
                 grp.picky = xml_attr_has_tag(ch, "picky");
+                grp.goal_specific = goal_specific(ch, ci.goal_specific);
                 grp.priority = xml_attr_int(ch, "prio", 0);
                 grp.min_prev_matches = xml_attr_int(ch, "min_prev_matches", 0);
                 grp.distance_tokens = xml_attr_int(ch, "distance_tokens", 0);

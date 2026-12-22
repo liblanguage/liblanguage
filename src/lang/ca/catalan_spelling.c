@@ -251,6 +251,7 @@ static int order_suggestions(ll_language *lang, ll_strvec *suggestions, const ch
 
 static const ll_spelling_hooks hooks = {
     .ignore_tagged_words = 1,
+    .accept_whole_lines = 1,
     .max_weight_diff = 15,
     .prepare_line = ll_catalan_prepare_line,
     .order_suggestions = order_suggestions,

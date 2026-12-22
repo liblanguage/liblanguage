@@ -483,7 +483,7 @@
       "suggestions": [
         "infringió"
       ],
-      "message": "¿Quería decir <suggestion>infringió</suggestion> (transgredir) en vez de \"infligió\" (causar daño, imponer un castigo)?",
+      "message": "¿Quería decir infringió (transgredir) en vez de \"infligió\" (causar daño, imponer un castigo)?",
       "short": "Posible confusión"
     },
     {

@@ -337,6 +337,7 @@ static int spanish_additional_top_suggestions(ll_language *lang, const char *wor
 }
 
 static const ll_spelling_hooks spanish_spelling_hooks = {
+    .accept_whole_lines = 1,
     .ignore_tagged_words = 1,
     .ignore_words_with_length = 0,
     .check_compound = 0,

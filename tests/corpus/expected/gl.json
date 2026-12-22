@@ -22,7 +22,7 @@
       "suggestions": [
         "Ola"
       ],
-      "message": "'Hola' é un erro. Considere utilizar <suggestion>ola</suggestion>",
+      "message": "'Hola' é un erro. Considere utilizar ola",
       "short": "Erro gramatical ou de normativa"
     },
     {
@@ -80,7 +80,7 @@
       "suggestions": [
         "hai frío"
       ],
-      "message": "'fai frío' é un erro. Considere utilizar <suggestion>hai frío</suggestion>",
+      "message": "'fai frío' é un erro. Considere utilizar hai frío",
       "short": "Erro gramatical ou de normativa"
     },
     {
@@ -124,7 +124,7 @@
       "suggestions": [
         "hai sol"
       ],
-      "message": "'fai sol' é un erro. Considere utilizar <suggestion>hai sol</suggestion>",
+      "message": "'fai sol' é un erro. Considere utilizar hai sol",
       "short": "Erro gramatical ou de normativa"
     },
     {
@@ -199,7 +199,7 @@
       "suggestions": [
         "abismo"
       ],
-      "message": "'abismo profundo' é un pleonasmo. É preferible dicir <suggestion>abismo</suggestion>",
+      "message": "'abismo profundo' é un pleonasmo. É preferible dicir abismo",
       "short": "Pleonasmo"
     },
     {
@@ -210,7 +210,7 @@
       "suggestions": [
         "ao seu criterio"
       ],
-      "message": "'ao seu criterio persoal' é un pleonasmo. É preferible dicir <suggestion>ao seu criterio</suggestion>",
+      "message": "'ao seu criterio persoal' é un pleonasmo. É preferible dicir ao seu criterio",
       "short": "Pleonasmo"
     },
     {
@@ -221,7 +221,7 @@
       "suggestions": [
         "amarelo"
       ],
-      "message": "'a cor amarela' é unha expresión innecesariamente complexa. É preferíbel dicir <suggestion>amarelo</suggestion>",
+      "message": "'a cor amarela' é unha expresión innecesariamente complexa. É preferíbel dicir amarelo",
       "short": "Expresión prolixa"
     },
     {
@@ -232,7 +232,7 @@
       "suggestions": [
         "currículo"
       ],
-      "message": "'curriculum vitae' é un xenismo. É preferíbel dicir <suggestion>currículo</suggestion>",
+      "message": "'curriculum vitae' é un xenismo. É preferíbel dicir currículo",
       "short": "Xenismo"
     },
     {
@@ -243,7 +243,7 @@
       "suggestions": [
         "abandonar"
       ],
-      "message": "'abandoar' é un erro. Considere utilizar <suggestion>abandonar</suggestion>",
+      "message": "'abandoar' é un erro. Considere utilizar abandonar",
       "short": "Erro gramatical ou de normativa"
     },
     {
@@ -254,7 +254,7 @@
       "suggestions": [
         "abater"
       ],
-      "message": "'abatir' é un erro. Considere utilizar <suggestion>abater</suggestion>",
+      "message": "'abatir' é un erro. Considere utilizar abater",
       "short": "Erro gramatical ou de normativa"
     },
     {

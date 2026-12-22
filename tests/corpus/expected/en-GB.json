@@ -142,7 +142,7 @@
       "suggestions": [
         "prescribed"
       ],
-      "message": "Possibly confused word: Did you mean <suggestion>prescribed</suggestion> (= to recommend or authorize) instead of 'proscribed' (= to forbid, to limit or to banish)?",
+      "message": "Possibly confused word: Did you mean prescribed (= to recommend or authorize) instead of 'proscribed' (= to forbid, to limit or to banish)?",
       "short": "Possibly confused word"
     }
   ]

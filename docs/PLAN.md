@@ -404,3 +404,8 @@ Acceptance criteria:
   - `ll_spelling_has_match()` answers whether a text has spelling errors without working out suggestions; the Catalan suggestion filter uses it.
   - Suggestions are identical to the previous ones on 5,750 altered words in 12 languages and variants. The slowest sampled Catalan sentence went from 2.9 s to 0.05 s, and the slowest Portuguese one from 0.2 s to 0.02 s.
   - Galician and Danish suggestions come from `libhunspell` and still take up to about 0.35 s for an unknown word.
+
+- **2026-12-22 — Comparison with LanguageTool 6.8 on the examples of the rules.**
+  - `scripts/diff_languagetool.py` gives no differences on the 17 corpora. Up to 700 example sentences per language and variant were compared too, using the data files of the 6.8 release (the snapshot has newer files for es, gl, it, da, sk, ro and en).
+  - Fixed: French paragraphs without a final stop were joined with the next one; accepted phrases of `spelling_global.txt` and the other word lists were ignored in several languages; German `weiß` was reported as `weiss`; French Roman numerals were reported as spelling errors; goal-specific style rules were on by default; overlapping matches were compared by bytes; `<suggestion>` tags were left in the messages of Java rules.
+  - Known differences: German, Danish and Galician suggestions depend on the version of `libhunspell`; Galician and Danish have no `spelling_global.txt` in the data snapshot, so names such as `Firefox` are reported; a few German compounds and Swiss `ß` words; matches that LanguageTool starts at the line break before a sentence.

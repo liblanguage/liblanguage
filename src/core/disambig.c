@@ -682,6 +682,7 @@ static void build_single_reading(ll_token *tok, const char *lemma, const char *p
     size_t n = 0, cap = 0;
     ll_readings_push(&arr, &n, &cap, tok->text, lemma && *lemma ? lemma : tok->text, pos);
     ll_token_set_readings(tok, arr, n);
+    tok->empty_tag = pos && !*pos;
 }
 
 /* UNIFY of DisambiguationPatternRuleReplacer.executeAction() */
@@ -787,7 +788,7 @@ static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_sentence *s, c
                     ll_sentence_detach_pre(s, (size_t)first + i);
                     build_single_reading(tok, r->wds[i].lemma, r->wds[i].pos);
                 }
-            } else if (r->postag && *r->postag) {
+            } else if (r->postag) {
                 ll_token *tok = &tokens[first];
                 const char *lemma = NULL;
                 for (size_t ri = 0; ri < tok->n_readings; ri++) {

@@ -198,7 +198,7 @@ Before touching `matcher.c`, `disambig.c` or `suggestions.c`, read the “Pitfal
 12. Do not trim spaces inside `<suggestion>`; deduplicate suggestions in order; adjust case only if `matchPreservesCase`.
 13. Disambiguation runs: global `spelling_global.txt` chunker → `multiwords.txt` chunker → language rules → `disambiguation-global.xml` rules.
 14. LanguageTool `AnalyzedSentence.getText()` normalizes typographic apostrophes (`’` → `'`); filters that extract match text for suggestions must mirror that (`lt_text_copy`).
-15. `IsEnglishWordFilter` uses the auxiliary English tagger; `_english_ignore_` is treated as non-real POS for `UNKNOWN` matching so abbreviation rules still match English words (e.g. `Mr`).
+15. `IsEnglishWordFilter` uses the auxiliary English tagger; `_english_ignore_` is a real POS, except in test mode (`ll_set_test_mode(1)`): LanguageTool's `PatternRuleTest` runs without the English module, so the examples expect no such tag.
 16. `<token/>` with no text/POS is a wildcard; an empty `<exception/>` is ignored (LanguageTool `finalizeExceptions` only adds non-empty exceptions).
 17. Sentence text bounds include leading/trailing whitespace for `<regexp>` rules; `SENT_START` carries `sent_text_start`/`sent_text_end`. For Galician `ll-conformance` mirrors LanguageTool's `gl|eo|br|ca|zh` special case: positive examples are matched against a single analyzed sentence, while negatives/triggers use normal sentence splitting.
 18. `<regexp>` rule `<match no="N" regexp_match regexp_replace>` refers to capture group N of the rule regex and uses `replaceFirst` semantics; suggestions may include these matches.
@@ -214,6 +214,11 @@ Before touching `matcher.c`, `disambig.c` or `suggestions.c`, read the “Pitfal
 28. `raw_pos="yes"` antipatterns are evaluated/immunized on post-disambiguation tokens while the main pattern uses the pre-disambiguation snapshot; the final token of the last sentence gets a `PARA_END` reading (French `CE_SE`, `MOTS_COLLES_OU_SEPARES`).
 29. Spanish/French optional leading marker tokens: suggestion capitalization uses the token before the marker if the first marker token is optional and skipped (`PRONSUJ_NONVERBE` `N'a`/`N'est`).
 30. Very large pure literal alternations (French POS regexes > PCRE2's ~64 KiB compiled limit) use the hash-set fast matcher; leading `.`/`=` in character classes must be escaped for PCRE2 (Java `[...]` is a literal dot class).
+31. `is_goal_specific="true"` rules are off unless `include_disabled` is set, like `default="off"`.
+32. A match with an id of its own (`SpecificIdRule`: word lists, compounds) uses that id for priorities and overlaps; ids set with `setSpecificRuleId` are only labels (`rule_id_is_label`).
+33. Overlaps are settled by priority, then by length in UTF-16 units, then the later rule wins: the position of the spelling rule (`spelling_order_of`) matters.
+34. Case-insensitive comparison is per character (`equalsIgnoreCase`): `ß` never equals `ss`.
+35. A disambiguation rule can set an empty POS tag (`postag=""`): the word is then known (`empty_tag`).
 
 ## Current implementation notes
 
@@ -231,7 +236,7 @@ Before touching `matcher.c`, `disambig.c` or `suggestions.c`, read the “Pitfal
 - Text inputs are strictly validated as UTF-8 in `check_impl`/`analyze_impl` (`ll_utf8_validate`) before tokenization/rules and rejected with `LL_ERROR_INVALID_ARGUMENT`; this keeps invalid sequences away from `pcre2_jit_match` (PCRE2 JIT assumes valid UTF-8 and crashes otherwise; found by `fuzz_text`).
 - `ll_filters_init()` uses C11 `call_once` to compile shared filter regexes.
 - `ll_set_test_mode(1)` emulates LanguageTool's `PatternRuleTest` date hack (year 2014 / January) for `DateCheckFilter`/`NewYearDateFilter`; the conformance harness sets it, the public API defaults to off.
-- Sentence splitting uses the SRX engine in `src/core/srx.c` with `data/es/segment.srx` (`es_two`), `data/gl/segment.srx` (`gl_two`), `data/it/segment.srx` (`it_two`), `data/da/segment.srx` (`da_two`), `data/sk/segment.srx` (`sk_two`), `data/ro/segment.srx` (`ro_two`), `data/en/segment.srx` (`en_two`) and `data/fr/segment.srx` (`fr`); `ll_split_sentences` falls back to the old heuristic only if SRX is unavailable.
+- Sentence splitting uses the SRX engine in `src/core/srx.c` with `data/es/segment.srx` (`es_two`), `data/gl/segment.srx` (`gl_two`), `data/it/segment.srx` (`it_two`), `data/da/segment.srx` (`da_two`), `data/sk/segment.srx` (`sk_two`), `data/ro/segment.srx` (`ro_two`), `data/en/segment.srx` (`en_two`) and `data/fr/segment.srx` (`fr_two`; plain `fr` does not split at blank lines); `ll_split_sentences` falls back to the old heuristic only if SRX is unavailable.
 - Tokenizer joins emails and URLs (LanguageTool `WordTokenizer.joinEMailsAndUrls` semantics).
 - Language-pack abstraction: `ll_language_ops` in `internal.h` provides tokenizer, token-preparation, tag-word, abbreviation, chunker, multitoken-line-preparation, filter and filter-data callbacks; `engine.c` has a small loader registry (`es`, `gl`, `it`, `da`, `sk`, `ro`, `en`, `fr`, `pt` + variants, `de` + variants, `ca` + variants, `ast`, `br` + English variants). Spanish, Galician, Italian, Danish, Slovak, Romanian, English and French supply their own callbacks from `src/lang/es/`, `src/lang/gl/`, `src/lang/it/`, `src/lang/da/`, `src/lang/sk/`, `src/lang/ro/`, `src/lang/en/` and `src/lang/fr/`. `ll_tagger.additional_tags` is a per-tagger callback.
 - Romanian: `data/ro` (23 files including `spelling_global.txt`, `compounds.txt`, `replace.txt`) uses exact `RomanianWordTokenizer` delimiters (including `-`, `%`, `°`, custom whitespace set), `BaseTagger` lowercase→uppercase lookup, FSA5 UTF-8 POS/synth dicts, `added.txt`/`removed.txt` manual synth, XML disambiguator, speller `MORFOLOGIK_RULE_RO_RO` (`hunspell/ro_RO.dict`) and SRX `ro_two`. Native Java rules use localized Romanian messages; conformance 457 rules / 1154 examples.

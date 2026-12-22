@@ -182,7 +182,10 @@ static void test_english_and_global(void) {
     CHECK(res && ll_result_count(res) == 0, "mail-archive.com handled as URL/English");
     ll_result_free(res);
     res = check_rules("Mr Hill se fue ayer de viaje a Japón.", "PUNTO_EN_ABREVIATURAS");
-    CHECK(res && result_has_suggestion(res, "PUNTO_EN_ABREVIATURAS", "Mr."), "PUNTO_EN_ABREVIATURAS Mr");
+    CHECK(res && ll_result_count(res) == 0, "PUNTO_EN_ABREVIATURAS accepts English words");
+    ll_result_free(res);
+    res = check_rules("El Sr Hill se fue ayer.", "PUNTO_EN_ABREVIATURAS");
+    CHECK(res && result_has_suggestion(res, "PUNTO_EN_ABREVIATURAS", "Sr."), "PUNTO_EN_ABREVIATURAS Sr");
     ll_result_free(res);
     res = check_rules("Yuval Hariri", "ES_MULTITOKEN_SPELLING_TWO");
     CHECK(res && result_has_suggestion(res, "ES_MULTITOKEN_SPELLING_TWO", "Yuval Harari"),
@@ -1006,6 +1009,48 @@ static void test_portuguese_pack(void) {
     CHECK(res && ll_result_count(res) == 1 &&
               strncmp(ll_result_get(res, 0)->rule_id, "AO90_COMPOUNDS_GENERIC_PREFIX", 29) == 0,
           "pt-PT priority of a specific rule id");
+    ll_result_free(res);
+}
+
+/* Differences with LanguageTool found by comparing the examples of the rules. */
+static void test_languagetool_parity(void) {
+    static const struct {
+        const char *lang, *text, *rule; /* rule: base id of the only match, or NULL for none */
+    } cases[] = {
+        /* Paragraphs without a final stop. */
+        {"fr", "Une image de marque\n\nIl a des yeux bleus.", NULL},
+        /* A tag of "" is still a tag. */
+        {"fr", "Le roi Louis VI est mort.", NULL},
+        /* "ß" is not "ss" */
+        {"de-DE", "Ich weiß, dass er lahm ist.", NULL},
+        {"de-DE", "Nachdem das Gesetz das House of Commons passiert hatte, ging er.", NULL},
+        /* Accepted phrases of spelling_global.txt. */
+        {"br", "Ur film gant Jacques Tati.", NULL},
+        {"br", "Ur film gant Tati.", "MORFOLOGIK_RULE_BR_FR"},
+        /* is_goal_specific */
+        {"pt-BR", "São pressupostos diferentes.", NULL},
+        /* The order of rules with the same priority. */
+        {"pt-PT", "Existe uma linha de gol a dez passos.", "PT_PT_SIMPLE_REPLACE_GOL"},
+        /* The longest match, in characters. */
+        {"pt-PT", "… assumirem um aposição …", "GENERAL_GENDER_AGREEMENT_ERRORS"},
+        /* Hyphenated words with correct parts are correct suggestions. */
+        {"en", "The windows are set with multicolored stained glass.", "EN_COMPOUNDS_STAINED_GLASS"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ll_result *res = NULL;
+        int ok = ll_check(g_engine, cases[i].lang, cases[i].text, NULL, &res) == LL_OK && res &&
+                 ll_result_count(res) == (cases[i].rule ? 1 : 0);
+        if (ok && cases[i].rule)
+            ok = strncmp(ll_result_get(res, 0)->rule_id, cases[i].rule, strlen(cases[i].rule)) == 0;
+        CHECK(ok, cases[i].text);
+        for (size_t k = 0; !ok && res && k < ll_result_count(res); k++)
+            fprintf(stderr, "  %s\n", ll_result_get(res, k)->rule_id);
+        ll_result_free(res);
+    }
+    ll_result *res = NULL;
+    CHECK(ll_check(g_engine, "pt-BR", "Eu fui de autocarro.", NULL, &res) == LL_OK && res && ll_result_count(res) == 1 &&
+              !strchr(ll_result_get(res, 0)->message, '<'),
+          "no tags in messages");
     ll_result_free(res);
 }
 
@@ -4302,6 +4347,7 @@ int main(void) {
     test_portuguese_pack();
     test_german_pack();
     test_catalan_pack();
+    test_languagetool_parity();
     test_cfsa_corruption();
     test_spanish_spelling();
     test_english_spelling();

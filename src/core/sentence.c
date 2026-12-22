@@ -89,13 +89,14 @@ void ll_sentence_vec_free(ll_sentence_vec *v) {
 int ll_token_no_real_pos(const ll_token *tok) {
     ll_token *m = (ll_token *)tok;
     if (m->no_real_pos >= 0) return m->no_real_pos;
-    int res = 1;
+    int res = !tok->empty_tag;
     for (size_t i = 0; i < tok->n_readings; i++) {
         const char *p = tok->readings[i].pos;
         if (!p || !*p) continue;
         if (p[0] == 'S' && p[1] == 'E' && strcmp(p, "SENT_END") == 0) continue;
         if (p[0] == 'P' && p[1] == 'A' && strcmp(p, "PARA_END") == 0) continue;
-        if (p[0] == '_' && p[1] == 'e' && strcmp(p, "_english_ignore_") == 0) continue;
+        /* PatternRuleTest runs without the English module, so there is no such tag there. */
+        if (ll_get_test_mode() && p[0] == '_' && p[1] == 'e' && strcmp(p, "_english_ignore_") == 0) continue;
         res = 0;
         break;
     }
@@ -138,6 +139,7 @@ void ll_token_add_marker(ll_token *tok, const char *pos) {
 
 void ll_token_set_readings(ll_token *tok, ll_reading *readings, size_t n_readings) {
     ll_readings_free(tok->readings, tok->n_readings);
+    tok->empty_tag = 0;
     tok->readings = readings;
     tok->n_readings = n_readings;
     tok->cap_readings = n_readings;

@@ -849,7 +849,7 @@ static void write_rule(pk_writer *w, const ll_rule *r) {
     pw_str(w, r->regexp_pattern);
     pw_i32(w, r->sub_id);
     pw_i32(w, r->default_off);
-    pw_i32(w, r->picky);
+    pw_i32(w, (r->picky ? 1 : 0) | (r->goal_specific ? 2 : 0));
     pw_i32(w, r->priority);
     pw_i32(w, r->min_prev_matches);
     pw_i32(w, r->distance_tokens);
@@ -894,6 +894,8 @@ static int read_rule(pk_reader *r, ll_rule *rule) {
     if (pr_i32(r, &rule->sub_id) != 0) return -1;
     if (pr_i32(r, &rule->default_off) != 0) return -1;
     if (pr_i32(r, &rule->picky) != 0) return -1;
+    rule->goal_specific = (rule->picky & 2) != 0;
+    rule->picky &= 1;
     if (pr_i32(r, &rule->priority) != 0) return -1;
     if (pr_i32(r, &rule->min_prev_matches) != 0) return -1;
     if (pr_i32(r, &rule->distance_tokens) != 0) return -1;

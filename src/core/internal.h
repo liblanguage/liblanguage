@@ -41,6 +41,7 @@ typedef struct ll_token {
     size_t n_chunk_tags, cap_chunk_tags;
     int immunized;
     int ignore_spelling;
+    int empty_tag;   /* a disambiguation rule set an empty POS tag: known, but nothing else */
     int no_real_pos; /* cache: -1 unknown, 0/1 computed */
     int has_tagged;  /* cache: -1 unknown, 0/1 computed */
     int sent_start;
@@ -304,6 +305,7 @@ typedef struct ll_rule {
     int is_regexp_rule;
     int raw_pos;
     int picky;
+    int goal_specific; /* is_goal_specific: only for a writing goal nobody has asked for */
     int priority;
     int min_prev_matches;
     int distance_tokens;
@@ -321,6 +323,7 @@ typedef struct ll_grammar_category {
     char *name;
     int default_off;
     int picky;
+    int goal_specific; /* of the XML being read; the rules already have it */
     int priority;
     char *type;
 } ll_grammar_category;
@@ -595,6 +598,8 @@ typedef struct ll_spelling_hooks {
     int (*adjust_match)(ll_language *lang, ll_rule_match *rm, const char *word);
     /* Runs on every match of the rule, including split/joined words; 0 drops it. */
     int (*review_match)(ll_language *lang, const ll_token *token, const char *word, ll_rule_match *rm);
+    /* The lines of the word lists are not split into tokens (!tokenizeNewWords()). */
+    int accept_whole_lines;
     /* Set together: a language pack with a spelling rule of its own (GermanSpellerRule). */
     int (*match_sentence)(ll_language *lang, ll_token *tokens, size_t n_tokens, const char *text,
                           ll_rule_match_vec *out);
@@ -609,6 +614,7 @@ struct ll_spelling_rule {
     const ll_spelling_hooks *hooks;
     ll_strmap ignore_words;   /* wordsToBeIgnored */
     ll_strmap prohibit_words; /* wordsToBeProhibited */
+    ll_strmap phrases;        /* first token -> spelling_phrase list, accepted as a whole */
     const char *message;
     const char *short_message;
     void *hook_state;

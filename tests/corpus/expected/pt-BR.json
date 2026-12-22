@@ -168,7 +168,7 @@
       "suggestions": [
         "ônibus"
       ],
-      "message": "\"autocarro\" é uma expressão usada sobretudo em Portugal. No português brasileiro diz-se <suggestion>ônibus</suggestion>",
+      "message": "\"autocarro\" é uma expressão usada sobretudo em Portugal. No português brasileiro diz-se ônibus",
       "short": "Palavra do português de Portugal"
     },
     {
@@ -179,7 +179,7 @@
       "suggestions": [
         "esporte"
       ],
-      "message": "\"desporto\" é uma expressão usada sobretudo em Portugal. No português brasileiro diz-se <suggestion>esporte</suggestion>",
+      "message": "\"desporto\" é uma expressão usada sobretudo em Portugal. No português brasileiro diz-se esporte",
       "short": "Palavra do português de Portugal"
     },
     {
@@ -257,7 +257,7 @@
       "suggestions": [
         "infligiu"
       ],
-      "message": "Considere <suggestion>infligiu</suggestion>, i.e. aplicar, em vez de 'infringiu', i.e. transgredir?",
+      "message": "Considere infligiu, i.e. aplicar, em vez de 'infringiu', i.e. transgredir?",
       "short": "Possível confusão de termos. Verifique."
     },
     {
@@ -268,7 +268,7 @@
       "suggestions": [
         "currículo"
       ],
-      "message": "\"curriculum vitae\" é um estrangeirismo. É preferível dizer <suggestion>currículo</suggestion>.",
+      "message": "\"curriculum vitae\" é um estrangeirismo. É preferível dizer currículo.",
       "short": "Estrangeirismo"
     },
     {

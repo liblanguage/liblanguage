@@ -168,7 +168,7 @@
       "suggestions": [
         "prescribed"
       ],
-      "message": "Possibly confused word: Did you mean <suggestion>prescribed</suggestion> (= to recommend or authorize) instead of 'proscribed' (= to forbid, to limit or to banish)?",
+      "message": "Possibly confused word: Did you mean prescribed (= to recommend or authorize) instead of 'proscribed' (= to forbid, to limit or to banish)?",
       "short": "Possibly confused word"
     },
     {
@@ -179,7 +179,7 @@
       "suggestions": [
         "message"
       ],
-      "message": "Possibly confused word: Did you mean <suggestion>message</suggestion> (= communication, or what is communicated) instead of 'massage' (= action of rubbing, kneading or hitting someone's body)?",
+      "message": "Possibly confused word: Did you mean message (= communication, or what is communicated) instead of 'massage' (= action of rubbing, kneading or hitting someone's body)?",
       "short": "Possibly confused word"
     },
     {

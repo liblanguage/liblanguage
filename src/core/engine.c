@@ -647,7 +647,7 @@ static void fill_rule_info(ll_rule_info *out, const ll_rule *r, int is_spelling)
     out->url = r->url;
     out->filter_class = r->filter_class;
     out->unsupported = (r->unsupported && *r->unsupported) ? r->unsupported : NULL;
-    out->default_off = r->default_off;
+    out->default_off = r->default_off || r->goal_specific;
     out->is_spelling = is_spelling;
     out->is_regexp = r->is_regexp_rule;
     out->has_filter = r->has_filter;
@@ -1089,6 +1089,15 @@ static int english_filter_suggestions(ll_result *res, const ll_rule_match *rm, c
     return 0;
 }
 
+/* The messages of some Java rules mark the suggestion as the XML rules do. */
+static void strip_suggestion_tags(char *s) {
+    static const char *const tags[] = {"<suggestion>", "</suggestion>"};
+    for (size_t i = 0; i < 2; i++) {
+        size_t n = strlen(tags[i]);
+        for (char *p = s; (p = strstr(p, tags[i])) != NULL;) memmove(p, p + n, strlen(p + n) + 1);
+    }
+}
+
 static int result_add_match(ll_result *res, const ll_language *lang, const ll_rule_match *rm,
                             const char *text, const ll_check_options *opts) {
     if (res->n_matches == res->cap_matches) {
@@ -1126,6 +1135,7 @@ static int result_add_match(ll_result *res, const ll_language *lang, const ll_ru
     m->rule_url = url ? ll_arena_strdup(&res->arena, url) : NULL;
     m->type = ll_arena_strdup(&res->arena, rm->rule->type);
     m->message = ll_arena_strdup(&res->arena, rm->message);
+    if (m->message) strip_suggestion_tags((char *)m->message);
     m->short_message = ll_arena_strdup(&res->arena, rm->short_message);
     m->from = rm->from;
     m->to = rm->to;
@@ -1187,7 +1197,7 @@ static int rule_selected(const ll_rule *r, ll_language *lang, const ll_check_opt
     if (r->has_filter && !ll_filter_is_supported(lang, r->filter_class) &&
         !(opts && opts->include_filtered))
         return 0;
-    if (r->default_off && !(opts && opts->include_disabled)) return 0;
+    if ((r->default_off || r->goal_specific) && !(opts && opts->include_disabled)) return 0;
     if (r->picky && !opts_include_picky(opts)) return 0;
     if (opts) {
         if (opts->rules && opts->rule_count > 0 && !rule_id_in_list(r, opts->rules, opts->rule_count))
@@ -1388,6 +1398,17 @@ static int match_is_punctuation_only_change(const ll_match *m, const char *text)
     return filtered_letters_digits_equal(replacement, text + m->from, olen);
 }
 
+/* String.length() of n bytes of UTF-8. */
+static size_t utf16_length(const char *s, size_t n) {
+    size_t units = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        units += (c & 0xC0) != 0x80;
+        units += c >= 0xF0;
+    }
+    return units;
+}
+
 static void filter_overlapping(ll_result *res, const ll_language *lang, const char *text) {
     size_t n = res->n_matches, out = 0;
     size_t prev = (size_t)-1;
@@ -1430,8 +1451,8 @@ static void filter_overlapping(ll_result *res, const ll_language *lang, const ch
                 }
             }
             if (prio_m == prio_p) {
-                prio_m = (long long)(m->to - m->from);
-                prio_p = (long long)(p->to - p->from);
+                prio_m = (long long)utf16_length(text + m->from, m->to - m->from);
+                prio_p = (long long)utf16_length(text + p->from, p->to - p->from);
             }
             if (prio_m == prio_p) prio_m++;
             if (prio_m > prio_p) prev = i;
@@ -1691,13 +1712,39 @@ static int run_repeated_rules(ll_language *lang, ll_sentence *sentences, size_t 
  * Italian, Slovak and Romanian, and after grammar for English, mirroring
  * LanguageTool's active rule order. */
 static int run_grammar_rules(ll_language *lang, ll_sentence *sentences, size_t n_sentences,
+                             const char *text, const ll_check_options *opts, ll_result *res);
+
+/* Where LanguageTool lists the spelling rule. The last of several overlapping
+ * matches with the same priority and length wins, so the order matters. */
+typedef enum { SPELLING_FIRST, SPELLING_AFTER_NATIVE, SPELLING_LAST } spelling_order;
+
+static spelling_order spelling_order_of(const ll_language *lang) {
+    const char *code = lang->code ? lang->code : "";
+    if (strncmp(code, "en", 2) == 0) return SPELLING_LAST;
+    if (strncmp(code, "de", 2) == 0 || strcmp(code, "sk") == 0) return SPELLING_AFTER_NATIVE;
+    return SPELLING_FIRST;
+}
+
+/* Native, spelling and grammar rules. */
+static int run_all_rules(ll_language *lang, ll_sentence *sentences, size_t n_sentences, const char *text,
+                         const ll_check_options *opts, ll_result *res) {
+    int rc = 0;
+    if (spelling_order_of(lang) == SPELLING_FIRST)
+        for (size_t i = 0; i < n_sentences && rc == 0; i++)
+            rc = run_spelling_sentence(lang, &sentences[i], text, opts, res);
+    if (rc == 0) rc = run_native_rules(lang, sentences, n_sentences, text, opts, res);
+    if (rc == 0) rc = run_grammar_rules(lang, sentences, n_sentences, text, opts, res);
+    return rc;
+}
+
+static int run_grammar_rules(ll_language *lang, ll_sentence *sentences, size_t n_sentences,
                              const char *text, const ll_check_options *opts, ll_result *res) {
-    int spelling_before = !(lang->code && strncmp(lang->code, "en", 2) == 0);
+    spelling_order order = spelling_order_of(lang);
     size_t nr = lang->grammar.n_rules;
     for (size_t si = 0; si < n_sentences; si++) {
         if (check_cancelled(opts)) return -2;
         ll_sentence *s = &sentences[si];
-        if (spelling_before) {
+        if (order == SPELLING_AFTER_NATIVE) {
             int rc = run_spelling_sentence(lang, s, text, opts, res);
             if (rc != 0) return rc;
         }
@@ -1745,7 +1792,7 @@ static int run_grammar_rules(ll_language *lang, ll_sentence *sentences, size_t n
         }
         free(masks);
         free(run);
-        if (!spelling_before) {
+        if (order == SPELLING_LAST) {
             int rc = run_spelling_sentence(lang, s, text, opts, res);
             if (rc != 0) return rc;
         }
@@ -1837,8 +1884,7 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
             ll_result_free(res);
             return LL_ERROR_CHECK_FAILED;
         }
-        rc = run_native_rules(lang, &s, 1, text, opts, res);
-        if (rc == 0) rc = run_grammar_rules(lang, &s, 1, text, opts, res);
+        rc = run_all_rules(lang, &s, 1, text, opts, res);
         if (rc == 0) rc = filter_matches(res, lang, text, &s, 1, opts);
         ll_sentence_free(&s);
     } else {
@@ -1849,9 +1895,7 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
             ll_result_free(res);
             return LL_ERROR_CHECK_FAILED;
         }
-        rc = run_native_rules(lang, sentences.items, sentences.n, text, opts, res);
-        if (rc == 0)
-            rc = run_grammar_rules(lang, sentences.items, sentences.n, text, opts, res);
+        rc = run_all_rules(lang, sentences.items, sentences.n, text, opts, res);
         if (rc == 0) rc = filter_matches(res, lang, text, sentences.items, sentences.n, opts);
         ll_sentence_vec_free(&sentences);
     }
