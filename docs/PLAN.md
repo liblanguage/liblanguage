@@ -409,3 +409,7 @@ Acceptance criteria:
   - `scripts/diff_languagetool.py` gives no differences on the 17 corpora. Up to 700 example sentences per language and variant were compared too, using the data files of the 6.8 release (the snapshot has newer files for es, gl, it, da, sk, ro and en).
   - Fixed: French paragraphs without a final stop were joined with the next one; accepted phrases of `spelling_global.txt` and the other word lists were ignored in several languages; German `weiß` was reported as `weiss`; French Roman numerals were reported as spelling errors; goal-specific style rules were on by default; overlapping matches were compared by bytes; `<suggestion>` tags were left in the messages of Java rules; Galician and Danish did not load `spelling_global.txt` (added to the data snapshot).
   - Known differences: German, Danish and Galician suggestions depend on the version of `libhunspell`; a few German compounds and Swiss `ß` words; matches that LanguageTool starts at the line break before a sentence.
+
+- **2026-12-22 — Version 0.3.0 (ABI 1).**
+  - Asturian, Breton, Portuguese, German and Catalan, faster spelling suggestions and the fixes of the comparison with LanguageTool 6.8. Needs the data snapshot `data-2026.12.1-lt68`.
+  - The tags `v0.2.1` and `v0.2.2` still reported version 0.2.0; the release workflow now stops if the version and the tag differ.

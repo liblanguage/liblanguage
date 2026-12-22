@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(liblanguage VERSION 0.2.0 LANGUAGES C)
+project(liblanguage VERSION 0.3.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -206,7 +206,7 @@ if(ZLIB_FOUND)
 endif()
 set_target_properties(language PROPERTIES
     OUTPUT_NAME language
-    VERSION 0.2.0
+    VERSION ${PROJECT_VERSION}
     SOVERSION 1
 )
 

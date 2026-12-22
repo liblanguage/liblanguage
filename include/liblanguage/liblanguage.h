@@ -9,9 +9,9 @@ extern "C" {
 #endif
 
 #define LL_VERSION_MAJOR 0
-#define LL_VERSION_MINOR 2
+#define LL_VERSION_MINOR 3
 #define LL_VERSION_PATCH 0
-#define LL_VERSION_STRING "0.2.0"
+#define LL_VERSION_STRING "0.3.0"
 #define LL_ABI_VERSION 1u
 
 #if defined(_WIN32) && defined(LL_BUILDING_LIBRARY)

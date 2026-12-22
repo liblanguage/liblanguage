@@ -17,6 +17,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check that the version matches the tag
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -qF "project(liblanguage VERSION $v " CMakeLists.txt
+          grep -qF "#define LL_VERSION_STRING \"$v\"" include/liblanguage/liblanguage.h
+          grep -qxF "__version__ = \"$v\"" bindings/python/liblanguage.py
+          grep -qxF "version = \"$v\"" bindings/python/pyproject.toml
       - name: Checkout pinned language data
         uses: actions/checkout@v4
         with:

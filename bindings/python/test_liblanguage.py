@@ -9,6 +9,7 @@ from liblanguage import (
     CheckOptions,
     Engine,
     LanguageError,
+    __version__,
     supported_languages,
     version,
 )
@@ -16,7 +17,7 @@ from liblanguage import (
 
 class TestLibLanguage(unittest.TestCase):
     def test_version(self):
-        self.assertTrue(version())
+        self.assertEqual(version(), __version__)
 
     def test_spanish_basic(self):
         with Engine() as engine:
