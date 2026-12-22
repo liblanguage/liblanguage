@@ -2351,6 +2351,23 @@ static void test_api_v2(void) {
     CHECK(ll_speller_remove_word(sp, "zxxqwe") == LL_OK, "speller remove personal word");
     CHECK(ll_speller_check(sp, "zxxqwe", &miss) == LL_OK && miss == 1,
           "removed personal word misspelled");
+    /* The sorted word list stays searchable when words with a common prefix come and go. */
+    static const char *const near[] = {"zxqwet", "zxqwexy", "zxqwexyt", "zxkwexyt"};
+    for (size_t i = 0; i < 4; i++) CHECK(ll_speller_add_word(sp, near[i]) == LL_OK, near[i]);
+    for (size_t removed = 0; removed < 3; removed++) {
+        int found[4] = {0};
+        CHECK(ll_speller_suggest(sp, "zxqwexyr", 0, &sugg, &nsugg) == LL_OK, "suggest near personal words");
+        for (size_t i = 0; i < nsugg; i++)
+            for (size_t k = 0; k < 4; k++)
+                if (strcmp(sugg[i], near[k]) == 0) found[k] = 1;
+        ll_suggestions_free(sugg, nsugg);
+        /* distance 1: zxqwexy and zxqwexyt; then only the latter; then, at distance 2, zxkwexyt */
+        CHECK(found[1] == (removed == 0) && found[2] == (removed < 2) && (removed < 2 || found[3]),
+              "personal words after a removal");
+        if (removed < 2) CHECK(ll_speller_remove_word(sp, near[removed + 1]) == LL_OK, "remove near word");
+    }
+    ll_speller_remove_word(sp, near[0]);
+    ll_speller_remove_word(sp, near[3]);
     CHECK(ll_speller_add_ignore_word(sp, "zzzignore") == LL_OK, "speller add ignore word");
     CHECK(ll_speller_check(sp, "zzzignore", &miss) == LL_OK && miss == 0, "ignored word accepted");
     CHECK(ll_speller_remove_ignore_word(sp, "zzzignore") == LL_OK, "speller remove ignore word");

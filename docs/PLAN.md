@@ -398,3 +398,9 @@ Acceptance criteria:
   - Changes in shared code: e-mail addresses are joined also after a token whose text differs in length from the source (it read past the end of the token before), `raw_pos` patterns see the tokens as they were before disambiguation without copying every sentence, nested character classes accept a literal `-`, exceptions inherit only an explicit `case_sensitive`, `.info` files accept `\uXXXX` and repeated replacement keys, and the speller can limit the weight difference between suggestions.
   - Checks: the expectations taken from LanguageTool's Catalan JUnit tests (rules, speller, tokenizer, sentence splitter, tagger, synthesizer, whole texts) pass; suggestions of single rules are compared after trimming. Not yet compared with a LanguageTool oracle. Loading takes about 0.7 s.
   - Raw data comes from the LanguageTool `v6.8` tag and `catalan-pos-dict` 3.3. The snapshot tag `data-2026.12.1-lt68` holds the data of the five new languages (Asturian, Breton, Portuguese, German and Catalan).
+
+- **2026-12-22 — Faster spelling suggestions.**
+  - Checking an unknown word walked the whole plain-text word list with a full distance table per word. `sp_search_plain` in `speller.c` now walks the sorted list like a trie: it keeps the rows of the shared prefix and skips every word whose prefix is already too far. Letter comparison uses precomputed folding, and replacement pairs are filtered by target.
+  - `ll_spelling_has_match()` answers whether a text has spelling errors without working out suggestions; the Catalan suggestion filter uses it.
+  - Suggestions are identical to the previous ones on 5,750 altered words in 12 languages and variants. The slowest sampled Catalan sentence went from 2.9 s to 0.05 s, and the slowest Portuguese one from 0.2 s to 0.02 s.
+  - Galician and Danish suggestions come from `libhunspell` and still take up to about 0.35 s for an unknown word.

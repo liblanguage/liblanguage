@@ -770,6 +770,9 @@ extern const ll_spelling_hooks ll_hunspell_spelling_hooks;
 ll_rule *ll_spelling_rule_get(ll_language *lang);
 int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tokens,
                                const char *text, ll_rule_match_vec *out);
+/* Whether ll_spelling_match_sentence() would report anything, without working
+ * out the suggestions, which is much slower. */
+int ll_spelling_has_match(ll_language *lang, ll_token *tokens, size_t n_tokens, const char *text);
 int ll_spelling_check_word(ll_language *lang, const char *word);
 int ll_spelling_suggestions(ll_language *lang, const char *word, ll_strvec *out);
 int ll_spelling_add_ignore_word(ll_language *lang, const char *word);

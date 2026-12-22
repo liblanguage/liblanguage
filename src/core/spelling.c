@@ -889,6 +889,26 @@ int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tok
     return 0;
 }
 
+int ll_spelling_has_match(ll_language *lang, ll_token *tokens, size_t n_tokens, const char *text) {
+    ll_spelling_rule *sr = lang ? lang->spelling : NULL;
+    if (!sr || !tokens) return 0;
+    if (lang->hunspell || sr->hooks->match_sentence || sr->hooks->review_match || sr->hooks->split_on_hyphen) {
+        ll_rule_match_vec found = {0};
+        ll_spelling_match_sentence(lang, tokens, n_tokens, text, &found);
+        int any = found.n > 0;
+        ll_rule_match_vec_free(&found);
+        return any;
+    }
+    /* spelling_collect_match() reports every such word. */
+    for (size_t i = 0; i < n_tokens; i++) {
+        const ll_token *token = &tokens[i];
+        if (spelling_can_ignore(sr, tokens, n_tokens, i, &tokens[i])) continue;
+        const char *word = token->n_readings > 0 && token->readings[0].token ? token->readings[0].token : token->text;
+        if (spelling_is_misspelled_word(sr, word) || spelling_prohibited(sr, word)) return 1;
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* Loading / lifetime                                                 */
 /* ------------------------------------------------------------------ */

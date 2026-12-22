@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <threads.h>
 #include <utf8proc.h>
 
 /* Port of Morfologik's Speller (Oflazer's algorithm) for findSimilarWords.
@@ -62,9 +63,13 @@ struct ll_speller {
     size_t n_two, cap_two;
     sp_rest *rest;
     size_t n_rest, cap_rest;
+    /* Whether a target of one/two may hash to that value (see sp_hash2). */
+    char one_seen[256], two_seen[256];
     ll_strmap plain_words;
     char **plain_list;
-    uint64_t *plain_sig; /* sp_signature() of every word of plain_list, or NULL */
+    /* Characters that every word of plain_list (sorted) shares with the one
+     * before it; NULL = unknown. */
+    uint8_t *plain_lcp;
     size_t n_plain, cap_plain;
     ll_language *lang;
 };
@@ -170,6 +175,8 @@ static int sp_add_eq(ll_speller *sp, uint32_t from, uint32_t to) {
     return 0;
 }
 
+static uint8_t sp_hash2(uint32_t a, uint32_t b) { return (uint8_t)(a * 31 + b); }
+
 static int sp_add_one(ll_speller *sp, uint32_t target, const char *stripped, int sa, int ea) {
     int klen = 0;
     uint32_t *key = sp_cps_from_utf8(stripped, &klen);
@@ -186,6 +193,7 @@ static int sp_add_one(ll_speller *sp, uint32_t target, const char *stripped, int
     }
     sp_any_one *p = &sp->one[sp->n_one++];
     p->target = target;
+    sp->one_seen[sp_hash2(0, target)] = 1;
     p->key = key;
     p->key_len = klen;
     p->start_anchor = sa;
@@ -210,6 +218,7 @@ static int sp_add_two(ll_speller *sp, uint32_t t0, uint32_t t1, const char *stri
     sp_any_two *p = &sp->two[sp->n_two++];
     p->target[0] = t0;
     p->target[1] = t1;
+    sp->two_seen[sp_hash2(t0, t1)] = 1;
     p->key = key;
     p->key_len = klen;
     p->start_anchor = sa;
@@ -460,12 +469,16 @@ static int sp_load_metadata(ll_speller *sp, const char *info_path, char *err, si
     return 0;
 }
 
+static void sp_folds_init(void);
+static once_flag sp_folds_once = ONCE_FLAG_INIT;
+
 ll_speller *ll_speller_new(const char *dict_path, const char *info_path, char *err, size_t errsz) {
     ll_speller *sp = (ll_speller *)calloc(1, sizeof(ll_speller));
     if (!sp) {
         ll_set_error(err, errsz, "out of memory");
         return NULL;
     }
+    call_once(&sp_folds_once, sp_folds_init);
     ll_strmap_init(&sp->plain_words);
     sp->separator = '_';
     /* Morfologik DictionaryMetadata defaults: all boolean speller flags are true
@@ -505,7 +518,7 @@ void ll_speller_free(ll_speller *sp) {
     ll_strmap_free(&sp->plain_words, NULL);
     for (size_t i = 0; i < sp->n_plain; i++) free(sp->plain_list[i]);
     free(sp->plain_list);
-    free(sp->plain_sig);
+    free(sp->plain_lcp);
     free(sp);
 }
 
@@ -535,46 +548,22 @@ static int sp_plain_cmp(const void *a, const void *b) {
     return strcmp(sa, sb);
 }
 
-static uint32_t sp_nfd_base(uint32_t cp);
+static int sp_cps_into(const char *s, uint32_t *out, int max);
 
-/* The set of letters of a word, as 58 bits, and its length in the other 6. An
- * edit changes at most two letters of the set, which rules out most words
- * without computing their distance. Letters that sp_are_equal() may consider
- * equal (case, diacritics) share a bit. */
-#define SP_SIG_LETTERS ((UINT64_C(1) << 58) - 1)
-static uint64_t sp_signature(const char *word) {
-    uint64_t sig = 0;
-    unsigned len = 0;
-    while (*word) {
-        uint32_t cp = 0;
-        size_t k = ll_utf8_decode(word, &cp);
-        if (k == 0) break;
-        if (cp >= 128) cp = sp_nfd_base(cp);
-        cp = cp < 128 ? (uint32_t)tolower((int)cp) : (uint32_t)utf8proc_tolower((utf8proc_int32_t)cp);
-        sig |= UINT64_C(1) << (cp % 58);
-        len++;
-        word += k;
-    }
-    return sig | (uint64_t)(len < 63 ? len : 63) << 58;
-}
-
-static int sp_may_be_similar(uint64_t a, uint64_t b, int distance) {
-    int la = (int)(a >> 58), lb = (int)(b >> 58);
-    if (la < 63 && lb < 63 && (la - lb > distance || lb - la > distance)) return 0;
-    uint64_t diff = (a ^ b) & SP_SIG_LETTERS;
-    for (int left = 2 * distance; diff; diff &= diff - 1)
-        if (left-- == 0) return 0;
-    return 1;
+static uint8_t sp_common_prefix(const char *a, const char *b) {
+    uint32_t x[SP_MAX_WORD_LENGTH], y[SP_MAX_WORD_LENGTH];
+    int nx = sp_cps_into(a, x, SP_MAX_WORD_LENGTH), ny = sp_cps_into(b, y, SP_MAX_WORD_LENGTH), n = 0;
+    while (n < nx && n < ny && x[n] == y[n]) n++;
+    return (uint8_t)n;
 }
 
 static void sp_plain_sort(ll_speller *sp) {
     if (!sp) return;
     if (sp->n_plain > 1) qsort(sp->plain_list, sp->n_plain, sizeof(char *), sp_plain_cmp);
-    free(sp->plain_sig);
-    sp->plain_sig = NULL;
-    if (sp->n_eq > 0 || sp->n_plain == 0) return; /* pairs of equal characters would need a bit too */
-    sp->plain_sig = (uint64_t *)malloc(sp->n_plain * sizeof(uint64_t));
-    for (size_t i = 0; sp->plain_sig && i < sp->n_plain; i++) sp->plain_sig[i] = sp_signature(sp->plain_list[i]);
+    free(sp->plain_lcp);
+    sp->plain_lcp = sp->n_plain ? (uint8_t *)calloc(sp->n_plain, 1) : NULL;
+    for (size_t i = 1; sp->plain_lcp && i < sp->n_plain; i++)
+        sp->plain_lcp[i] = sp_common_prefix(sp->plain_list[i - 1], sp->plain_list[i]);
 }
 
 int ll_speller_add_plain_word(ll_speller *sp, const char *word) {
@@ -591,8 +580,11 @@ int ll_speller_remove_plain_word(ll_speller *sp, const char *word) {
             free(sp->plain_list[i]);
             memmove(&sp->plain_list[i], &sp->plain_list[i + 1],
                     (sp->n_plain - i - 1) * sizeof(char *));
-            if (sp->plain_sig)
-                memmove(&sp->plain_sig[i], &sp->plain_sig[i + 1], (sp->n_plain - i - 1) * sizeof(uint64_t));
+            uint8_t *lcp = sp->plain_lcp;
+            if (lcp) {
+                if (i + 1 < sp->n_plain && lcp[i] < lcp[i + 1]) lcp[i + 1] = lcp[i];
+                memmove(&lcp[i], &lcp[i + 1], sp->n_plain - i - 1);
+            }
             sp->n_plain--;
             break;
         }
@@ -916,25 +908,75 @@ static uint32_t sp_nfd_base(uint32_t cp) {
     return cp;
 }
 
+/* What sp_are_equal() needs to know about a character. */
+typedef struct {
+    uint32_t base;  /* without diacritics */
+    uint32_t lower; /* base in lowercase */
+    char is_letter, is_lower; /* of base */
+} sp_fold;
+
+#define SP_N_FOLDS 0x250 /* Latin */
+static sp_fold sp_folds[SP_N_FOLDS];
+
+static sp_fold sp_fold_of(uint32_t cp) {
+    sp_fold f;
+    f.base = sp_nfd_base(cp);
+    f.lower = (uint32_t)utf8proc_tolower((utf8proc_int32_t)f.base);
+    f.is_letter = (char)sp_is_letter_cp(f.base);
+    f.is_lower = (char)sp_is_lower_cp(f.base);
+    return f;
+}
+
+static void sp_folds_init(void) {
+    for (uint32_t cp = 0; cp < SP_N_FOLDS; cp++) sp_folds[cp] = sp_fold_of(cp);
+}
+
 static int sp_are_equal(const ll_speller *sp, uint32_t x, uint32_t y) {
     if (x == y) return 1;
     for (size_t i = 0; i < sp->n_eq; i++)
         if (sp->eq[i].from == x && sp->eq[i].to == y) return 1;
-    if (sp->ignore_diacritics) {
-        uint32_t xb = sp_nfd_base(x);
-        uint32_t yb = sp_nfd_base(y);
-        if (xb == yb) return 1;
-        if (sp->convert_case && sp_is_letter_cp(xb)) {
-            int xl = sp_is_lower_cp(xb);
-            int yl = sp_is_lower_cp(yb);
-            if (xl != yl) {
-                return utf8proc_tolower((utf8proc_int32_t)xb) == utf8proc_tolower((utf8proc_int32_t)yb);
-            }
-        }
-        return 0;
-    }
-    return 0;
+    if (!sp->ignore_diacritics) return 0;
+    sp_fold a = x < SP_N_FOLDS ? sp_folds[x] : sp_fold_of(x);
+    sp_fold b = y < SP_N_FOLDS ? sp_folds[y] : sp_fold_of(y);
+    if (a.base == b.base) return 1;
+    return sp->convert_case && a.is_letter && a.is_lower != b.is_lower && a.lower == b.lower;
 }
+
+/* Which characters of a word equal (sp_are_equal) a given one, remembered for
+ * the last characters asked for: a search compares the same few many times. */
+#define SP_EQ_SLOTS 128
+typedef struct {
+    const ll_speller *sp;
+    const uint32_t *word;
+    int word_len;
+    struct {
+        uint32_t cp;
+        int set;
+        uint64_t mask[2]; /* bit i: character i of the word */
+    } slots[SP_EQ_SLOTS];
+} sp_eq_cache;
+
+static void sp_eq_cache_init(sp_eq_cache *c, const ll_speller *sp, const uint32_t *word, int word_len) {
+    memset(c, 0, sizeof(*c));
+    c->sp = sp;
+    c->word = word;
+    c->word_len = word_len;
+}
+
+static const uint64_t *sp_eq_mask(sp_eq_cache *c, uint32_t cp) {
+    size_t k = cp % SP_EQ_SLOTS;
+    uint64_t *mask = c->slots[k].mask;
+    if (!c->slots[k].set || c->slots[k].cp != cp) {
+        c->slots[k].set = 1;
+        c->slots[k].cp = cp;
+        mask[0] = mask[1] = 0;
+        for (int i = 0; i < c->word_len; i++)
+            if (sp_are_equal(c->sp, c->word[i], cp)) mask[i >> 6] |= UINT64_C(1) << (i & 63);
+    }
+    return mask;
+}
+
+static int sp_mask_has(const uint64_t *mask, int i) { return (int)(mask[i >> 6] >> (i & 63) & 1); }
 
 typedef struct {
     char *word;
@@ -982,11 +1024,13 @@ typedef struct {
     int word_len;
     uint32_t cand[SP_MAX_WORD_LENGTH];
     int effect_ed;
+    sp_eq_cache eq;
 } sp_search;
 
-static int sp_ed(sp_search *s, int i, int j, int word_index, int cand_index) {
+/* equal: sp_eq_mask() of s->cand[cand_index]. */
+static int sp_ed(sp_search *s, const uint64_t *equal, int i, int j, int word_index, int cand_index) {
     int result;
-    if (sp_are_equal(s->sp, s->word[word_index], s->cand[cand_index])) {
+    if (sp_mask_has(equal, word_index)) {
         result = sp_hm_get(&s->hm, i, j);
     } else if (word_index > 0 && cand_index > 0 &&
                s->word[word_index] == s->cand[cand_index - 1] &&
@@ -1005,7 +1049,7 @@ static int sp_ed(sp_search *s, int i, int j, int word_index, int cand_index) {
     return result;
 }
 
-static int sp_cuted(sp_search *s, int depth, int word_index, int cand_index) {
+static int sp_cuted(sp_search *s, const uint64_t *equal, int depth, int word_index, int cand_index) {
     int l = depth - s->effect_ed;
     if (l < 0) l = 0;
     int u1 = s->word_len - 1 - (word_index - depth);
@@ -1014,7 +1058,7 @@ static int sp_cuted(sp_search *s, int depth, int word_index, int cand_index) {
     int min_ed = s->effect_ed + 1;
     int wi = word_index + l - depth;
     for (int i = l; i <= u; i++, wi++) {
-        int d = sp_ed(s, i, depth, wi, cand_index);
+        int d = sp_ed(s, equal, i, depth, wi, cand_index);
         if (d < min_ed) min_ed = d;
     }
     return min_ed;
@@ -1022,6 +1066,7 @@ static int sp_cuted(sp_search *s, int depth, int word_index, int cand_index) {
 
 static int sp_match_any_to_one(sp_search *s, int word_index, int cand_index) {
     uint32_t target = s->cand[cand_index];
+    if (!s->sp->one_seen[sp_hash2(0, target)]) return 0;
     for (size_t p = 0; p < s->sp->n_one; p++) {
         const sp_any_one *pat = &s->sp->one[p];
         if (pat->target != target) continue;
@@ -1042,6 +1087,7 @@ static int sp_match_any_to_two(sp_search *s, int word_index, int cand_index) {
     if (cand_index <= 0 || cand_index >= SP_MAX_WORD_LENGTH || word_index <= 0) return 0;
     uint32_t two0 = s->cand[cand_index - 1];
     uint32_t two1 = s->cand[cand_index];
+    if (!s->sp->two_seen[sp_hash2(two0, two1)]) return 0;
     for (size_t p = 0; p < s->sp->n_two; p++) {
         const sp_any_two *pat = &s->sp->two[p];
         if (pat->target[0] != two0 || pat->target[1] != two1) continue;
@@ -1155,10 +1201,11 @@ static void sp_find_repl(sp_search *s, int depth, size_t node, const uint8_t *pr
                              word_index + length_replacement, cand_index + 1);
             }
         }
-        int cutv = sp_cuted(s, depth, word_index, cand_index);
+        const uint64_t *equal = sp_eq_mask(&s->eq, cp);
+        int cutv = sp_cuted(s, equal, depth, word_index, cand_index);
         if (cutv <= s->effect_ed) {
             if (sp_is_end_of_candidate(s, arc, word_index)) {
-                int dist = sp_ed(s, s->word_len - 1 - (word_index - depth), depth, s->word_len - 1,
+                int dist = sp_ed(s, equal, s->word_len - 1 - (word_index - depth), depth, s->word_len - 1,
                                  cand_index);
                 if (dist <= s->effect_ed) {
                     char *w = sp_cps_to_utf8(s->cand, cand_index + 1);
@@ -1328,6 +1375,7 @@ int ll_speller_find_similar(const ll_speller *sp, const char *word_in, ll_strvec
             memcpy(s.word, wps, (size_t)wlen * sizeof(uint32_t));
             free(wps);
             s.effect_ed = wlen <= SP_EDIT_DISTANCE ? wlen - 1 : SP_EDIT_DISTANCE;
+            sp_eq_cache_init(&s.eq, sp, s.word, s.word_len);
             sp_find_repl(&s, 0, ll_fsa_root(&sp->fsa), NULL, 0, 0, 0);
         }
         ll_strvec_free(&words_to_check);
@@ -1403,40 +1451,60 @@ static int sp_cps_into(const char *s, uint32_t *out, int max) {
     return n;
 }
 
-static int sp_damerau_dist(const ll_speller *sp, const uint32_t *a, int na,
-                           const uint32_t *b, int nb, int maxd, int *d) {
-    if (na <= 0) return nb;
-    if (nb <= 0) return na;
-    if (na - nb > maxd || nb - na > maxd) return maxd + 1;
-    int cols = nb + 2;
-    int max = na + nb;
-    d[0] = max;
-    for (int i = 0; i <= na; i++) {
-        d[(i + 1) * cols + 1] = i;
-        d[(i + 1) * cols + 0] = max;
-    }
-    for (int j = 0; j <= nb; j++) {
-        d[1 * cols + (j + 1)] = j;
-        d[0 * cols + (j + 1)] = max;
-    }
-    for (int i = 1; i <= na; i++) {
-        for (int j = 1; j <= nb; j++) {
-            int cost = sp_are_equal(sp, a[i - 1], b[j - 1]) ? 0 : 1;
-            int v = d[i * cols + j] + cost;
-            int v2 = d[(i + 1) * cols + j] + 1;
-            if (v2 < v) v = v2;
-            v2 = d[i * cols + (j + 1)] + 1;
-            if (v2 < v) v = v2;
-            if (i > 1 && j > 1 &&
-                a[i - 1] == b[j - 2] &&
-                a[i - 2] == b[j - 1]) {
-                v2 = d[(i - 1) * cols + (j - 1)] + 1;
-                if (v2 < v) v = v2;
+/* Adds the words of plain_list whose Damerau-Levenshtein distance to word is at
+ * most maxd, in list order. The list is walked like a trie: the rows of the
+ * distance table for the prefix shared with the previous word are kept, and
+ * all the words that start with a prefix that is already too far are skipped.
+ * That is certain after two rows above maxd, since a transposition goes back
+ * two rows. Only the diagonal band where a value can be <= maxd is computed. */
+static void sp_search_plain(const ll_speller *sp, const uint32_t *word, int wlen, int maxd,
+                            sp_cand_vec *cands) {
+    enum { ROWS = SP_MAX_WORD_LENGTH + 1 };
+    const int far = maxd + 1;
+    int (*d)[SP_MAX_WORD_LENGTH + 2] = malloc(ROWS * sizeof(*d));
+    if (!d) return;
+    sp_eq_cache eq;
+    sp_eq_cache_init(&eq, sp, word, wlen);
+    uint32_t path[SP_MAX_WORD_LENGTH], cps[SP_MAX_WORD_LENGTH];
+    char too_far[ROWS] = {0};
+    int n_rows = 0;             /* rows 1..n_rows are those of path */
+    int common = 0;             /* characters shared by path and the current word */
+    int dead = ROWS;            /* length of the prefix of path that is too far */
+    for (int i = 0; i <= wlen; i++) d[0][i] = i;
+    for (size_t pi = 0; pi < sp->n_plain; pi++) {
+        int lcp = sp->plain_lcp ? sp->plain_lcp[pi] : 0;
+        if (lcp < common) common = lcp;
+        if (common >= dead) continue;
+        int plen = sp_cps_into(sp->plain_list[pi], cps, SP_MAX_WORD_LENGTH);
+        if (plen <= 0 || plen >= SP_MAX_WORD_LENGTH) continue;
+        if (common < n_rows) n_rows = common;
+        dead = ROWS;
+        for (int r = n_rows + 1; r <= plen && dead == ROWS; r++) {
+            uint32_t cp = cps[r - 1];
+            path[r - 1] = cp;
+            const uint64_t *mask = sp_eq_mask(&eq, cp);
+            int lo = r - maxd > 1 ? r - maxd : 1, hi = r + maxd < wlen ? r + maxd : wlen;
+            int best = d[r][0] = r < far ? r : far;
+            if (lo > 1 && lo <= wlen + 1) d[r][lo - 1] = far;
+            for (int i = lo; i <= hi; i++) {
+                int v = d[r - 1][i - 1] + !sp_mask_has(mask, i - 1);
+                if (d[r - 1][i] + 1 < v) v = d[r - 1][i] + 1;
+                if (d[r][i - 1] + 1 < v) v = d[r][i - 1] + 1;
+                if (i > 1 && r > 1 && word[i - 1] == path[r - 2] && word[i - 2] == cp && d[r - 2][i - 2] + 1 < v)
+                    v = d[r - 2][i - 2] + 1;
+                d[r][i] = v < far ? v : far;
+                if (v < best) best = v;
             }
-            d[(i + 1) * cols + (j + 1)] = v;
+            if (hi < wlen) d[r][hi + 1] = far;
+            too_far[r] = best > maxd;
+            n_rows = r;
+            if (too_far[r] && too_far[r - 1]) dead = r;
         }
+        common = SP_MAX_WORD_LENGTH;
+        if (dead == ROWS && plen - wlen <= maxd && wlen - plen <= maxd && d[plen][wlen] <= maxd)
+            sp_add_candidate(sp, cands, sp->plain_list[pi], d[plen][wlen]);
     }
-    return d[(na + 1) * cols + (nb + 1)];
+    free(d);
 }
 
 static void sp_collect_binary_suggestions(const ll_speller *sp, const char *word_in,
@@ -1494,6 +1562,7 @@ static void sp_collect_binary_suggestions(const ll_speller *sp, const char *word
             memcpy(s.word, wps, (size_t)wlen * sizeof(uint32_t));
             free(wps);
             s.effect_ed = wlen <= distance ? wlen - 1 : distance;
+            sp_eq_cache_init(&s.eq, sp, s.word, s.word_len);
             sp_find_repl(&s, 0, ll_fsa_root(&sp->fsa), NULL, 0, 0, 0);
             sp_hm_free(&s.hm);
         }
@@ -1538,15 +1607,8 @@ static void sp_collect_plain_suggestions(const ll_speller *sp, const char *word_
     } else {
         ll_strvec_push(&words_to_check, word);
     }
-    int dp_size = (SP_MAX_WORD_LENGTH + 2) * (SP_MAX_WORD_LENGTH + 2);
-    int *dp = (int *)malloc((size_t)dp_size * sizeof(int));
-    if (!dp) {
-        ll_strvec_free(&words_to_check);
-        return;
-    }
     int idx_limit = 1;
     uint32_t wps[SP_MAX_WORD_LENGTH];
-    uint32_t cps[SP_MAX_WORD_LENGTH];
     for (size_t wi = 0; wi < words_to_check.n; wi++) {
         idx_limit++;
         if (idx_limit > SP_UPPER_SEARCH_LIMIT) break;
@@ -1554,18 +1616,8 @@ static void sp_collect_plain_suggestions(const ll_speller *sp, const char *word_
         if (wlen <= 0) continue;
         if (wlen < SP_MIN_WORD_LENGTH && idx_limit > 2) break;
         int effect_ed = wlen <= distance ? wlen - 1 : distance;
-        uint64_t sig = sp->plain_sig ? sp_signature(words_to_check.items[wi]) : 0;
-        for (size_t pi = 0; pi < sp->n_plain; pi++) {
-            if (sp->plain_sig && !sp_may_be_similar(sig, sp->plain_sig[pi], effect_ed)) continue;
-            const char *pw = sp->plain_list[pi];
-            int plen = sp_cps_into(pw, cps, SP_MAX_WORD_LENGTH);
-            if (plen <= 0 || plen >= SP_MAX_WORD_LENGTH) continue;
-            if (plen - wlen > effect_ed || wlen - plen > effect_ed) continue;
-            int dist = sp_damerau_dist(sp, wps, wlen, cps, plen, effect_ed, dp);
-            if (dist <= effect_ed) sp_add_candidate(sp, cands, pw, dist);
-        }
+        sp_search_plain(sp, wps, wlen, effect_ed, cands);
     }
-    free(dp);
     ll_strvec_free(&words_to_check);
 }
 

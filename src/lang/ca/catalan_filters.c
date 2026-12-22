@@ -415,12 +415,7 @@ static int is_misspelled(ll_language *lang, const char *text) {
     if (ll_analyze_text_internal(&none, lang, text, &sv, err, sizeof(err)) == 0 && sv.n) {
         ll_sentence *s = &sv.items[0];
         for (size_t i = 0; i < s->n_tokens && !bad; i++) bad = ll_ca_has_chunk(&s->tokens[i], "_incorrect_verb_");
-        if (!bad) {
-            ll_rule_match_vec found = {0};
-            ll_spelling_match_sentence(lang, s->tokens, s->n_tokens, text, &found);
-            bad = found.n > 0;
-            ll_rule_match_vec_free(&found);
-        }
+        if (!bad) bad = ll_spelling_has_match(lang, s->tokens, s->n_tokens, text);
     }
     ll_sentence_vec_free(&sv);
     return bad;

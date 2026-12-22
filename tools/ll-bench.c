@@ -37,6 +37,11 @@ static const char *default_text(const char *lang) {
     if (strcmp(lang, "en") == 0)
         return "This is a longer paragraph with several common grammatical mistakes and spelling errors. "
                "The quick brown fox jumps over the lazy dog, but the dog don't care.";
+    if (strcmp(lang, "fr") == 0)
+        return "Les participants qui sont venu à la réunion était très content des résultat, "
+               "et ils ont décidé de continuer le projet malgres les difficultés.";
+    if (strcmp(lang, "ro") == 0)
+        return "Participanții care au venit la ședință au fost mulțumiți , dar proectul continuă.";
     if (strcmp(lang, "gl") == 0)
         return "Os can está no prado e os nenos xogaban contentos.";
     if (strcmp(lang, "it") == 0)
