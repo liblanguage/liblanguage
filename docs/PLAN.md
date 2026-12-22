@@ -419,3 +419,6 @@ Acceptance criteria:
   - `ll_engine_get_speller()` also works for `gl` and `da`, with the same word lists and suggestions as their spelling rule. `ll_language_has_speller()` tells if a language has a speller without loading it.
   - Fixed: without `libhunspell` the German speller accepted every word; now there is none (`LL_ERROR_NOT_SUPPORTED`). Words added to the German speller were still reported.
   - Fixed: the copies of the Hunspell dictionaries that a `language.llpack` needs stayed in the temporary directory if the program ended without freeing the engine. They are deleted as soon as Hunspell has read them.
+
+- **2026-12-22 — Version 0.4.0 (ABI 1).**
+  - The public speller of Galician and Danish, `ll_language_has_speller()` and the fixes of the German speller. Same data snapshot and pack format as 0.3.0.
