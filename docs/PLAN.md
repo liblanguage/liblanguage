@@ -412,4 +412,5 @@ Acceptance criteria:
 
 - **2026-12-22 — Version 0.3.0 (ABI 1).**
   - Asturian, Breton, Portuguese, German and Catalan, faster spelling suggestions and the fixes of the comparison with LanguageTool 6.8. Needs the data snapshot `data-2026.12.1-lt68`.
+  - `ll_engine_load_language()` returns `LL_ERROR_NOT_FOUND` instead of `LL_ERROR_LOAD_FAILED` when a language has no data, `ll_language_is_installed()` checks it without loading, and the compiled-in data directories can hold a `language.llpack` too.
   - The tags `v0.2.1` and `v0.2.2` still reported version 0.2.0; the release workflow now stops if the version and the tag differ.

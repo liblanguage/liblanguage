@@ -2114,6 +2114,7 @@ static void test_pack_roundtrip(void) {
                         if (ce) {
                             CHECK(ll_engine_load_language(ce, "gl", bad_path) == LL_ERROR_LOAD_FAILED,
                                   "corrupt bundle rejected");
+                            CHECK(ll_language_is_installed("gl", bad_path) == 1, "corrupt bundle is installed");
                             ll_engine_free(ce);
                         }
                     }
@@ -3920,9 +3921,18 @@ static void test_public_api(void) {
           "load_language unsupported");
     CHECK(ll_last_error() != NULL && strstr(ll_last_error(), "unsupported") != NULL,
           "unsupported language error message");
-    CHECK(ll_engine_load_language(e, "es", "/nonexistent/liblanguage-data") == LL_ERROR_LOAD_FAILED,
+    CHECK(ll_engine_load_language(e, "es", "/nonexistent/liblanguage-data") == LL_ERROR_NOT_FOUND,
           "load_language bad data dir");
-    CHECK(ll_last_error() != NULL && ll_last_error()[0] != '\0', "load failure message");
+    CHECK(ll_last_error() != NULL && strstr(ll_last_error(), "for es is not installed in /nonexistent/") != NULL,
+          "load failure message");
+    CHECK(ll_language_is_installed("es", "/nonexistent/liblanguage-data") == 0 &&
+              strstr(ll_last_error(), "not installed") != NULL,
+          "is_installed without data");
+    CHECK(ll_language_is_installed("xx", NULL) == 0 && strstr(ll_last_error(), "unsupported") != NULL,
+          "is_installed unsupported");
+    CHECK(ll_language_is_installed(NULL, NULL) == 0, "is_installed NULL code");
+    CHECK(ll_language_is_installed("es", NULL) == 1 && ll_last_error() == NULL, "is_installed es");
+    CHECK(ll_language_is_installed("ca-ES-valencia", NULL) == 1, "is_installed variant");
     CHECK(ll_engine_load_language(e, "es", NULL) == LL_OK, "load_language succeeds after failure");
     CHECK(ll_last_error() == NULL, "error cleared after successful load");
 

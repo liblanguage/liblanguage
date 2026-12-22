@@ -236,11 +236,30 @@ class TestLibLanguage(unittest.TestCase):
                 results = list(pool.map(run, jobs))
             self.assertTrue(all(results))
 
+    def test_missing_and_damaged_data(self):
+        with tempfile.TemporaryDirectory() as root, Engine(data_root=root) as engine:
+            os.mkdir(os.path.join(root, "it"))  # empty directory
+            for code in ("pt-BR", "it"):
+                self.assertFalse(engine.is_installed(code))
+                with self.assertRaises(LanguageError) as cm:
+                    engine.load_language(code)
+                self.assertEqual(cm.exception.status, -11)  # LL_ERROR_NOT_FOUND
+                self.assertIn(os.path.join(root, code[:2]), str(cm.exception))
+            for content in (b"LLBD", b"<html>", b""):
+                with open(os.path.join(root, "it", "language.llpack"), "wb") as handle:
+                    handle.write(content)
+                self.assertTrue(engine.is_installed("it"))
+                with self.assertRaises(LanguageError) as cm:
+                    engine.load_language("it")
+                self.assertEqual(cm.exception.status, -5)  # LL_ERROR_LOAD_FAILED
+                self.assertIn("language.llpack", str(cm.exception))
+
     def test_errors(self):
         with Engine() as engine:
             with self.assertRaises(LanguageError) as cm:
                 engine.load_language("xx")
             self.assertEqual(cm.exception.status, -3)  # LL_ERROR_UNSUPPORTED_LANGUAGE
+            self.assertFalse(engine.is_installed("xx"))
             with self.assertRaises(LanguageError) as cm:
                 engine.check("Hola.", "es")
             self.assertEqual(cm.exception.status, -4)  # LL_ERROR_LANGUAGE_NOT_LOADED

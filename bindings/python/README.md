@@ -83,7 +83,9 @@ $ python3 -m pip install --no-deps ./bindings/python
   Pass `data_dir` to `load_language()`, or set `Engine(data_root=...)` /
   `LIBLANGUAGE_DATA_ROOT` to resolve `<data_root>/<lang_code>`. With neither,
   the compiled-in `LL_DATA_DIR` / `LL_DATA_ROOT` defaults are used (normally
-  into the fetched `data/` tree).
+  into the fetched `data/` tree). `Engine.is_installed(code)` tells whether the
+  data of a language is there; loading a language without data raises
+  `LanguageError` with `status == -11`.
 
 ## Tests
 

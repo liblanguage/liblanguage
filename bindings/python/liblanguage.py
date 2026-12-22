@@ -60,7 +60,8 @@ class LanguageError(RuntimeError):
     """Raised when liblanguage reports an error or cannot be loaded.
 
     ``status`` is the negative C status code from the last call, when available
-    (for example ``-3`` for an unsupported language).
+    (for example ``-3`` for an unsupported language and ``-11`` for a language
+    whose data is not installed).
     """
 
     def __init__(self, message: str, status: int | None = None) -> None:
@@ -453,6 +454,8 @@ def _load_library(library_path: str | os.PathLike[str] | None = None) -> ctypes.
     ]
     lib.ll_check.argtypes = check_args
     lib.ll_check.restype = ctypes.c_int
+    lib.ll_language_is_installed.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    lib.ll_language_is_installed.restype = ctypes.c_int
     lib.ll_check_sentence.argtypes = check_args
     lib.ll_check_sentence.restype = ctypes.c_int
     lib.ll_check_options_init.argtypes = [ctypes.POINTER(_LlCheckOptions)]
@@ -760,6 +763,27 @@ class Engine:
             raise LanguageError("engine is closed")
         return self._engine
 
+    def _data_path(self, lang_code: str, data_dir: str | os.PathLike[str] | None) -> bytes | None:
+        """Return the data path to give to the C library (None: compiled-in)."""
+        if data_dir is not None:
+            path = os.fspath(data_dir)
+        elif self._data_root is not None:
+            path = os.path.join(self._data_root, lang_code)
+            if not os.path.isdir(path):
+                path = os.path.join(self._data_root, lang_code.split("-", 1)[0])
+        else:
+            return None
+        return _encode_cstr(path, "data_dir")
+
+    def is_installed(self, lang_code: str, data_dir: str | os.PathLike[str] | None = None) -> bool:
+        """Return whether there is data for ``lang_code``, without loading it.
+
+        ``data_dir`` and ``data_root`` work as in :meth:`load_language`.
+        """
+        self._require_open()
+        code = _encode_cstr(lang_code, "lang_code")
+        return bool(self._lib.ll_language_is_installed(code, self._data_path(lang_code, data_dir)))
+
     def load_language(self, lang_code: str, data_dir: str | os.PathLike[str] | None = None) -> "Engine":
         """Load a language pack (``"es"``, ``"gl"``, ``"it"``, ``"da"``, ``"sk"``,
         ``"ro"``, ``"fr"``, ``"ast"``, ``"br"``, ``"pt"``, ``"de"``, ``"ca"``, ``"en"`` or a regional
@@ -773,19 +797,7 @@ class Engine:
         """
         engine = self._require_open()
         code = _encode_cstr(lang_code, "lang_code")
-        if data_dir is None and self._data_root is not None:
-            path = os.path.join(self._data_root, lang_code)
-            if not os.path.isdir(path) and "-" in lang_code:
-                base = lang_code.split("-", 1)[0]
-                base_path = os.path.join(self._data_root, base)
-                if os.path.isdir(base_path):
-                    path = base_path
-        elif data_dir is not None:
-            path = os.fspath(data_dir)
-        else:
-            path = None
-        path_bytes = _encode_cstr(path, "data_dir") if path is not None else None
-        rc = self._lib.ll_engine_load_language(engine, code, path_bytes)
+        rc = self._lib.ll_engine_load_language(engine, code, self._data_path(lang_code, data_dir))
         if rc != 0:
             raise LanguageError(
                 f"failed to load language {lang_code!r}: {_last_error(self._lib)}", rc

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static _Thread_local char ll_errbuf[1024];
 
@@ -278,6 +279,72 @@ static void language_collect_diagnostics(ll_language *lang) {
     }
 }
 
+static int is_regular_file(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG;
+}
+
+static char *path_in_dir(const char *dir, const char *name) {
+    size_t n = strlen(dir) + strlen(name) + 2;
+    char *path = (char *)malloc(n);
+    if (path) snprintf(path, n, "%s/%s", dir, name);
+    return path;
+}
+
+static int file_in_dir(const char *dir, const char *name) {
+    char *path = path_in_dir(dir, name);
+    int found = path && is_regular_file(path);
+    free(path);
+    return found;
+}
+
+/* The directory or bundle file to load: data_dir, or the compiled-in directory
+ * of the language (regional variants share the one of the base language). */
+static char *language_data_path(const char *lang_code, const char *data_dir) {
+    if (data_dir && *data_dir) return strdup(data_dir);
+    size_t n = strcspn(lang_code, "-");
+    if (n == 2 && memcmp(lang_code, "es", 2) == 0) return strdup(LL_DEFAULT_DATA_DIR);
+    char base[16];
+    snprintf(base, sizeof(base), "%.*s", (int)n, lang_code);
+    return path_in_dir(LL_DEFAULT_DATA_ROOT, base);
+}
+
+static int has_loose_data(const char *path) {
+    return file_in_dir(path, "grammar.pack") || file_in_dir(path, "grammar.xml");
+}
+
+static int has_language_data(const char *path) {
+    return is_regular_file(path) || file_in_dir(path, "language.llpack") || has_loose_data(path);
+}
+
+static void set_not_installed_error(const char *lang_code, const char *path) {
+    set_last_error("language data for %s is not installed in %s", lang_code, path);
+}
+
+int ll_language_is_installed(const char *lang_code, const char *data_dir) {
+    clear_last_error();
+    if (!lang_code) {
+        set_last_error("invalid argument");
+        return 0;
+    }
+    if (!find_loader(lang_code)) {
+        set_last_error("unsupported language: %s", lang_code);
+        return 0;
+    }
+    char *path = language_data_path(lang_code, data_dir);
+    if (!path) {
+        set_last_error("out of memory");
+        return 0;
+    }
+    int installed = has_language_data(path);
+    if (!installed) set_not_installed_error(lang_code, path);
+    free(path);
+    return installed;
+}
+
+static int load_language_from(ll_engine *engine, const ll_language_loader *loader, const char *lang_code,
+                              const char *data_dir);
+
 int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char *data_dir) {
     clear_last_error();
     if (!engine || !lang_code) {
@@ -289,55 +356,44 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
         set_last_error("unsupported language: %s", lang_code);
         return LL_ERROR_UNSUPPORTED_LANGUAGE;
     }
-    char err[512] = {0};
-    ll_bundle *bundle = NULL;
-    char *bundle_root = NULL;
-    if (data_dir && *data_dir) {
-        const char *bundle_file = NULL;
-        if (ll_bundle_is_file(data_dir)) {
-            bundle_file = data_dir;
-        } else {
-            size_t dl = strlen(data_dir);
-            char *cand = (char *)malloc(dl + 20);
-            if (cand) {
-                sprintf(cand, "%s/language.llpack", data_dir);
-                if (ll_bundle_is_file(cand)) bundle_file = cand;
-            }
-            if (bundle_file) {
-                if (ll_bundle_open(bundle_file, &bundle, err, sizeof(err)) != 0) {
-                    set_last_error("failed to open language bundle %s: %s", bundle_file,
-                                   err[0] ? err : "unknown error");
-                    free(cand);
-                    return LL_ERROR_LOAD_FAILED;
-                }
-                bundle_root = strdup(data_dir);
-                free(cand);
-            } else {
-                free(cand);
-            }
-        }
-        if (bundle_file == data_dir) {
-            if (ll_bundle_open(bundle_file, &bundle, err, sizeof(err)) != 0) {
-                set_last_error("failed to open language bundle %s: %s", bundle_file,
-                               err[0] ? err : "unknown error");
-                return LL_ERROR_LOAD_FAILED;
-            }
-            bundle_root = strdup(data_dir);
-        }
-    }
-    if (bundle && !bundle_root) {
-        ll_bundle_free(bundle);
+    char *path = language_data_path(lang_code, data_dir);
+    if (!path) {
         set_last_error("out of memory");
         return LL_ERROR_OUT_OF_MEMORY;
     }
-    if (bundle) ll_vfs_push(bundle, bundle_root);
+    int rc = LL_ERROR_NOT_FOUND;
+    if (has_language_data(path))
+        rc = load_language_from(engine, loader, lang_code, path);
+    else
+        set_not_installed_error(lang_code, path);
+    free(path);
+    return rc;
+}
+
+static int load_language_from(ll_engine *engine, const ll_language_loader *loader, const char *lang_code,
+                              const char *data_dir) {
+    char err[512] = {0};
+    ll_bundle *bundle = NULL;
+    /* A damaged language.llpack is an error unless there is loose data. */
+    char *in_dir = path_in_dir(data_dir, "language.llpack");
+    const char *bundle_file = NULL;
+    if (is_regular_file(data_dir))
+        bundle_file = data_dir;
+    else if (in_dir && (ll_bundle_is_file(in_dir) || !has_loose_data(data_dir)))
+        bundle_file = in_dir;
+    if (bundle_file && ll_bundle_open(bundle_file, &bundle, err, sizeof(err)) != 0) {
+        set_last_error("failed to open language bundle %s: %s", bundle_file, err[0] ? err : "unknown error");
+        free(in_dir);
+        return LL_ERROR_LOAD_FAILED;
+    }
+    free(in_dir);
+    if (bundle) ll_vfs_push(bundle, data_dir);
     ll_language lang;
     memset(&lang, 0, sizeof(lang));
     int lrc = loader->load(&lang, data_dir, err, sizeof(err));
     if (lrc != 0) {
         if (bundle) ll_vfs_pop();
         ll_bundle_free(bundle);
-        free(bundle_root);
         set_last_error("failed to load language %s: %s", lang_code,
                        err[0] ? err : "unknown error");
         language_free(&lang);
@@ -359,9 +415,6 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
         init_failed = 1;
     if (bundle) ll_vfs_pop();
     ll_bundle_free(bundle);
-    free(bundle_root);
-    bundle = NULL;
-    bundle_root = NULL;
     if (init_failed) {
         set_last_error("failed to initialize native rules for %s: %s", lang_code,
                        err[0] ? err : "unknown error");

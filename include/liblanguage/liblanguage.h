@@ -252,9 +252,16 @@ LL_API void ll_engine_free(ll_engine *engine);
  * called concurrently with ll_check() or other calls on the same engine.
  *
  * Returns LL_OK on success, LL_ERROR_UNSUPPORTED_LANGUAGE for an unknown code,
- * or LL_ERROR_LOAD_FAILED when the data cannot be loaded. */
+ * LL_ERROR_NOT_FOUND when there is no data for the language in data_dir (it is
+ * not installed), or LL_ERROR_LOAD_FAILED when the data is damaged or
+ * incomplete. */
 LL_API int ll_engine_load_language(ll_engine *engine, const char *lang_code,
                                    const char *data_dir);
+
+/* Returns 1 if there is data for lang_code in data_dir (same meaning as in
+ * ll_engine_load_language()), and 0 if there is none or the code is unknown.
+ * It only looks for the files: loading them can still fail if they are damaged. */
+LL_API int ll_language_is_installed(const char *lang_code, const char *data_dir);
 
 /* Appends user rules/categories from an extra LanguageTool grammar XML file
  * to a loaded language (same format as grammar.xml, without phrases/unifier

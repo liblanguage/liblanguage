@@ -21,13 +21,13 @@ The shared library exports only the public symbols (declared with `LL_API`); int
 | `LL_ERROR_OUT_OF_MEMORY` | -2 | Allocation failure |
 | `LL_ERROR_UNSUPPORTED_LANGUAGE` | -3 | Unknown language code |
 | `LL_ERROR_LANGUAGE_NOT_LOADED` | -4 | Operation used a language not loaded in this engine |
-| `LL_ERROR_LOAD_FAILED` | -5 | Language data could not be loaded |
+| `LL_ERROR_LOAD_FAILED` | -5 | The language data is damaged or incomplete |
 | `LL_ERROR_CHECK_FAILED` | -6 | Analysis failed while checking text |
 | `LL_ERROR_CANCELLED` | -7 | Cancelled through `ll_check_options.cancel` |
 | `LL_ERROR_TEXT_TOO_LARGE` | -8 | Text exceeds `ll_check_options.max_text_bytes` |
 | `LL_ERROR_NOT_SUPPORTED` | -9 | Operation not supported by this language (for example a speller for `gl`) |
 | `LL_ERROR_ABI_MISMATCH` | -10 | `abi_version` does not match `LL_ABI_VERSION` |
-| `LL_ERROR_NOT_FOUND` | -11 | Requested rule was not found |
+| `LL_ERROR_NOT_FOUND` | -11 | The requested rule was not found, or there is no data for the language (it is not installed) |
 
 `ll_status_name(status)` returns a static English name for each code (including `"cancelled"`, `"text too large"`, `"not supported"`, `"ABI mismatch"`, `"not found"`), never NULL.
 
@@ -45,7 +45,8 @@ The shared library exports only the public symbols (declared with `LL_API`); int
 
 Opaque handle created by `ll_engine_new()` and freed by `ll_engine_free()`. It holds loaded, read-only language data.
 
-- `ll_engine_load_language(engine, code, data_dir)` loads a language pack (`"es"`, `"gl"`, `"it"`, `"da"`, `"sk"`, `"ro"`, `"en"`, `"fr"`, `"ast"`, `"br"`, `"pt"`, `"de"`, `"ca"` or a regional variant). `data_dir` is copied and may be NULL to use compiled-in defaults. It may be a data directory (with `grammar.pack`/`disambiguation.pack` preferred over XML), a complete `.llpack` bundle file, or a directory containing `language.llpack`. A failed load leaves the engine usable.
+- `ll_engine_load_language(engine, code, data_dir)` loads a language pack (`"es"`, `"gl"`, `"it"`, `"da"`, `"sk"`, `"ro"`, `"en"`, `"fr"`, `"ast"`, `"br"`, `"pt"`, `"de"`, `"ca"` or a regional variant). `data_dir` is copied and may be NULL to use compiled-in defaults. It may be a data directory (with `grammar.pack`/`disambiguation.pack` preferred over XML), a complete `.llpack` bundle file, or a directory containing `language.llpack`. A failed load leaves the engine usable: `LL_ERROR_NOT_FOUND` means that there is no data there, `LL_ERROR_LOAD_FAILED` that it is damaged or incomplete.
+- `ll_language_is_installed(code, data_dir)` returns 1 if there is data for the language and 0 otherwise, without loading it. `data_dir` means the same as in `ll_engine_load_language()`. It only looks for `language.llpack`, `grammar.pack` or `grammar.xml` (or the bundle file itself), so a damaged file counts as installed. `ll_supported_language_info()` lists the languages that the library knows, installed or not.
 - Loading a language more than once adds another pack; checks use the first loaded pack with that code.
 - Loading/freeing is not concurrent with checks; `ll_engine_unload_language(engine, code)` unloads all loaded instances of a code. Each engine owns its data (two engines duplicate memory).
 - Language codes: `es`, `gl`, `it`, `da`, `sk`, `ro`, `en` (US English default), `fr`, `pt`, `ast`, `br`, `de`, `ca`, plus Catalan variants `ca-ES-valencia` and `ca-ES-balear` (sharing the `ca` data directory and `MORFOLOGIK_RULE_CA_ES`), German variants `de-DE`, `de-AT`, `de-CH` (sharing the `de` data directory, with `GERMAN_SPELLER_RULE`, `AUSTRIAN_GERMAN_SPELLER_RULE` and `SWISS_GERMAN_SPELLER_RULE`), Portuguese variants `pt-PT`, `pt-BR`, `pt-AO`, `pt-MZ` (sharing the `pt` data directory, with `MORFOLOGIK_RULE_PT_PT`/`_PT_BR`/`_PT_AO`/`_PT_MZ`) and English variants `en-US`, `en-GB`, `en-AU`, `en-CA`, `en-NZ`, `en-ZA`. Each variant is a distinct loaded language code; English ones share the `en` data directory and their spelling rule is `MORFOLOGIK_RULE_EN_US`/`_EN_GB`/`_EN_AU`/`_EN_CA`/`_EN_NZ`/`_EN_ZA`, uses the matching `en_XX.dict` dictionary and `hunspell/spelling_en-XX.txt` word list, and reports variant-specific suggestions/messages via `en-US-GB.txt` (e.g. `colour` → `color` "British English" in US English; `color` → `colour` "American English" in British English). `ll_supported_language_count/info` lists all 28 codes.
@@ -131,6 +132,7 @@ Output structs must be initialized with their `*_INIT` macro; the library valida
 ```c
 int  ll_engine_new(ll_engine **out);
 void ll_engine_free(ll_engine *engine);
+int  ll_language_is_installed(const char *lang_code, const char *data_dir);
 int  ll_engine_load_language(ll_engine *engine, const char *lang_code, const char *data_dir);
 
 size_t ll_supported_language_count(void);
@@ -268,4 +270,4 @@ $ cc example.c $(pkg-config --cflags --libs liblanguage) -o example
 
 ## 6.8 Python bindings
 
-`bindings/python/liblanguage.py` wraps this API with `ctypes`: `Engine` (with `languages()`, `rules()`, `rule()`, `categories()`, `speller()`, `check()`, `check_sentence()`, `analyze()`, `load_rules_file()`, `unload_language()`, `diagnostics()`), `CheckOptions`, `Match` (including `category_name` and `rule_url`), `LanguageInfo`, `RuleInfo`, `CategoryInfo`, `Speller`, `Analysis`/`AnalysisSentence`/`AnalysisToken`/`TokenReading`, `Diagnostic`, `supported_languages()`, `version()`, and `LanguageError` with `.status`. See [`bindings/python/README.md`](../bindings/python/README.md).
+`bindings/python/liblanguage.py` wraps this API with `ctypes`: `Engine` (with `is_installed()`, `languages()`, `rules()`, `rule()`, `categories()`, `speller()`, `check()`, `check_sentence()`, `analyze()`, `load_rules_file()`, `unload_language()`, `diagnostics()`), `CheckOptions`, `Match` (including `category_name` and `rule_url`), `LanguageInfo`, `RuleInfo`, `CategoryInfo`, `Speller`, `Analysis`/`AnalysisSentence`/`AnalysisToken`/`TokenReading`, `Diagnostic`, `supported_languages()`, `version()`, and `LanguageError` with `.status`. See [`bindings/python/README.md`](../bindings/python/README.md).
