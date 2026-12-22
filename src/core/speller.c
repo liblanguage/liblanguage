@@ -391,6 +391,24 @@ static char *sp_utf8_to_iso8859_15(const char *s) {
     return out;
 }
 
+/* \\uXXXX of a Java properties file, in place. */
+static void sp_unescape(char *s) {
+    char *o = s;
+    while (*s) {
+        unsigned cp = 0;
+        size_t n = 0;
+        if (s[0] == '\\' && s[1] == 'u' && strspn(s + 2, "0123456789abcdefABCDEF") >= 4 && sscanf(s + 2, "%4x", &cp) == 1)
+            n = ll_utf8_encode(cp, o); /* at most three bytes for the six of the escape */
+        if (n > 0) {
+            o += n;
+            s += 6;
+        } else {
+            *o++ = *s++;
+        }
+    }
+    *o = '\0';
+}
+
 static int sp_load_metadata(ll_speller *sp, const char *info_path, char *err, size_t errsz) {
     char *content = NULL;
     if (ll_read_file(info_path, &content, NULL, err, errsz) != 0) return -1;
@@ -409,6 +427,7 @@ static int sp_load_metadata(ll_speller *sp, const char *info_path, char *err, si
         while (*val && isspace((unsigned char)*val)) val++;
         size_t kl = strlen(key);
         while (kl > 0 && isspace((unsigned char)key[kl - 1])) key[--kl] = '\0';
+        sp_unescape(val);
         if (strcmp(key, "fsa.dict.separator") == 0) {
             if (*val) sp->separator = *val;
         } else if (strcmp(key, "fsa.dict.encoding") == 0) {
@@ -1198,29 +1217,30 @@ static void sp_get_all_replacements(const ll_speller *sp, const char *str, int f
         ll_strvec_push(out, str);
         return;
     }
-    int found = 0;
-    const char *rep = sel->val;
-    size_t rl = strlen(rep);
-    if (!found) {
-        sp_get_all_replacements(sp, str, sel_index + sel_key_len, level + 1, out);
-        found = 1;
+    /* One branch without the replacement, and one for each of those of the key. */
+    sp_get_all_replacements(sp, str, sel_index + sel_key_len, level + 1, out);
+    for (size_t p = 0; p < sp->n_rest; p++) {
+        const sp_rest *r = &sp->rest[p];
+        if (r->start_anchor != sel->start_anchor || r->end_anchor != sel->end_anchor ||
+            strcmp(r->stripped, sel->stripped) != 0)
+            continue;
+        const char *rep = r->val;
+        size_t rl = strlen(rep);
+        int start = from_index - (int)rl + 1;
+        if (start < 0) start = 0;
+        /* not where the replacement is already there (l -> l·l) */
+        const char *indp = (start <= (int)slen) ? strstr(str + start, rep) : NULL;
+        int ind = indp ? (int)(indp - str) : -1;
+        if ((int)rl > sel_key_len && ind > -1 && (ind == sel_index || ind == sel_index - (int)rl + 1)) continue;
+        size_t newlen = slen - (size_t)sel_key_len + rl;
+        char *ns = (char *)malloc(newlen + 1);
+        if (!ns) return;
+        memcpy(ns, str, (size_t)sel_index);
+        memcpy(ns + sel_index, rep, rl);
+        memcpy(ns + sel_index + rl, str + sel_index + sel_key_len, slen - (size_t)sel_index - (size_t)sel_key_len + 1);
+        sp_get_all_replacements(sp, ns, sel_index + (int)rl, level + 1, out);
+        free(ns);
     }
-    int start = from_index - (int)rl + 1;
-    if (start < 0) start = 0;
-    const char *indp = (start <= (int)slen) ? strstr(str + start, rep) : NULL;
-    int ind = indp ? (int)(indp - str) : -1;
-    if ((int)rl > sel_key_len && ind > -1 &&
-        (ind == sel_index || ind == sel_index - (int)rl + 1)) {
-        return;
-    }
-    size_t newlen = slen - (size_t)sel_key_len + rl;
-    char *ns = (char *)malloc(newlen + 1);
-    if (!ns) return;
-    memcpy(ns, str, (size_t)sel_index);
-    memcpy(ns + sel_index, rep, rl);
-    memcpy(ns + sel_index + rl, str + sel_index + sel_key_len, slen - (size_t)sel_index - (size_t)sel_key_len + 1);
-    sp_get_all_replacements(sp, ns, sel_index + (int)rl, level + 1, out);
-    free(ns);
 }
 
 /* ------------------------------------------------------------------ */

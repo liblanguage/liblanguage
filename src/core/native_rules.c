@@ -381,6 +381,31 @@ static const generic_msgs MSGS_DE = {
     .sent_ws_desc = "Fehlendes Leerzeichen zwischen Sätzen oder nach Ordnungszahlen",
 };
 
+static const generic_msgs MSGS_CA = {
+    .comma_desc = "Espais abans de coma i abans i després dels parèntesis",
+    .comma_space_before = "Deixeu un espai després de la coma però no abans.",
+    .comma_missing_space = "Deixeu un espai després de la coma.",
+    .comma_after_open = "No poseu cap espai després dels parèntesis d'obertura.",
+    .comma_before_close = "No poseu cap espai abans dels parèntesis de tancament.",
+    .comma_before_dot = "No deixeu cap espai abans del punt.",
+    .comma_quotes = "No poseu un espai a banda i banda d'un caràcter de cometes.",
+    .punct_para_desc = "Falta un signe de puntuació al final del paràgraf",
+    .punct_para_msg = "Afegiu un signe de puntuació al final del paràgraf.",
+    .punct_cat = "Puntuació",
+    .dp_desc = "Dos punts o dues comes consecutives",
+    .dp_dot = "Dos punts consecutius.",
+    .dp_dot_short = "Dos punts consecutius",
+    .dp_comma = "Dues comes consecutives",
+    .dp_comma_short = "Dues comes consecutives",
+    .typography_cat = "Tipografia",
+    .ws_msg = "Possible error: heu repetit un espai en blanc",
+    .ws_desc = "Repetició d'espais en blanc (formatació incorrecta)",
+    .casing_cat = "Majúscules i minúscules",
+    .upper_msg = "Aquesta frase no comença amb majúscula.",
+    .upper_short = "Majúscules i minúscules",
+    .upper_desc = "Comproveu que la frase comença amb majúscula",
+};
+
 static const generic_msgs *msgs_for_code(const char *code) {
     if (!code) return NULL;
     if (strcmp(code, "es") == 0) return &MSGS_ES;
@@ -393,6 +418,7 @@ static const generic_msgs *msgs_for_code(const char *code) {
     if (strcmp(code, "ast") == 0) return &MSGS_AST;
     if (strcmp(code, "br") == 0) return &MSGS_BR;
     if (ll_is_german_code(code)) return &MSGS_DE;
+    if (ll_is_catalan_code(code)) return &MSGS_CA;
     if (strcmp(code, "pt-BR") == 0) return &MSGS_PT_BR;
     if (ll_is_portuguese_code(code)) return &MSGS_PT_PT;
     if (strncmp(code, "en", 2) == 0 && (code[2] == '\0' || code[2] == '-')) return &MSGS_EN;

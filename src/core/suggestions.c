@@ -145,6 +145,23 @@ void ll_synth_forms(const ll_synth_dict *d, const char *lemma, const char *tag, 
     if (d->finish_forms) d->finish_forms(d, lemma, tag, is_regex, out, from);
 }
 
+static size_t picked_tag(const ll_synth_dict *synth, const char *const *tags, size_t n) {
+    return synth->pick_tag ? synth->pick_tag(tags, n) : n - 1;
+}
+
+/* Without a matching reading, LanguageTool replaces inside the tag regex itself
+ * and find()s there: "(VMM02P0.)" becomes "(VMSP2P0.)". */
+static char *replace_in_postag(const ll_match_ref *ref) {
+    const char *tag = ref->postag ? ref->postag : "";
+    ll_regex_pool pool = {0};
+    ll_regex *re = NULL;
+    char err[128], *res = NULL;
+    if (ll_regex_compile(&pool, tag, 0, 0, &re, err, sizeof(err)) == 0 && re)
+        res = ll_regex_replace_all(re, tag, ref->postag_replace);
+    ll_regex_pool_free(&pool);
+    return res ? res : strdup(tag);
+}
+
 int ll_eval_postag_match(const ll_token *tok, const ll_match_ref *ref, const ll_synth_dict *synth,
                          ll_strvec *out) {
     if (!synth) return 0;
@@ -156,11 +173,13 @@ int ll_eval_postag_match(const ll_token *tok, const ll_match_ref *ref, const ll_
     if (ref->lemma && *ref->lemma) {
         const char *lemma = ref->lemma;
         if (ref->postag_regexp && ref->postag_re) {
-            const char *last_tag = NULL;
-            for (size_t i = 0; i < tok->n_readings; i++) {
+            const char *matched[64];
+            size_t n_matched = 0;
+            for (size_t i = 0; i < tok->n_readings && n_matched < 64; i++) {
                 const char *p = tok->readings[i].pos;
-                if (p && *p && ll_regex_match(ref->postag_re, p)) last_tag = p;
+                if (p && *p && ll_regex_match(ref->postag_re, p)) matched[n_matched++] = p;
             }
+            const char *last_tag = n_matched ? matched[picked_tag(synth, matched, n_matched)] : NULL;
             char *target = NULL;
             if (last_tag) {
                 if (ref->postag_replace && *ref->postag_replace)
@@ -202,11 +221,11 @@ int ll_eval_postag_match(const ll_token *tok, const ll_match_ref *ref, const ll_
                         }
                         target = sbuf_take(&sb);
                     } else {
-                        target = strdup(matched[n_matched - 1]);
+                        target = strdup(matched[picked_tag(synth, matched, n_matched)]);
                     }
                 } else {
                     if (ref->postag_replace && *ref->postag_replace)
-                        target = ll_regex_replace_all(ref->postag_re, ref->postag ? ref->postag : "", ref->postag_replace);
+                        target = replace_in_postag(ref);
                     else
                         target = strdup(ref->postag ? ref->postag : "");
                 }

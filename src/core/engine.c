@@ -211,6 +211,18 @@ static const ll_language_loader ll_language_loaders[] = {
      LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
          LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
      ll_german_load_language_ch},
+    {"ca", "Catalan", "ca-ES",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_catalan_load_language},
+    {"ca-ES-valencia", "Catalan (Valencian)", "ca-ES-valencia",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_catalan_load_language_valencia},
+    {"ca-ES-balear", "Catalan (Balearic)", "ca-ES-balear",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_catalan_load_language_balear},
     {"ast", "Asturian", "ast",
      LL_FEATURE_GRAMMAR | LL_FEATURE_SPELLING | LL_FEATURE_SRX | LL_FEATURE_BINARY_PACKS |
          LL_FEATURE_BUNDLE_PACKS,
@@ -342,7 +354,8 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
         ll_style_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_units_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_breton_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_german_native_rules_init(&lang, lang.data_dir, err, sizeof(err)) != 0)
+        ll_german_native_rules_init(&lang, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_catalan_native_rules_init(&lang, lang.data_dir, err, sizeof(err)) != 0)
         init_failed = 1;
     if (bundle) ll_vfs_pop();
     ll_bundle_free(bundle);
@@ -859,7 +872,9 @@ int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *t
         }
         if (lang && lang->ops && lang->ops->chunk_sentence)
             lang->ops->chunk_sentence(lang, &s);
-        if (lang && lang->grammar.has_raw_pos && ll_sentence_snapshot_pre(&s) != 0) {
+        ll_disambiguate_sentence(&lang->disambig, &s, &lang->tagger, lang->grammar.has_raw_pos);
+        if (lang->ops && lang->ops->post_chunk_sentence) lang->ops->post_chunk_sentence(lang, &s);
+        if (ll_sentence_finish_pre(&s) != 0) {
             ll_sentence_free(&s);
             free(starts);
             free(counts);
@@ -869,8 +884,6 @@ int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *t
             ll_set_error(err, errsz, "out of memory");
             return -1;
         }
-        ll_disambiguate_sentence(&lang->disambig, &s, &lang->tagger);
-        if (lang->ops && lang->ops->post_chunk_sentence) lang->ops->post_chunk_sentence(lang, &s);
         if (out->n == out->cap) {
             size_t nc = out->cap ? out->cap * 2 : 4;
             ll_sentence *ni = (ll_sentence *)realloc(out->items, nc * sizeof(ll_sentence));
@@ -895,6 +908,11 @@ int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *t
             ll_token *last = &ls->tokens[ls->n_tokens - 1];
             last->para_end = 1;
             ll_token_add_marker(last, "PARA_END");
+            if (ls->n_pre_tokens == ls->n_tokens) {
+                last = &ls->pre_tokens[ls->n_pre_tokens - 1];
+                last->para_end = 1;
+                ll_token_add_marker(last, "PARA_END");
+            }
         }
     }
     free(starts);
@@ -922,14 +940,14 @@ int ll_analyze_single_sentence(ll_language *lang, const char *text, ll_sentence 
     if (out->n_tokens > 0) {
         if (lang && lang->ops && lang->ops->chunk_sentence)
             lang->ops->chunk_sentence(lang, out);
-        if (lang && lang->grammar.has_raw_pos && ll_sentence_snapshot_pre(out) != 0) {
+        ll_disambiguate_sentence(&lang->disambig, out, &lang->tagger, lang->grammar.has_raw_pos);
+        if (lang->ops && lang->ops->post_chunk_sentence) lang->ops->post_chunk_sentence(lang, out);
+        if (ll_sentence_finish_pre(out) != 0) {
             ll_sentence_free(out);
             ll_raw_token_vec_free(&raw);
             ll_set_error(err, errsz, "out of memory");
             return -1;
         }
-        ll_disambiguate_sentence(&lang->disambig, out, &lang->tagger);
-        if (lang->ops && lang->ops->post_chunk_sentence) lang->ops->post_chunk_sentence(lang, out);
     }
     ll_raw_token_vec_free(&raw);
     return 0;
@@ -1110,7 +1128,8 @@ static int result_add_match(ll_result *res, const ll_language *lang, const ll_ru
             m->type = ll_arena_strdup(&res->arena, "locale-violation");
     } else {
         size_t n_sug = rm->n_suggestions;
-        if (opts && opts->max_suggestions > 0 && n_sug > opts->max_suggestions)
+        int filtered_later = lang && lang->ops && lang->ops->filter_matches;
+        if (opts && opts->max_suggestions > 0 && n_sug > opts->max_suggestions && !filtered_later)
             n_sug = opts->max_suggestions;
         if (n_sug > 0) {
             const char **sug = (const char **)ll_arena_alloc(&res->arena, n_sug * sizeof(char *));
@@ -1723,6 +1742,45 @@ static int run_grammar_rules(ll_language *lang, ll_sentence *sentences, size_t n
     return run_repeated_rules(lang, sentences, n_sentences, text, opts, res);
 }
 
+typedef struct {
+    ll_language *lang;
+    const ll_check_options *opts;
+} enabled_rules;
+
+static int is_rule_enabled(const void *ctx, const char *id) {
+    const enabled_rules *e = (const enabled_rules *)ctx;
+    const ll_grammar *g = &e->lang->grammar;
+    for (size_t i = 0; i < g->n_rules; i++)
+        if (g->rules[i].id && strcmp(g->rules[i].id, id) == 0 && rule_selected(&g->rules[i], e->lang, e->opts))
+            return 1;
+    return 0;
+}
+
+/* JLanguageTool.filterMatches(). Returns 0 or -1 (out of memory). */
+static int filter_matches(ll_result *res, ll_language *lang, const char *text, const ll_sentence *sentences,
+                          size_t n_sentences, const ll_check_options *opts) {
+    if (res->n_matches == 0) return 0;
+    if (sort_matches_by_from(res) != 0) return -1;
+    filter_same_rule_group(res);
+    const ll_language_ops *ops = lang->ops;
+    if (ops && ops->filter_matches) {
+        enabled_rules enabled = {lang, opts};
+        if (ops->filter_matches(lang, res, text, sentences, n_sentences, is_rule_enabled, &enabled) != 0) return -1;
+        for (size_t i = 0; opts && opts->max_suggestions > 0 && i < res->n_matches; i++)
+            if (res->matches[i].suggestion_count > opts->max_suggestions)
+                res->matches[i].suggestion_count = opts->max_suggestions;
+    }
+    if (!opts_keep_overlapping_matches(opts)) filter_overlapping(res, lang, text);
+    if (ops && ops->finish_match) {
+        for (size_t i = 0; i < res->n_matches; i++) {
+            if (ops->finish_match(res, &res->matches[i], text) != 0) return -1;
+            compute_line_col(text, res->matches[i].from, &res->matches[i].line, &res->matches[i].column);
+        }
+        if (sort_matches_by_from(res) != 0) return -1;
+    }
+    return 0;
+}
+
 static int check_impl(ll_engine *engine, const char *lang_code, const char *text,
                       size_t text_len, const ll_check_options *opts, ll_result **out,
                       int single_sentence) {
@@ -1770,6 +1828,7 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
         }
         rc = run_native_rules(lang, &s, 1, text, opts, res);
         if (rc == 0) rc = run_grammar_rules(lang, &s, 1, text, opts, res);
+        if (rc == 0) rc = filter_matches(res, lang, text, &s, 1, opts);
         ll_sentence_free(&s);
     } else {
         ll_sentence_vec sentences = {0};
@@ -1782,6 +1841,7 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
         rc = run_native_rules(lang, sentences.items, sentences.n, text, opts, res);
         if (rc == 0)
             rc = run_grammar_rules(lang, sentences.items, sentences.n, text, opts, res);
+        if (rc == 0) rc = filter_matches(res, lang, text, sentences.items, sentences.n, opts);
         ll_sentence_vec_free(&sentences);
     }
     if (rc == -2) {
@@ -1793,15 +1853,6 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
         set_last_error("out of memory");
         ll_result_free(res);
         return LL_ERROR_OUT_OF_MEMORY;
-    }
-    if (res->n_matches > 1) {
-        if (sort_matches_by_from(res) != 0) {
-            set_last_error("out of memory");
-            ll_result_free(res);
-            return LL_ERROR_OUT_OF_MEMORY;
-        }
-        filter_same_rule_group(res);
-        if (!opts_keep_overlapping_matches(opts)) filter_overlapping(res, lang, text);
     }
     *out = res;
     return LL_OK;

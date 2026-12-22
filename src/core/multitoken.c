@@ -26,6 +26,7 @@ struct ll_multitoken {
     ll_strmap by_key;     /* key -> mt_entry* */
     ll_strmap by_nospace; /* no_spaces -> mt_list* */
     int (*is_exception)(const char *original, const char *candidate);
+    ll_multitoken_extra extra;
 };
 
 typedef int (*mt_misspelled)(ll_language *lang, const char *word);
@@ -736,6 +737,8 @@ static char *mt_normalize_zs_spaces(const char *s) {
     return out;
 }
 
+void ll_multitoken_set_extra(ll_multitoken *mt, ll_multitoken_extra extra) { mt->extra = extra; }
+
 void ll_multitoken_set_exception(ll_multitoken *mt, int (*is_exception)(const char *original, const char *candidate)) {
     mt->is_exception = is_exception;
 }
@@ -812,6 +815,17 @@ int ll_multitoken_suggest(ll_multitoken *mt, ll_language *lang, int (*misspelled
             }
         }
         mt_free_split(word_parts, n_word_parts);
+    }
+    if (mt->extra) {
+        ll_weighted_vec more = {0};
+        int same = 0;
+        mt->extra(lang, word, &more);
+        for (size_t i = 0; i < more.n && !same; i++) {
+            same = strcmp(more.items[i].word, original) == 0;
+            if (!same) mt_add_weighted(&weighted, &n_weighted, &cap_weighted, more.items[i].word, more.items[i].weight);
+        }
+        ll_weighted_vec_free(&more);
+        if (same) goto done_empty;
     }
     if (n_weighted == 0) goto done_empty;
     if (n_weighted > 1) qsort(weighted, n_weighted, sizeof(mt_weighted), mt_cmp_weighted);

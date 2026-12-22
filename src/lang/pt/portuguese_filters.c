@@ -95,7 +95,7 @@ static int skip_form(const char *form, const char *tag) {
     return (strcmp(tag, "VMIP1P0") == 0 || strcmp(tag, "VMIP2P0") == 0) && !ends_with(form, "s");
 }
 
-static int advanced_synthesizer(ll_filter_ctx *c) { return ll_filter_advanced_synthesizer(c, skip_form); }
+static int advanced_synthesizer(ll_filter_ctx *c) { return ll_filter_advanced_synthesizer(c, skip_form, NULL); }
 
 static int is_regular_participle(const char *word) {
     char *lower = ll_utf8_tolower(word);

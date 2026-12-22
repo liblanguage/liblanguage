@@ -1,0 +1,274 @@
+{
+  "language": "ca",
+  "corpus": "ca.txt",
+  "matches": [
+    {
+      "rule": "POTSER_SIGUI[1]",
+      "from": 7,
+      "to": 11,
+      "text": "siga",
+      "suggestions": [
+        "és",
+        "serà"
+      ],
+      "message": "Amb un adverbi de probabilitat (\"potser\") és preferible usar un verb en indicatiu o en futur.",
+      "short": "Temps verbal incorrecte"
+    },
+    {
+      "rule": "CA_SIMPLE_REPLACE_SIMPLE_RECADER",
+      "from": 23,
+      "to": 33,
+      "text": "El recader",
+      "suggestions": [
+        "L'ordinari",
+        "El transportista"
+      ],
+      "message": "¿Volíeu dir «ordinari»?",
+      "short": "Paraula incorrecta"
+    },
+    {
+      "rule": "CA_SIMPLE_REPLACE_SIMPLE_HUELGA",
+      "from": 37,
+      "to": 43,
+      "text": "huelga",
+      "suggestions": [
+        "vaga"
+      ],
+      "message": "¿Volíeu dir «vaga»?",
+      "short": "Paraula incorrecta"
+    },
+    {
+      "rule": "CA_SIMPLE_REPLACE_MULTIWORDS_LES_PERSONES_MEMBRES",
+      "from": 45,
+      "to": 57,
+      "text": "Les persones",
+      "suggestions": [
+        "Els"
+      ],
+      "message": "Ús redundant de 'persona'.",
+      "short": "Expressió inadequada"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_CA_ES",
+      "from": 83,
+      "to": 91,
+      "text": "coneixer",
+      "suggestions": [
+        "conèixer",
+        "coneixem",
+        "coneixen",
+        "coneixeu",
+        "coneixes",
+        "coneixerà",
+        "coneixeré"
+      ],
+      "message": "Possible error ortogràfic.",
+      "short": "Error ortogràfic"
+    },
+    {
+      "rule": "PRONOMS_FEBLES_DUPLICATS",
+      "from": 104,
+      "to": 118,
+      "text": "S'ha de fer-se",
+      "suggestions": [
+        "Ha de fer-se",
+        "S'ha de fer"
+      ],
+      "message": "Combinació incorrecta de pronoms febles. Deixeu els de davant o els de darrere del verb.",
+      "short": "Combinació incorrecta de pronoms febles."
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_CA_ES",
+      "from": 131,
+      "to": 142,
+      "text": "acostarlosi",
+      "suggestions": [
+        "acostar-los-hi",
+        "acostar-los"
+      ],
+      "message": "Possible error ortogràfic.",
+      "short": "Error ortogràfic"
+    },
+    {
+      "rule": "CONCORDANCES_DET_NOM[7]",
+      "from": 147,
+      "to": 159,
+      "text": "aquest texts",
+      "suggestions": [
+        "aquests texts",
+        "aquest text"
+      ],
+      "message": "Error de concordança.",
+      "short": ""
+    },
+    {
+      "rule": "A_NIVELL[3]",
+      "from": 176,
+      "to": 187,
+      "text": "A nivell d'",
+      "suggestions": [
+        "En l'àmbit d'",
+        "A escala d'",
+        "A ",
+        "En ",
+        "Pel que fa a ",
+        "Quant a "
+      ],
+      "message": "En sentit figurat, val més evitar aquesta expressió.",
+      "short": ""
+    },
+    {
+      "rule": "ACONSEGUIR_A_FER[1]",
+      "from": 223,
+      "to": 225,
+      "text": "a ",
+      "suggestions": [
+        ""
+      ],
+      "message": "La preposició 'a' és sobrera.",
+      "short": ""
+    },
+    {
+      "rule": "VERBS_NO_PRONOMINALS[11]",
+      "from": 246,
+      "to": 249,
+      "text": "Se ",
+      "suggestions": [
+        ""
+      ],
+      "message": "Aquest expressió no és pronominal. Hi sobra un pronom.",
+      "short": ""
+    },
+    {
+      "rule": "SOLVENTAR_LA_PAPELETA[1]",
+      "from": 282,
+      "to": 303,
+      "text": "solventar la papeleta",
+      "suggestions": [
+        "sortir del pas",
+        "eixir del pas",
+        "treure les castanyes del foc",
+        "salvar els mobles"
+      ],
+      "message": "Expressió incorrecta.",
+      "short": ""
+    },
+    {
+      "rule": "CA_CHECKCASE_LEONARDO_DA_VINCI",
+      "from": 338,
+      "to": 340,
+      "text": "Da",
+      "suggestions": [
+        "da"
+      ],
+      "message": "Majúscules i minúscules recomanades. Alguns llibres d'estil poden suggerir solucions diferents en alguns casos.",
+      "short": "Majúscules i minúscules"
+    },
+    {
+      "rule": "CATALAN_WRONG_WORD_IN_CONTEXT_BETA_VETA",
+      "from": 368,
+      "to": 372,
+      "text": "beta",
+      "suggestions": [
+        "veta"
+      ],
+      "message": "¿Volíeu dir <suggestion>veta</suggestion> (cinta de teixit o filó de mineral) en lloc de \"beta\" (lletra grega)?",
+      "short": "Possible confusió"
+    },
+    {
+      "rule": "NOMS_OPERACIONS_EMPAQUETAT",
+      "from": 387,
+      "to": 397,
+      "text": "empaquetat",
+      "suggestions": [
+        "empaquetament",
+        "empaquetatge"
+      ],
+      "message": "Si és el nom d'una operació tècnica, val més usar una altra forma.",
+      "short": "Forma preferible"
+    },
+    {
+      "rule": "CATALAN_WORD_REPEAT_RULE",
+      "from": 414,
+      "to": 423,
+      "text": "anar anar",
+      "suggestions": [
+        "anar"
+      ],
+      "message": "Possible error: heu repetit una paraula",
+      "short": "Repetició de paraules"
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 445,
+      "to": 447,
+      "text": "«",
+      "suggestions": [
+        "«»",
+        ""
+      ],
+      "message": "Símbol sense parella. Afegiu-lo i situeu-lo manualment en el lloc adequat, o bé esborreu-lo.",
+      "short": ""
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_CA_ES",
+      "from": 473,
+      "to": 486,
+      "text": "sol•licitud",
+      "suggestions": [
+        "sol·licitud"
+      ],
+      "message": "Possible error ortogràfic.",
+      "short": "Error ortogràfic"
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 506,
+      "to": 508,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Deixeu un espai després de la coma però no abans.",
+      "short": ""
+    },
+    {
+      "rule": "QUE_TAL[1]",
+      "from": 509,
+      "to": 517,
+      "text": "què tal",
+      "suggestions": [
+        "com anem",
+        "com va",
+        "com va la vida",
+        "com estàs",
+        "què fem"
+      ],
+      "message": "És preferible usar una altra expressió.",
+      "short": ""
+    },
+    {
+      "rule": "MAJ_DESPRES_INTERROGANT[1]",
+      "from": 517,
+      "to": 523,
+      "text": "?\nahir",
+      "suggestions": [
+        "?, ahir",
+        "? Ahir"
+      ],
+      "message": "Hi falta una majúscula o un signe de puntuació.",
+      "short": "Error de puntuació"
+    },
+    {
+      "rule": "GERUNDI_PERD_T",
+      "from": 557,
+      "to": 562,
+      "text": "veien",
+      "suggestions": [
+        "veient"
+      ],
+      "message": "¿Volíeu dir veient (gerundi)?",
+      "short": ""
+    }
+  ]
+}

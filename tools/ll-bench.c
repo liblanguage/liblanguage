@@ -53,6 +53,8 @@ static const char *default_text(const char *lang) {
         return "Isto é uma características sua, e os os textos tem erros de ortografía.";
     if (strncmp(lang, "de", 2) == 0)
         return "Eine Gebäude in der Innenstadt wurde verkauft, und die Bäume ist noch grün.";
+    if (strncmp(lang, "ca", 2) == 0)
+        return "Aquest texts té algunes errades, i i les persones membres no volien coneixer-les.";
     return "La semana pasada no vino nadie a la reunión, pero los participantes que asistieron "
            "estaban muy contentos con los resultados obtenidos y decidieron continuar con el proyecto.";
 }

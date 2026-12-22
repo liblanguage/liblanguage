@@ -1,0 +1,114 @@
+{
+  "language": "ca-ES-valencia",
+  "corpus": "ca-ES-valencia.txt",
+  "matches": [
+    {
+      "rule": "CA_WORD_COHERENCY_VALENCIA",
+      "from": 18,
+      "to": 25,
+      "text": "aquests",
+      "suggestions": [
+        "estos"
+      ],
+      "message": "No és coherent usar 'aquest' i 'este' dins d'un mateix text.",
+      "short": "Coherència"
+    },
+    {
+      "rule": "CA_WORD_COHERENCY_VALENCIA",
+      "from": 36,
+      "to": 43,
+      "text": "Aquests",
+      "suggestions": [
+        "Estos"
+      ],
+      "message": "No és coherent usar 'aquest' i 'este' dins d'un mateix text.",
+      "short": "Coherència"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_CA_ES",
+      "from": 95,
+      "to": 103,
+      "text": "coneixer",
+      "suggestions": [
+        "conéixer",
+        "coneixem",
+        "coneixen",
+        "coneixeu",
+        "coneixes",
+        "coneixerà",
+        "coneixeré"
+      ],
+      "message": "Possible error ortogràfic.",
+      "short": "Error ortogràfic"
+    },
+    {
+      "rule": "LAFUMIGA_RULE[1]",
+      "from": 120,
+      "to": 140,
+      "text": "no te vaig a estimar",
+      "suggestions": [
+        "vols que no t'estime",
+        "voleu que no t'estime"
+      ],
+      "message": "Aquesta expressió és un calc del castellà.",
+      "short": ""
+    },
+    {
+      "rule": "CA_SIMPLE_REPLACE_DNV_SECONDARY_DISPONDRE",
+      "from": 147,
+      "to": 154,
+      "text": "dispost",
+      "suggestions": [
+        "disposat"
+      ],
+      "message": "Paraula o forma secundària.",
+      "short": "Forma secundària"
+    },
+    {
+      "rule": "CA_SIMPLE_REPLACE_DNV_ARXIPÈLEG",
+      "from": 167,
+      "to": 177,
+      "text": "arxipèleg",
+      "suggestions": [
+        "arxipèlag"
+      ],
+      "message": "Paraula admesa pel DNV (AVL), però no per altres diccionaris.",
+      "short": "Paraula admesa només pel DNV (AVL)."
+    },
+    {
+      "rule": "CA_SIMPLE_REPLACE_DNV_COLMENA",
+      "from": 193,
+      "to": 201,
+      "text": "colmenes",
+      "suggestions": [
+        "bucs",
+        "ruscos",
+        "ruscs"
+      ],
+      "message": "Paraula admesa pel DNV (AVL), però no per altres diccionaris.",
+      "short": "Paraula admesa només pel DNV (AVL)."
+    },
+    {
+      "rule": "CA_WORD_COHERENCY_VALENCIA",
+      "from": 215,
+      "to": 223,
+      "text": "Aquestes",
+      "suggestions": [
+        "Estes"
+      ],
+      "message": "No és coherent usar 'aquest' i 'este' dins d'un mateix text.",
+      "short": "Coherència"
+    },
+    {
+      "rule": "MORFOLOGIK_RULE_CA_ES",
+      "from": 237,
+      "to": 243,
+      "text": "probar",
+      "suggestions": [
+        "provar"
+      ],
+      "message": "Possible error ortogràfic.",
+      "short": "Error ortogràfic"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 ## 7.1 Overview
 
-`ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12-lt68`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
+`ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12.1-lt68`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
 
 - `grammar.pack` — compiled from `grammar.xml` (and, when present, an extra grammar file such as Slovak `grammar-typography.xml`).
 - `style.pack` — compiled from the main `style.xml` when present (Spanish and English).
@@ -86,7 +86,7 @@ $ ./build/ll-data compile data/es --out /tmp/packonly-es
 $ ./build/ll-conformance --data-dir /tmp/packonly-es
 ```
 
-All twelve language packs give the same conformance results when loaded from packs:
+All thirteen language packs give the same conformance results when loaded from packs:
 
 | Language | Rules | Examples | Result |
 |---|---:|---:|---|
@@ -107,6 +107,9 @@ All twelve language packs give the same conformance results when loaded from pac
 | German (`de`; includes `style.xml`) | 5228 | 11505 | 11503/11505 (two known upstream examples) |
 | German (`de-DE`, `de-AT`) | 5265 | 11569 | 11567/11569 (same two) |
 | German (`de-CH`) | 5273 | 11570 | 11568/11570 (same two) |
+| Catalan (`ca`) | 9406 | 24892 | 24876/24892 (known upstream examples, see `docs/04`) |
+| Catalan (`ca-ES-valencia`) | 9410 | 24898 | 24816/24898 (same, plus examples that expect central forms) |
+| Catalan (`ca-ES-balear`) | 9406 | 24892 | 24852/24892 (same, plus examples that expect central forms) |
 
 The unit test suite also builds a tiny grammar/disambiguation pack, round-trips it, checks corruption rejection, and loads a pack-only Galician data directory through the public API.
 

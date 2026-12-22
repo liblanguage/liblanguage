@@ -1056,98 +1056,6 @@ static int filter_new_year_date(const ll_raw_match *m, int n_tokens, ll_rule_mat
 }
 
 /* ------------------------------------------------------------------ */
-/* SuppressIfAnyRuleMatchesFilter                                     */
-/* ------------------------------------------------------------------ */
-
-static int rule_ids_contains(const char *csv, const char *id) {
-    if (!csv || !id) return 0;
-    size_t il = strlen(id);
-    const char *p = csv;
-    while (*p) {
-        while (*p == ',' || *p == ' ') p++;
-        const char *q = p;
-        while (*q && *q != ',') q++;
-        if ((size_t)(q - p) == il && strncmp(p, id, il) == 0) return 1;
-        p = q;
-    }
-    return 0;
-}
-
-static int filter_suppress_if_any(ll_rule_match *rm, ll_language *lang, const char *text,
-                                  const ll_token *tokens, int n_tokens, const ll_filter_args *a) {
-    const char *ids = ll_filter_arg(a, "ruleIDs");
-    if (!ids) return 0;
-    int any_target = 0;
-    for (size_t i = 0; i < lang->grammar.n_rules; i++) {
-        ll_rule *r = &lang->grammar.rules[i];
-        if (r->id && rule_ids_contains(ids, r->id)) {
-            any_target = 1;
-            break;
-        }
-    }
-    for (size_t i = 0; i < lang->n_native_rules; i++) {
-        ll_rule *r = &lang->native_rules[i].rule;
-        if (r->id && rule_ids_contains(ids, r->id)) {
-            any_target = 1;
-            break;
-        }
-    }
-    if (!any_target) return 1;
-    if (!text || !tokens || n_tokens <= 0) return 1;
-    size_t sent_start = tokens[0].sent_text_start;
-    size_t sent_end = tokens[0].sent_text_end;
-    if (sent_end < sent_start || sent_end > strlen(text)) {
-        sent_start = 0;
-        sent_end = strlen(text);
-    }
-    size_t rel_from = rm->from >= sent_start ? rm->from - sent_start : 0;
-    size_t rel_to = rm->to >= sent_start ? rm->to - sent_start : 0;
-    if (rel_to > sent_end - sent_start) rel_to = sent_end - sent_start;
-    const char *sentence = text + sent_start;
-    size_t sentence_len = sent_end - sent_start;
-    int keep = 1;
-    for (size_t si = 0; si < rm->n_suggestions && keep; si++) {
-        const char *repl = rm->suggestions[si];
-        size_t rl = strlen(repl ? repl : "");
-        size_t nl = sentence_len - (rel_to - rel_from) + rl;
-        char *new_sent = (char *)malloc(nl + 1);
-        if (!new_sent) continue;
-        memcpy(new_sent, sentence, rel_from);
-        memcpy(new_sent + rel_from, repl ? repl : "", rl);
-        memcpy(new_sent + rel_from + rl, sentence + rel_to, sentence_len - rel_to + 1);
-        ll_engine dummy;
-        memset(&dummy, 0, sizeof(dummy));
-        ll_sentence_vec sv = {0};
-        char err[128];
-        if (ll_analyze_text_internal(&dummy, lang, new_sent, &sv, err, sizeof(err)) == 0 &&
-            sv.n > 0) {
-            ll_sentence *s = &sv.items[0];
-            for (size_t ri = 0; ri < lang->grammar.n_rules && keep; ri++) {
-                ll_rule *r = &lang->grammar.rules[ri];
-                if (!r->id || !rule_ids_contains(ids, r->id)) continue;
-                if (r->unsupported && *r->unsupported) continue;
-                if (r->has_filter && !ll_filter_is_supported(lang, r->filter_class)) continue;
-                ll_rule_match_vec rms = {0};
-                ll_rule_match_sentence_ex(r, s->tokens, s->n_tokens, s->pre_tokens,
-                                          s->n_pre_tokens, new_sent, lang, &rms);
-                for (size_t k = 0; k < rms.n; k++) {
-                    ll_rule_match *mm = &rms.items[k];
-                    if ((mm->to >= rm->from && mm->to <= rm->to) ||
-                        (rm->to >= mm->from && rm->to <= mm->to)) {
-                        keep = 0;
-                        break;
-                    }
-                }
-                ll_rule_match_vec_free(&rms);
-            }
-        }
-        ll_sentence_vec_free(&sv);
-        free(new_sent);
-    }
-    return keep;
-}
-
-/* ------------------------------------------------------------------ */
 /* FindSuggestionsFilter                                              */
 /* ------------------------------------------------------------------ */
 
@@ -2589,6 +2497,7 @@ int ll_french_rule_apply_filter(ll_rule *rule, ll_token *tokens, size_t n_tokens
     const char *cls = rule->filter_class;
     ll_filter_args a;
     if (ll_filter_args_parse(rule->filter_args, tokens, (int)n_tokens, m, &a) != 0) return 0;
+    ll_filter_ctx ctx = {tokens, (int)n_tokens, text, m, rule, rm, lang, &a};
     int keep = 1;
     if (strcmp(cls, "org.languagetool.rules.fr.FindSuggestionsFilter") == 0) {
         keep = filter_find_suggestions(tokens, (int)n_tokens, text, m, rm, lang, &a);
@@ -2622,7 +2531,7 @@ int ll_french_rule_apply_filter(ll_rule *rule, ll_token *tokens, size_t n_tokens
     } else if (strcmp(cls, "org.languagetool.rules.fr.FrenchNumberInWordFilter") == 0) {
         keep = filter_number_in_word(rm, lang, &a);
     } else if (strcmp(cls, "org.languagetool.rules.SuppressIfAnyRuleMatchesFilter") == 0) {
-        keep = filter_suppress_if_any(rm, lang, text, tokens, (int)n_tokens, &a);
+        keep = ll_filter_suppress_if_any(&ctx);
     } else {
         keep = 0;
     }

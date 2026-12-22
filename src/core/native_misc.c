@@ -815,6 +815,22 @@ int ll_misc_native_rules_init(ll_language *lang, const char *lang_code, const ch
                                   "Leicht zu verwechselnde Wörter", "misspelling", NULL, 0, 0,
                                   wwic_match, NULL, d, wwic_free, err, errsz);
     }
+    if (ll_is_catalan_code(lang_code)) {
+        wwic_data *d = (wwic_data *)calloc(1, sizeof(*d));
+        if (!d) return -1;
+        d->message = "¿Volíeu dir <suggestion>$SUGGESTION</suggestion> en lloc de \"$WRONGWORD\"?";
+        d->long_message = "¿Volíeu dir <suggestion>$SUGGESTION</suggestion> ($EXPLANATION_SUGGESTION) "
+                          "en lloc de \"$WRONGWORD\" ($EXPLANATION_WRONGWORD)?";
+        d->short_message = "Possible confusió";
+        d->match_lemmas = 1;
+        if (wwic_load(d, data_dir, "wrongWordInContext.txt", err, errsz) != 0) {
+            wwic_free(d);
+            return -1;
+        }
+        return ll_native_add_rule(lang, "CATALAN_WRONG_WORD_IN_CONTEXT",
+                                  "Confusió segons el context: $match", "CONFUSED_WORDS", "Z) Confusions",
+                                  "grammar", NULL, 0, 0, wwic_match, NULL, d, wwic_free, err, errsz);
+    }
     if (strcmp(lang_code, "es") == 0) {
         wwic_data *d = (wwic_data *)calloc(1, sizeof(*d));
         if (!d) return -1;

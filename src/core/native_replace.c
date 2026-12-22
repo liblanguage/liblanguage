@@ -33,7 +33,7 @@ static char *read_data_file(const char *data_dir, const char *rel, char *err, si
     return content;
 }
 
-static int token_is_tagged_lt(const ll_token *tok) {
+int ll_native_is_tagged(const ll_token *tok) {
     for (size_t i = 0; i < tok->n_readings; i++) {
         const char *p = tok->readings[i].pos;
         if (!p || !p[0]) continue;
@@ -84,6 +84,8 @@ typedef enum {
 #define SKIP_IMMUNIZED 1u
 #define SKIP_PROPER_NOUNS 2u  /* NP* */
 #define SKIP_ENGLISH 4u       /* _english_ignore_* */
+#define SKIP_LONG_PROPER_NOUNS 8u /* NP*, except for one letter */
+#define SKIP_IGNORED 16u          /* ignored by the speller */
 
 typedef struct {
     int asr2;
@@ -92,7 +94,12 @@ typedef struct {
     int check_lemmas;
     int sub_rule_ids;
     int rule_has_suggestions;
-    unsigned skip_tokens; /* SKIP_*: isTokenException of the start token */
+    unsigned skip_tokens; /* SKIP_*: isTokenException (of the start token) */
+    int check_case;       /* AbstractCheckCaseRule: the lines are phrases in the right case */
+    int skip_in_english;  /* not next to another word that is ignored as English */
+    /* Optional: changes the suggestions of a match; 0 drops it. */
+    int (*accept)(ll_language *lang, ll_rule *rule, const ll_token *tokens, size_t n,
+                  const char *text, ll_rule_match *rm);
     asr1_variant variant;
     const char *desc;
     const char *short_desc;
@@ -169,8 +176,43 @@ static int load_asr1_file(replace_data *d, const char *data_dir, const char *rel
     return 0;
 }
 
+/* AbstractCheckCaseRule: "Right Phrase=message" -> "right phrase=Right Phrase\tmessage" */
+static char *check_case_lines(const char *content) {
+    char *out = NULL;
+    size_t size = 0;
+    FILE *f = open_memstream(&out, &size);
+    if (!f) return NULL;
+    for (const char *line = content; *line;) {
+        size_t len = strcspn(line, "\r\n"), n = strcspn(line, "#\r\n");
+        const char *eq = memchr(line, '=', n), *msg = eq ? eq + 1 : line + n;
+        size_t end = eq ? (size_t)(eq - line) : n;
+        while (end > 0 && line[end - 1] == ' ') end--;
+        char *right = strndup(line, end), *lower = right ? ll_utf8_tolower(right) : NULL;
+        while (msg < line + n && *msg == ' ') msg++;
+        if (lower && *lower) {
+            fprintf(f, "%s=%s", lower, right);
+            if (msg < line + n) fprintf(f, "\t%.*s", (int)(line + n - msg), msg);
+            fputc('\n', f);
+        }
+        free(right);
+        free(lower);
+        line += len;
+        line += strspn(line, "\r\n");
+    }
+    if (fclose(f) != 0) {
+        free(out);
+        return NULL;
+    }
+    return out;
+}
+
 static int load_asr2_file(replace_data *d, const char *data_dir, const char *rel) {
     char *content = read_data_file(data_dir, rel, NULL, 0);
+    if (content && d->check_case) {
+        char *lines = check_case_lines(content);
+        free(content);
+        content = lines;
+    }
     if (!content) return -1;
     char *save = NULL;
     for (char *raw = strtok_r(content, "\n", &save); raw; raw = strtok_r(NULL, "\n", &save)) {
@@ -479,15 +521,30 @@ static char *asr1_build_message(const replace_data *d, const char *token,
     return strdup("");
 }
 
+/* isTokenException() */
+static int is_skipped(const replace_data *d, const ll_token *tok) {
+    if (!d->skip_tokens) return 0;
+    if ((d->skip_tokens & SKIP_IMMUNIZED) && tok->immunized) return 1;
+    if ((d->skip_tokens & SKIP_IGNORED) && tok->ignore_spelling) return 1;
+    int names = (d->skip_tokens & SKIP_PROPER_NOUNS) ||
+                ((d->skip_tokens & SKIP_LONG_PROPER_NOUNS) && tok->text && ll_utf8_len(tok->text) > 1);
+    for (size_t i = 0; i < tok->n_readings; i++) {
+        const char *p = tok->readings[i].pos;
+        if (!p) continue;
+        if (names && strncmp(p, "NP", 2) == 0) return 1;
+        if ((d->skip_tokens & SKIP_ENGLISH) && strncmp(p, "_english_ignore_", 16) == 0) return 1;
+    }
+    return 0;
+}
+
 static int asr1_match_generic(ll_language *lang, ll_rule *rule, ll_token *tokens,
                               size_t n_tokens, const char *text, ll_rule_match_vec *out) {
-    (void)text;
     replace_data *d = (replace_data *)ll_native_rule_data(lang, rule);
     if (!d) return 0;
     for (size_t i = 1; i < n_tokens; i++) {
         ll_token *tok = &tokens[i];
         if (tok->sent_start || tok->immunized || tok->ignore_spelling) continue;
-        if (d->ignore_tagged && token_is_tagged_lt(tok)) continue;
+        if (is_skipped(d, tok) || (d->ignore_tagged && ll_native_is_tagged(tok))) continue;
         const char *original = tok->text ? tok->text : "";
         char *token_string = d->case_sensitive ? strdup(original) : ll_utf8_tolower(original);
         if (!token_string) return -1;
@@ -583,6 +640,9 @@ static int asr1_match_generic(ll_language *lang, ll_rule *rule, ll_token *tokens
                     free(token_string);
                     return -1;
                 }
+                if (d->accept &&
+                    !d->accept(lang, rule, tokens, n_tokens, text, &out->items[out->n - 1]))
+                    ll_native_truncate(out, out->n - 1);
             } else {
                 ll_strvec_free(&repls);
             }
@@ -705,7 +765,7 @@ static int asr1_match_verbs(ll_language *lang, ll_rule *rule, ll_token *tokens, 
     for (size_t i = 1; i < n_tokens; i++) {
         ll_token *tok = &tokens[i];
         if (tok->sent_start) continue;
-        if (d->ignore_tagged && token_is_tagged_lt(tok)) continue;
+        if (d->ignore_tagged && ll_native_is_tagged(tok)) continue;
         const char *original = tok->text ? tok->text : "";
         char *token_string = ll_utf8_tolower(original);
         if (!token_string) return -1;
@@ -878,10 +938,26 @@ static int token_ws_before(const ll_token *tokens, size_t i) {
     return 0;
 }
 
+static int is_english(const ll_token *tok) {
+    for (size_t i = 0; i < tok->n_readings; i++)
+        if (tok->readings[i].pos && strcmp(tok->readings[i].pos, "_english_ignore_") == 0) return 1;
+    return 0;
+}
+
+/* The phrase, or a part of it, is written as it should be. */
+static int is_right_case(const char *phrase, const char *right, int at_start) {
+    if (strcmp(phrase, right) == 0) return 1;
+    char *upper = at_start ? ll_utf8_upper_first(right) : NULL;
+    int same = upper && strcmp(phrase, upper) == 0;
+    free(upper);
+    return same;
+}
+
+/* *covered: last token of the phrases that are right (only for check_case). */
 static int asr2_create_match(const ll_language *lang, replace_data *d, ll_rule *rule, ll_rule_match_vec *out,
                              const sr2_entry *e, size_t start_index, size_t end_index,
                              const char *original_str, const ll_token *tokens, size_t nt,
-                             size_t sent_start) {
+                             size_t sent_start, size_t *covered) {
     if (!e) return 0;
     ll_strvec repls = {0};
     if (split_by(e->suggestion ? e->suggestion : "", '|', &repls) != 0) {
@@ -914,6 +990,33 @@ static int asr2_create_match(const ll_language *lang, replace_data *d, ll_rule *
                            : strdup(original_str);
     int is_capitalized = first_orig && ll_is_capitalized_word(first_orig);
     free(first_orig);
+    if (d->check_case) {
+        int done = end_index <= *covered || repls.n == 0;
+        if (!done && is_right_case(original_str, repls.items[0], sent_start == start_index)) {
+            /* the last match may be a part of this phrase */
+            if (out->n > 0 && out->items[out->n - 1].to > from_pos) ll_native_truncate(out, out->n - 1);
+            *covered = end_index;
+            done = 1;
+        } else if (!done && !first_camel) {
+            char *upper = ll_utf8_toupper(original_str);
+            if (upper && strcmp(upper, original_str) == 0) {
+                *covered = end_index;
+                done = 1;
+            }
+            free(upper);
+        }
+        if (done) {
+            ll_strvec_free(&repls);
+            return 0;
+        }
+        is_all_upper = is_capitalized = 0; /* they do not change the suggestions */
+    }
+    if (d->skip_in_english &&
+        ((start_index > 1 && is_english(&tokens[start_index]) && is_english(&tokens[start_index - 1])) ||
+         (end_index + 1 < nt && is_english(&tokens[end_index]) && is_english(&tokens[end_index + 1])))) {
+        ll_strvec_free(&repls);
+        return 0;
+    }
     ll_strvec final_repls = {0};
     for (size_t i = 0; i < repls.n; i++) {
         const char *repl = repls.items[i];
@@ -1023,29 +1126,17 @@ static int asr2_create_match(const ll_language *lang, replace_data *d, ll_rule *
     return 0;
 }
 
-static int asr2_skip_token(const replace_data *d, const ll_token *tok) {
-    if (!d->skip_tokens) return 0;
-    if ((d->skip_tokens & SKIP_IMMUNIZED) && tok->immunized) return 1;
-    for (size_t i = 0; i < tok->n_readings; i++) {
-        const char *p = tok->readings[i].pos;
-        if (!p) continue;
-        if ((d->skip_tokens & SKIP_PROPER_NOUNS) && strncmp(p, "NP", 2) == 0) return 1;
-        if ((d->skip_tokens & SKIP_ENGLISH) && strncmp(p, "_english_ignore_", 16) == 0) return 1;
-    }
-    return 0;
-}
-
 static int asr2_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t n_tokens,
                       const char *text, ll_rule_match_vec *out) {
     (void)text;
     replace_data *d = (replace_data *)ll_native_rule_data(lang, rule);
     if (!d) return 0;
     if (n_tokens < 2) return 0;
-    size_t sent_start = 1;
+    size_t sent_start = 1, covered = 0;
     while (sent_start < n_tokens && is_punctuation_start(tokens[sent_start].text ? tokens[sent_start].text : ""))
         sent_start++;
     for (size_t start = sent_start; start < n_tokens; start++) {
-        if (asr2_skip_token(d, &tokens[start])) continue;
+        if (is_skipped(d, &tokens[start])) continue;
         const char *tok = tokens[start].text ? tokens[start].text : "";
         if (!*tok) continue;
         /* concatenate adjacent tokens without whitespace */
@@ -1109,7 +1200,7 @@ static int asr2_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
                     sr2_entry *e = (sr2_entry *)ll_strmap_get(&d->full_space, key_str);
                     free(key_str);
                     if (asr2_create_match(lang, d, rule, out, e, start, end, original_str, tokens,
-                                          n_tokens, sent_start) != 0) {
+                                          n_tokens, sent_start, &covered) != 0) {
                         free(key_builder);
                         free(tok_key);
                         return -1;
@@ -1157,7 +1248,7 @@ static int asr2_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
                 sr2_entry *e = (sr2_entry *)ll_strmap_get(&d->full_nospace, key_str);
                 free(key_str);
                 if (asr2_create_match(lang, d, rule, out, e, start, end, key_builder, tokens,
-                                      n_tokens, sent_start) != 0) {
+                                      n_tokens, sent_start, &covered) != 0) {
                     free(key_builder);
                     free(tok_key);
                     return -1;
@@ -1389,6 +1480,79 @@ static int init_portuguese(ll_language *lang, const char *code, const char *data
     return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* Catalan                                                            */
+/* ------------------------------------------------------------------ */
+
+static int init_catalan(ll_language *lang, const char *data_dir, char *err, size_t errsz) {
+    /* clang-format off */
+    static const struct {
+        int asr2;
+        const char *id, *files[2], *cat_id, *cat_name, *type, *name, *short_desc, *msg, *url;
+        int sub_ids, ignore_tagged, picky_off, check_case, skip_in_english, fit;
+        unsigned skip_tokens;
+    } rules[] = {
+        {0, "CA_SIMPLE_REPLACE_BALEARIC", {"replace_balearic.txt"}, "TYPOS", "Errors ortogràfics", "grammar",
+         "Suggeriments per a formes balears: $match", "Possible error ortogràfic.",
+         "Possible error ortogràfic (forma verbal vàlida en la varietat balear).", NULL,
+         1, 0, 0, 0, 0, 0, SKIP_PROPER_NOUNS | SKIP_ENGLISH},
+        {0, "CA_SIMPLE_REPLACE_SIMPLE", {"replace.txt", "replace_custom.txt"}, "TYPOS", "Errors ortogràfics",
+         "grammar", "Paraula incorrecta: $match", "Paraula incorrecta", "¿Volíeu dir «$first»?", NULL,
+         1, 1, 0, 0, 0, 1, 0},
+        {1, "CA_SIMPLE_REPLACE_MULTIWORDS", {"replace_multiwords.txt"}, "GRAMMAR", "Gramàtica", "grammar",
+         "Expressions inadequades: $match", "Expressió inadequada", "Expressió incorrecta.", NULL,
+         1, 0, 0, 0, 0, 0, 0},
+        {0, "CA_SIMPLE_REPLACE_DIACRITICS_IEC", {"replace_diacritics_iec.txt"}, "DIACRITICS_IEC",
+         "Z) Accents diacrítics segons l'IEC", "grammar",
+         "Accents diacrítics segons les normes noves (2017): $match", "Hi sobra l'accent.",
+         "Hi sobra l'accent diacrític (segons les normes noves).", NULL,
+         1, 0, 0, 0, 0, 0, SKIP_PROPER_NOUNS},
+        {1, "CA_SIMPLE_REPLACE_ANGLICISM", {"replace_anglicism.txt"}, "STYLE", "Estil", "style",
+         "Anglicismes innecessaris: $match", "Anglicisme innecessari",
+         "Anglicisme innecessari. Considereu fer servir una altra paraula.", NULL,
+         1, 0, 0, 0, 1, 0, SKIP_LONG_PROPER_NOUNS | SKIP_IMMUNIZED | SKIP_IGNORED},
+        {1, "CA_CHECKCASE", {"check_case.txt"}, "CASING", "Majúscules i minúscules", "typographical",
+         "Comprova majúscules i minúscules: $match", "Majúscules i minúscules",
+         "Majúscules i minúscules recomanades. Alguns llibres d'estil poden suggerir solucions diferents en "
+         "alguns casos.", NULL,
+         1, 0, 0, 1, 0, 0, 0},
+        {0, "ADVERBIS_MENT", {"replace_adverbs_ment.txt"}, "PICKY_STYLE", "regles d'estil, mode perfeccionaista",
+         "style", "Alternatives a adverbis acabats en -ment: $match", "Alternatives a adverbis acabats en -ment",
+         "A vegades s'abusa dels adverbis acabats en -ment en detriment de formes més àgils.",
+         "https://esadir.cat/gramatica/sintaxi/advermanera",
+         0, 0, 1, 0, 0, 0, 0},
+    };
+    /* clang-format on */
+    for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); i++) {
+        replace_data *d = new_replace_data(rules[i].asr2);
+        if (!d) return -1;
+        d->variant = ASR1_TEMPLATE;
+        d->case_sensitive = d->check_lemmas = 0;
+        d->desc = rules[i].name;
+        d->short_desc = rules[i].short_desc;
+        d->msg_template = rules[i].msg;
+        d->sub_rule_ids = rules[i].sub_ids;
+        d->ignore_tagged = rules[i].ignore_tagged;
+        d->check_case = rules[i].check_case;
+        d->skip_in_english = rules[i].skip_in_english;
+        d->skip_tokens = rules[i].skip_tokens;
+        if (rules[i].fit) d->accept = ll_catalan_fit_replacement;
+        for (size_t k = 0; k < 2 && rules[i].files[k]; k++)
+            if ((d->asr2 ? load_asr2_file(d, data_dir, rules[i].files[k])
+                         : load_asr1_file(d, data_dir, rules[i].files[k])) != 0) {
+                replace_data_free(d);
+                ll_set_error(err, errsz, "cannot load replacement data %s", rules[i].files[k]);
+                return -1;
+            }
+        if (ll_native_add_rule(lang, rules[i].id, rules[i].name, rules[i].cat_id, rules[i].cat_name,
+                               rules[i].type, rules[i].url, rules[i].picky_off, rules[i].picky_off,
+                               d->asr2 ? asr2_match : asr1_match_generic, NULL, d, replace_data_free,
+                               err, errsz) != 0)
+            return -1;
+    }
+    return 0;
+}
+
 /* Adapter for Spanish verbs. */
 static int asr1_verbs_adapter(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t nt,
                               const char *text, ll_rule_match_vec *out) {
@@ -1401,6 +1565,7 @@ int ll_replace_native_rules_init(ll_language *lang, const char *lang_code,
     if (!lang || !lang_code || !data_dir) return 0;
     if (ll_is_portuguese_code(lang_code))
         return init_portuguese(lang, lang_code, data_dir, err, errsz);
+    if (ll_is_catalan_code(lang_code)) return init_catalan(lang, data_dir, err, errsz);
     if (ll_is_german_code(lang_code)) {
         static const char *const files[] = {"replace.txt", "replace_custom.txt"};
         static const char *const name = "Prüft auf bestimmte falsche Wörter/Phrasen: $match";

@@ -46,8 +46,8 @@ both readability rules, the three data-driven French rules and the two
 `FRENCH_WHITESPACE` rules). All 14 are implemented natively; they are not part
 of the 108 count, which covers only es/gl/it/da/sk/en/ro.
 
-Asturian (`ast`), Breton (`br`), Portuguese (`pt`) and German (`de`) are also outside the 108 count. Their rules
-come from `getRelevantRules()` in LanguageTool 6.8 and are all implemented:
+Asturian (`ast`), Breton (`br`), Portuguese (`pt`), German (`de`) and Catalan (`ca`)
+are also outside the 108 count. Their rules come from `getRelevantRules()` in LanguageTool 6.8 and are all implemented:
 
 - `ast`, **6** rules: `COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`,
   `UNPAIRED_BRACKETS`, `MORFOLOGIK_RULE_AST`, `UPPERCASE_SENTENCE_START`,
@@ -101,6 +101,24 @@ come from `getRelevantRules()` in LanguageTool 6.8 and are all implemented:
     `TOO_OFTEN_USED_NOUN_DE`, `TOO_OFTEN_USED_ADJECTIVE_DE`.
 - `de-DE` and `de-AT` add `DE_COMPOUNDS`, `de-CH` adds `DE_CH_COMPOUNDS`; the
   speller of `de-AT`/`de-CH` is `AUSTRIAN_`/`SWISS_GERMAN_SPELLER_RULE`.
+- `ca`, **29** rules, inherited by every variant:
+  - generic: `COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`,
+    `UNPAIRED_BRACKETS`, `UPPERCASE_SENTENCE_START`, `WHITESPACE_RULE`,
+    `TOO_LONG_SENTENCE` (picky), `PUNCTUATION_PARAGRAPH_END` (picky);
+  - Catalan: `MORFOLOGIK_RULE_CA_ES`, `CATALAN_WORD_REPEAT_RULE`,
+    `CATALAN_WORD_REPEAT_BEGINNING_RULE` (picky), `CATALAN_WRONG_WORD_IN_CONTEXT`,
+    `CA_SIMPLE_REPLACE_VERBS`, `CA_SIMPLE_REPLACE_BALEARIC` (off in `ca-ES-balear`),
+    `CA_SIMPLE_REPLACE_SIMPLE`, `CA_SIMPLE_REPLACE_MULTIWORDS`,
+    `CA_SIMPLE_REPLACE_DIACRITICS_IEC`, `CA_SIMPLE_REPLACE_ANGLICISM`,
+    `CA_SIMPLE_REPLACE_DNV`, `CA_SIMPLE_REPLACE_DNV_COLLOQUIAL`,
+    `CA_SIMPLE_REPLACE_DNV_SECONDARY`, `NOMS_OPERACIONS`,
+    `PRONOMS_FEBLES_DUPLICATS`, `CA_CHECKCASE`, `CA_COMPOUNDS`,
+    `CA_WORD_COHERENCY`, `IGNORE_PROPER_NOUNS` (never reported: it removes other
+    matches on proper nouns); off by default — `CA_UNPAIRED_QUESTION`,
+    `CA_UNPAIRED_EXCLAMATION`, `ADVERBIS_MENT`.
+- `ca-ES-valencia` adds `CA_WORD_COHERENCY_VALENCIA`.
+- Not implemented, because they need a LanguageTool server: `CA_REMOTE_RULE`,
+  `CA_SPLIT_LONG_SENTENCE`.
 - Not implemented, because they need n-gram data: `PortugueseConfusionProbabilityRule`,
   `GermanConfusionProbabilityRule`, `UpperCaseNgramRule`, `ProhibitedCompoundRule`.
 
@@ -113,12 +131,12 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 
 | Rule ID | Languages | Notes |
 |---|---|---|
-| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de | `CommaWhitespaceRule` |
-| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de (`DE_` prefix) | `DoublePunctuationRule` |
-| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de | `MultipleWhitespaceRule` |
-| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de | `UppercaseSentenceStartRule` |
+| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de, ca | `CommaWhitespaceRule` |
+| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de (`DE_` prefix), ca | `DoublePunctuationRule` |
+| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de, ca | `MultipleWhitespaceRule` |
+| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de, ca | `UppercaseSentenceStartRule` |
 | `SENTENCE_WHITESPACE` | gl, en variants, fr, br, pt, de (`DE_` prefix) | `SentenceWhitespaceRule` |
-| `PUNCTUATION_PARAGRAPH_END` | gl, en variants, pt, de | `PunctuationMarkAtParagraphEnd` (picky) |
+| `PUNCTUATION_PARAGRAPH_END` | gl, en variants, pt, de, ca | `PunctuationMarkAtParagraphEnd` (picky) |
 
 ### Additional native rule implementations
 
@@ -136,6 +154,8 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 | `init_portuguese()` in `src/core/native_{rules_extra,replace,compound,misc,style,units}.c` | the other Portuguese rules listed above |
 | `src/lang/de/german_{native,agreement,case,verb,comma,style}.c` | German-specific rules |
 | `init_german()` and `COMP_DE*` paths in `src/core/native_*.c` | the other German rules listed above |
+| `src/lang/ca/catalan_native.c` | Catalan-specific rules |
+| `init_catalan()` and `COMP_CA` paths in `src/core/native_*.c` | the other Catalan rules listed above |
 | `src/core/native_style.c` | `READABILITY_RULE_DIFFICULT`, `READABILITY_RULE_SIMPLE`, `TOO_OFTEN_USED_VERB_EN`, `TOO_OFTEN_USED_NOUN_EN`, `TOO_OFTEN_USED_ADJECTIVE_EN` |
 | `src/core/native_units.c` | `METRIC_UNITS_EN_US`, `METRIC_UNITS_EN_IMPERIAL` (unit families, naturalness sorting, number parsing/formatting, converted-in-text checks and anti-patterns) |
 

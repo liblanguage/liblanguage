@@ -59,18 +59,35 @@ static int join_emails(ll_raw_token_vec *toks) {
         }
     }
     if (!has_at) return 0;
-    size_t base = toks->items[0].start;
-    size_t end = toks->items[toks->n - 1].end;
-    size_t blen = end - base;
-    char *buf = (char *)malloc(blen + 1);
-    if (!buf) return 0;
-    memset(buf, ' ', blen);
-    buf[blen] = '\0';
+    /* The concatenated token texts, which can be shorter or longer than the
+     * source; at[i] is the position of token i. */
+    size_t blen = 0;
     for (size_t i = 0; i < toks->n; i++) {
-        size_t off = toks->items[i].start - base;
-        size_t l = toks->items[i].end - toks->items[i].start;
-        if (off + l <= blen) memcpy(buf + off, toks->items[i].text, l);
+        if (i > 0 && toks->items[i].start > toks->items[i - 1].end)
+            blen += toks->items[i].start - toks->items[i - 1].end;
+        blen += strlen(toks->items[i].text);
     }
+    char *buf = (char *)malloc(blen + 1);
+    span *at = (span *)malloc(toks->n * sizeof(span));
+    if (!buf || !at) {
+        free(buf);
+        free(at);
+        return 0;
+    }
+    blen = 0;
+    for (size_t i = 0; i < toks->n; i++) {
+        if (i > 0 && toks->items[i].start > toks->items[i - 1].end) {
+            size_t gap = toks->items[i].start - toks->items[i - 1].end;
+            memset(buf + blen, ' ', gap);
+            blen += gap;
+        }
+        size_t l = strlen(toks->items[i].text);
+        memcpy(buf + blen, toks->items[i].text, l);
+        at[i].start = blen;
+        blen += l;
+        at[i].end = blen;
+    }
+    buf[blen] = '\0';
     const char *pattern =
         "[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@((\\[[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\])|"
         "(([a-zA-Z\\-0-9]+\\.)+[a-zA-Z]{2,}))\\b";
@@ -80,6 +97,7 @@ static int join_emails(ll_raw_token_vec *toks) {
                                      &errcode, &erroff, NULL);
     if (!code) {
         free(buf);
+        free(at);
         return 0;
     }
     pcre2_match_data *md = pcre2_match_data_create_from_pattern(code, NULL);
@@ -97,8 +115,8 @@ static int join_emails(ll_raw_token_vec *toks) {
             matches = ni;
             cm = nc;
         }
-        matches[nm].start = base + ov[0];
-        matches[nm].end = base + ov[1];
+        matches[nm].start = ov[0];
+        matches[nm].end = ov[1];
         nm++;
         pos = ov[1] > ov[0] ? (size_t)ov[1] : (size_t)ov[1] + 1;
     }
@@ -107,6 +125,7 @@ static int join_emails(ll_raw_token_vec *toks) {
     if (nm == 0) {
         free(matches);
         free(buf);
+        free(at);
         return 0;
     }
     qsort(matches, nm, sizeof(span), cmp_span);
@@ -114,14 +133,14 @@ static int join_emails(ll_raw_token_vec *toks) {
     size_t ti = 0;
     for (size_t mi = 0; mi < nm; mi++) {
         size_t ms = matches[mi].start, me = matches[mi].end;
-        while (ti < toks->n && toks->items[ti].end <= ms) {
+        while (ti < toks->n && at[ti].end <= ms) {
             ll_raw_token t = toks->items[ti++];
             ll_raw_push_owned(&out, t.text, t.start, t.end);
         }
         size_t first = ti;
-        while (ti < toks->n && toks->items[ti].end <= me) ti++;
-        if (ti > first && toks->items[first].start == ms && toks->items[ti - 1].end == me) {
-            ll_raw_push_n(&out, buf + (ms - base), me - ms, ms, me);
+        while (ti < toks->n && at[ti].end <= me) ti++;
+        if (ti > first && at[first].start == ms && at[ti - 1].end == me) {
+            ll_raw_push_n(&out, buf + ms, me - ms, toks->items[first].start, toks->items[ti - 1].end);
             for (size_t k = first; k < ti; k++) free(toks->items[k].text);
         } else {
             for (size_t k = first; k < ti; k++) {
@@ -138,6 +157,7 @@ static int join_emails(ll_raw_token_vec *toks) {
     *toks = out;
     free(matches);
     free(buf);
+    free(at);
     return 0;
 }
 

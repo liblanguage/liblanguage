@@ -99,6 +99,16 @@ set(LL_SOURCES
     src/lang/br/breton_tagger.c
     src/lang/br/breton_filters.c
     src/lang/br/breton_native.c
+    src/lang/ca/catalan.c
+    src/lang/ca/catalan_tokenizer.c
+    src/lang/ca/catalan_tagger.c
+    src/lang/ca/catalan_synth.c
+    src/lang/ca/catalan_adapt.c
+    src/lang/ca/catalan_verbs.c
+    src/lang/ca/catalan_filters.c
+    src/lang/ca/catalan_phrase_filters.c
+    src/lang/ca/catalan_spelling.c
+    src/lang/ca/catalan_native.c
     src/lang/de/german.c
     src/lang/de/german_compound.c
     src/lang/de/german_tagger.c
@@ -226,7 +236,7 @@ install(TARGETS language
 )
 install(DIRECTORY include/liblanguage DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data")
-    install(DIRECTORY data/es data/gl data/it data/da data/sk data/ro data/en data/fr data/ast data/br data/pt data/de
+    install(DIRECTORY data/es data/gl data/it data/da data/sk data/ro data/en data/fr data/ast data/br data/pt data/de data/ca
             DESTINATION ${CMAKE_INSTALL_DATADIR}/liblanguage)
 else()
     message(WARNING "data/ not found; run scripts/fetch_data.py to install language data")

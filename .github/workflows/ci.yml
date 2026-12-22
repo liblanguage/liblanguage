@@ -6,7 +6,7 @@ on:
 
 env:
   LL_DATA_REPO: liblanguage/liblanguage-data
-  LL_DATA_TAG: data-2026.12-lt68
+  LL_DATA_TAG: data-2026.12.1-lt68
 
 jobs:
   build-and-conformance:
@@ -50,9 +50,13 @@ jobs:
           ./build/ll-conformance --lang de | grep -F "11503/11505"
           for lang in de-DE de-AT; do ./build/ll-conformance --lang $lang | grep -F "11567/11569"; done
           ./build/ll-conformance --lang de-CH | grep -F "11568/11570"
+          # Known upstream examples; see AGENTS.md.
+          ./build/ll-conformance --lang ca | grep -F "24876/24892"
+          ./build/ll-conformance --lang ca-ES-valencia | grep -F "24816/24898"
+          ./build/ll-conformance --lang ca-ES-balear | grep -F "24852/24892"
       - name: Data manifests
         run: |
-          for lang in es gl it da sk en ro fr ast br pt de; do python3 .data-repo/scripts/lt_data.py verify data/$lang; done
+          for lang in es gl it da sk en ro fr ast br pt de ca; do python3 .data-repo/scripts/lt_data.py verify data/$lang; done
       - name: Benchmark smoke
         run: |
           ./build/ll-bench --lang gl --iterations 2 --json
@@ -94,6 +98,7 @@ jobs:
           ./build-asan/ll-conformance --lang br --max-fail 1
           ./build-asan/ll-conformance --lang pt-PT --max-fail 1
           ./build-asan/ll-conformance --lang de-DE | grep -F "11567/11569"
+          ./build-asan/ll-conformance --lang ca | grep -F "24876/24892"
           ./build-asan/ll-conformance --lang es --data-dir data/es --max-fail 1
 
   pack-only-no-xml:
@@ -142,6 +147,8 @@ jobs:
           ./build-noxml/ll-conformance --lang br --data-dir /tmp/br.llpack --max-fail 1
           ./build-noxml/ll-conformance --lang pt-PT --data-dir /tmp/pt.llpack --max-fail 1
           ./build-noxml/ll-conformance --lang de-CH --data-dir /tmp/de.llpack | grep -F "11568/11570"
+          ./build-xml/ll-data bundle data/ca /tmp/ca.llpack --compress
+          ./build-noxml/ll-conformance --lang ca-ES-valencia --data-dir /tmp/ca.llpack | grep -F "24816/24898"
           printf 'Os can está no prado.\n' | ./build-noxml/ll-check --lang gl --data-dir /tmp/gl.llpack
           printf 'I love organise.\n' | ./build-noxml/ll-check --lang en-GB --data-dir /tmp/en.llpack --rules OXFORD_SPELLING_Z_NOT_S
 

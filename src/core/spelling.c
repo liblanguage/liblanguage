@@ -279,12 +279,19 @@ static int spelling_case_insensitive_equal(const char *a, const char *b) {
     return eq;
 }
 
-static void spelling_add_weighted(ll_strvec *out, const ll_weighted_vec *wv) {
-    for (size_t i = 0; i < wv->n; i++) ll_strvec_push(out, wv->items[i].word);
+/* Up to the first one that is much worse than the one before it. */
+static void spelling_add_weighted(ll_strvec *out, const ll_weighted_vec *wv, int max_diff) {
+    int previous = -1;
+    for (size_t i = 0; i < wv->n; i++) {
+        if (max_diff > 0 && previous > 0 && wv->items[i].weight - previous > max_diff) break;
+        ll_strvec_push(out, wv->items[i].word);
+        previous = wv->items[i].weight;
+    }
 }
 
 static void spelling_calc_suggestions(ll_spelling_rule *sr, const char *word, ll_strvec *out) {
     const ll_speller *sp = sr->lang->speller;
+    int max_diff = sr->hooks ? sr->hooks->max_weight_diff : 0;
     if (sr->hooks && sr->hooks->only_suggestions) {
         ll_strvec only = {0};
         if (sr->hooks->only_suggestions(sr->lang, word, &only) && only.n > 0) {
@@ -297,7 +304,7 @@ static void spelling_calc_suggestions(ll_spelling_rule *sr, const char *word, ll
     ll_strvec defaults = {0};
     ll_weighted_vec w1 = {0};
     ll_speller_get_suggestions(sp, word, 1, &w1);
-    spelling_add_weighted(&defaults, &w1);
+    spelling_add_weighted(&defaults, &w1, max_diff);
     ll_weighted_vec_free(&w1);
     int only_case_differs = 0;
     if (defaults.n > 0 && spelling_case_insensitive_equal(word, defaults.items[0]))
@@ -306,12 +313,12 @@ static void spelling_calc_suggestions(ll_spelling_rule *sr, const char *word, ll
     if (wlen >= 3 && (only_case_differs || defaults.n == 0)) {
         ll_weighted_vec w2 = {0};
         ll_speller_get_suggestions(sp, word, 2, &w2);
-        spelling_add_weighted(&defaults, &w2);
+        spelling_add_weighted(&defaults, &w2, max_diff);
         ll_weighted_vec_free(&w2);
         if (wlen >= 5 && defaults.n == 0) {
             ll_weighted_vec w3 = {0};
             ll_speller_get_suggestions(sp, word, 3, &w3);
-            spelling_add_weighted(&defaults, &w3);
+            spelling_add_weighted(&defaults, &w3, max_diff);
             ll_weighted_vec_free(&w3);
         }
     }

@@ -10,7 +10,7 @@ permissions:
 
 env:
   LL_DATA_REPO: liblanguage/liblanguage-data
-  LL_DATA_TAG: data-2026.12-lt68
+  LL_DATA_TAG: data-2026.12.1-lt68
 
 jobs:
   release:
@@ -38,7 +38,7 @@ jobs:
       - name: Build language bundles
         run: |
           mkdir -p dist
-          for lang in es gl it da sk ro en fr ast br pt de; do
+          for lang in es gl it da sk ro en fr ast br pt de ca; do
             ./build/ll-data bundle "data/$lang" "dist/$lang.llpack" --compress \
               --language "$lang" --license "See data/$lang license files" \
               --provenance "LanguageTool 6.8 data ($LL_DATA_TAG)" \
@@ -46,10 +46,12 @@ jobs:
           done
       - name: Verify language bundles
         run: |
-          for lang in es gl it da sk ro en fr ast br pt de; do
+          for lang in es gl it da sk ro en fr ast br pt de ca; do
             # Two upstream German examples (BEST_BESTE[2] and [4]) are known to fail.
             if [ "$lang" = de ]; then
               ./build/ll-conformance --lang de --data-dir dist/de.llpack | grep -F "11503/11505"
+            elif [ "$lang" = ca ]; then # known upstream examples, see AGENTS.md
+              ./build/ll-conformance --lang ca --data-dir dist/ca.llpack | grep -F "24876/24892"
             else
               ./build/ll-conformance --lang "$lang" --data-dir "dist/$lang.llpack" --max-fail 1
             fi

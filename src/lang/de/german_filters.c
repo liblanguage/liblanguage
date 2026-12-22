@@ -159,7 +159,7 @@ static int multitoken_speller(ll_filter_ctx *c) {
     return ll_filter_multitoken_speller(c, is_misspelled);
 }
 
-static int advanced_synthesizer(ll_filter_ctx *c) { return ll_filter_advanced_synthesizer(c, NULL); }
+static int advanced_synthesizer(ll_filter_ctx *c) { return ll_filter_advanced_synthesizer(c, NULL, NULL); }
 
 /* ------------------------------------------------------------ InsertComma */
 

@@ -44,15 +44,28 @@ static int token_clone_into(ll_token *dst, const ll_token *src) {
     return 0;
 }
 
-int ll_sentence_snapshot_pre(ll_sentence *s) {
-    if (!s || s->pre_tokens) return 0;
-    if (s->n_tokens == 0) return 0;
+/* LanguageTool keeps the token array from before the disambiguation rules, but
+ * its token objects are shared with the disambiguated sentence: actions that
+ * change a token in place (add, remove, addchunk, immunize) show up in both,
+ * while those that build a new token (replace, filter, unify) leave the old one
+ * behind. So a token is copied just before it is replaced for the first time,
+ * and the ones that never were at the end. */
+int ll_sentence_begin_pre(ll_sentence *s) {
+    if (s->pre_tokens || s->n_tokens == 0) return 0;
     s->pre_tokens = (ll_token *)calloc(s->n_tokens, sizeof(ll_token));
     if (!s->pre_tokens) return -1;
     s->n_pre_tokens = s->n_tokens;
-    for (size_t i = 0; i < s->n_tokens; i++) {
-        if (token_clone_into(&s->pre_tokens[i], &s->tokens[i]) != 0) return -1;
-    }
+    return 0;
+}
+
+int ll_sentence_detach_pre(ll_sentence *s, size_t i) {
+    if (!s->pre_tokens || i >= s->n_pre_tokens || s->pre_tokens[i].text) return 0;
+    return token_clone_into(&s->pre_tokens[i], &s->tokens[i]);
+}
+
+int ll_sentence_finish_pre(ll_sentence *s) {
+    for (size_t i = 0; i < s->n_pre_tokens; i++)
+        if (ll_sentence_detach_pre(s, i) != 0) return -1;
     return 0;
 }
 

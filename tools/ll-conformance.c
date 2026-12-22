@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
             ll_sentence single;
             memset(&single, 0, sizeof(single));
             int use_single = is_pos && (strcmp(lang_code, "gl") == 0 || strcmp(lang_code, "ro") == 0 ||
-                                          strcmp(lang_code, "br") == 0);
+                                          strcmp(lang_code, "br") == 0 || strncmp(lang_code, "ca", 2) == 0);
             char err[512] = {0};
             if (use_single) {
                 if (ll_analyze_single_sentence(lang, text, &single, err, sizeof(err)) != 0) {

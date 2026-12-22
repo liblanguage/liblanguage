@@ -273,7 +273,8 @@ int ll_parse_token_node(ll_parse_ctx *ctx, xmlNodePtr node, int case_sensitive_d
         if (ch->type != XML_ELEMENT_NODE) continue;
         if (ll_xml_is(ch, "exception")) {
             ll_exception ex;
-            if (parse_exception_node(ctx, ch, t->case_sensitive, &ex) != 0) {
+            /* cs, not t->case_sensitive: \p{Lu} in the token's text doesn't affect its exceptions. */
+            if (parse_exception_node(ctx, ch, cs, &ex) != 0) {
                 if (!ctx->failed) {
                     ll_set_error(ctx->err, ctx->errsz, "invalid exception");
                     ctx->failed = 1;

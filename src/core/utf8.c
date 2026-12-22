@@ -283,6 +283,7 @@ int ll_utf8_is_upper(uint32_t cp) {
 }
 int ll_utf8_is_lower(uint32_t cp) {
     if (cp < 0x80) return cp >= 'a' && cp <= 'z';
+    if (cp == 0xAA || cp == 0xBA) return 1; /* ª and º: Other_Lowercase, as in Java */
     return utf8proc_category((utf8proc_int32_t)cp) == UTF8PROC_CATEGORY_LL;
 }
 int ll_utf8_is_letter(uint32_t cp) {

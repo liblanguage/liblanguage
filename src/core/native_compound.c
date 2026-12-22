@@ -9,10 +9,10 @@
 
 /* Native AbstractCompoundRule: ES_COMPOUNDS, EN_COMPOUNDS, SK_COMPOUNDS,
  * RO_COMPOUND, PT_COMPOUNDS_POST_REFORM, PT_COMPOUNDS_PRE_REFORM and
- * PT_COLOUR_HYPHENATION. */
+ * PT_COLOUR_HYPHENATION, DE_COMPOUNDS, CA_COMPOUNDS. */
 
 typedef enum { COMP_ES, COMP_EN, COMP_SK, COMP_RO, COMP_FR, COMP_PT, COMP_PT_POST, COMP_DE,
-               COMP_DE_SWISS } compound_kind;
+               COMP_DE_SWISS, COMP_CA } compound_kind;
 
 static int comp_tok_is_sent_start(const ll_token *t) {
     if (!t) return 0;
@@ -328,6 +328,7 @@ static int compound_is_correct_spell(ll_language *lang, compound_data *d, const 
         return !ll_speller_is_misspelled(lang->speller, word);
     }
     if (d->kind == COMP_DE || d->kind == COMP_DE_SWISS) return !ll_german_rejects(lang, word);
+    if (d->kind == COMP_CA) return ll_catalan_is_tagged(lang, word, 1);
     if (d->kind == COMP_ES || d->kind == COMP_FR) {
         ll_reading *rs = NULL;
         size_t nr = 0;
@@ -741,6 +742,13 @@ int ll_compound_native_rules_init(ll_language *lang, const char *lang_code, cons
                             "Dieses Wort wird zusammengeschrieben.",
                             "Diese Wörter werden zusammengeschrieben oder mit Bindestrich getrennt.",
                             "Zusammenschreibung von Wörtern", name, err, errsz);
+    }
+    if (ll_is_catalan_code(lang_code)) {
+        static const char *const name = "Paraules compostes amb guionet: $match";
+        return add_compound(lang, data_dir, "CA_COMPOUNDS", name, "MISC", "Miscel·lània", "misspelling",
+                            NULL, "compounds.txt", COMP_CA, "S'escriu amb un guionet.",
+                            "S'escriu junt sense espai ni guionet.", "S'escriu junt o amb guionet.",
+                            "Error de mot compost", name, err, errsz);
     }
     if (strcmp(lang_code, "es") == 0) {
         return add_compound(lang, data_dir, "ES_COMPOUNDS", "Palabras compuestas con guion: $match",

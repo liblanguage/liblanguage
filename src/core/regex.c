@@ -1075,11 +1075,19 @@ static char *normalize_java_regex(const char *pattern, int ascii_boundary) {
             find_java_class_end(pattern, len, i)) {
             class_union++;
             i++;
+            if (i < len && pattern[i] == '-') { /* literal at the start of the nested class */
+                if (norm_append(&out, &cap, &o, "\\-", 2) != 0) { free(out); return NULL; }
+                i++;
+            }
             continue;
         }
         if (pattern[i] == ']' && in_class && class_union > 0) {
             class_union--;
             i++;
+            if (o >= 2 && out[o - 1] == '-' && out[o - 2] != '\\') { /* literal at its end */
+                o--;
+                if (norm_append(&out, &cap, &o, "\\-", 2) != 0) { free(out); return NULL; }
+            }
             continue;
         }
         if (pattern[i] == ']' && in_class) {

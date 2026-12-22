@@ -59,8 +59,15 @@ int ll_filter_new_year_date(ll_filter_ctx *c, const ll_date_locale *loc);
 int ll_filter_ymd_new_year_date(ll_filter_ctx *c, const ll_date_locale *loc);
 int ll_filter_date_range(ll_filter_ctx *c);
 
-/* AbstractAdvancedSynthesizerFilter; skip_form is isSuggestionException(), optional. */
-int ll_filter_advanced_synthesizer(ll_filter_ctx *c, int (*skip_form)(const char *form, const char *tag));
+/* AbstractAdvancedSynthesizerFilter. Optional: skip_form is isSuggestionException(), and
+ * new_lemma is getNewLemma(), for newLemma:_... arguments. Returns 2 when there are no
+ * forms and the match is kept as it was. */
+int ll_filter_advanced_synthesizer(ll_filter_ctx *c, int (*skip_form)(const char *form, const char *tag),
+                                   const char *(*new_lemma)(const char *lemma));
+
+int ll_filter_add_commas(ll_filter_ctx *c);      /* AddCommasFilter */
+int ll_filter_apostrophe_type(ll_filter_ctx *c); /* ApostropheTypeFilter */
+int ll_filter_suppress_if_any(ll_filter_ctx *c); /* SuppressIfAnyRuleMatchesFilter */
 
 /* MultitokenSpellerFilter */
 int ll_filter_multitoken_speller(ll_filter_ctx *c, int (*is_misspelled)(ll_language *lang, const char *word));

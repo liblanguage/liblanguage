@@ -760,6 +760,78 @@ static void test_breton_pack(void) {
     ll_result_free(res);
 }
 
+/* Expected matches (and one suggestion) from LanguageTool's Catalan JUnit tests. */
+static void test_catalan_pack(void) {
+    static const struct {
+        const char *lang, *rule, *text;
+        size_t n;
+        const char *suggestion;
+    } cases[] = {
+        {"ca", "UNPAIRED_BRACKETS", "«\"És així\" o no»", 0, NULL},
+        {"ca", "UNPAIRED_BRACKETS", "És a 60º 50' 23\"", 0, NULL},
+        {"ca", "UNPAIRED_BRACKETS", "Això és «important, oi que sí?", 1, NULL},
+        {"ca", "UNPAIRED_BRACKETS", "(This is a test” sentence.", 2, NULL},
+        {"ca", "CATALAN_WRONG_WORD_IN_CONTEXT", "Sota els palis.", 1, NULL},
+        {"ca", "CATALAN_WRONG_WORD_IN_CONTEXT", "Els pal·lis.", 0, NULL},
+        {"ca", "CA_CHECKCASE", "Em vaig entrevistar amb Da Vinci", 1, "da"},
+        {"ca", "CA_CHECKCASE", "ESTAT D'ALARMA", 0, NULL},
+        {"ca", "CA_COMPOUNDS", "Ryan-Air", 1, "Ryanair"},
+        {"ca", "NOMS_OPERACIONS", "El procés de relligat dels llibres.", 1, "relligadura"},
+        {"ca", "NOMS_OPERACIONS", "un llibre ben empaquetat", 0, NULL},
+        {"ca", "CA_SIMPLE_REPLACE_BALEARIC", "El calcul del telefon.", 2, "càlcul"},
+        {"ca", "CA_SIMPLE_REPLACE_SIMPLE", "El recader fa huelga.", 2, "L'ordinari"},
+        {"ca", "CA_SIMPLE_REPLACE_VERBS", "pringava", 1, "es feia fotre"},
+        {"ca", "CA_SIMPLE_REPLACE_VERBS", "Moldejant-les", 1, "Modelant-les"},
+        {"ca", "PRONOMS_FEBLES_DUPLICATS", "N'ha d'haver-hi", 1, "N'hi ha d'haver"},
+        {"ca", "PRONOMS_FEBLES_DUPLICATS", "N'hi ha d'haver.", 0, NULL},
+        {"ca", "MORFOLOGIK_RULE_CA_ES", "Volem acostarlosi.", 1, "acostar-los-hi"},
+        {"ca", "MORFOLOGIK_RULE_CA_ES", "tenvio", 1, "t'envio"},
+        {"ca", "MORFOLOGIK_RULE_CA_ES", "S'HI HAVIEN INSTAĿLAT.", 0, NULL},
+        {"ca-ES-valencia", "CA_SIMPLE_REPLACE_DNV", "acevéssiu", 1, "encebéssiu"},
+        {"ca-ES-valencia", "CA_SIMPLE_REPLACE_DNV_SECONDARY", "S'ha dispost a fer-ho.", 1, "disposat"},
+        /* All rules: overlapping matches are cleaned up. */
+        {"ca", NULL, "prosper", 1, NULL},
+        {"ca", NULL, "Johann Sebastian Bach, cantata BWV 126", 0, NULL},
+        {"ca-ES-valencia", NULL, "Estes forquilles, aquests ganivets.", 1, "estos"},
+        {"ca-ES-valencia", NULL, "Com no te vaig a estimar?", 1, "vols que no t'estime"},
+        {"ca-ES-valencia", NULL, "Cal usar mètodes d'anàlisi adequats.", 0, NULL},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ll_result *res = NULL;
+        if (cases[i].rule) res = check_rules_lang(cases[i].lang, cases[i].text, cases[i].rule);
+        else ll_check(g_engine, cases[i].lang, cases[i].text, NULL, &res);
+        CHECK(res && ll_result_count(res) == cases[i].n &&
+              (!cases[i].suggestion || result_has_suggestion(res, "", cases[i].suggestion)),
+              cases[i].text);
+        ll_result_free(res);
+    }
+
+    /* A token whose text is shorter than its source must not hide an e-mail after it. */
+    ll_analysis *mail = NULL;
+    size_t n_tokens = 0;
+    int joined = 0;
+    CHECK(ll_analyze(g_engine, "ca", "La sol•licitud: prova@example.com.", &mail) == LL_OK, "analyze e-mail");
+    ll_analysis_token_count(mail, &n_tokens);
+    for (size_t i = 0; i < n_tokens; i++) {
+        ll_analysis_token tok = LL_ANALYSIS_TOKEN_INIT;
+        if (ll_analysis_token_get(mail, i, &tok) == LL_OK && strcmp(tok.text, "prova@example.com") == 0) joined = 1;
+    }
+    CHECK(joined, "e-mail after a rewritten token");
+    ll_analysis_free(mail);
+
+    static const struct { const char *text; int n; } split[] = {
+        {"Vés-te'n. A mi em feia estrany.", 2}, {"A l'atenció d'À. Comes.", 1}, {"Té un trau al cap. Cal portar-lo.", 2},
+        {"Vegeu el cap. IX del llibre.", 1}, {"L'acte serà a les 15.30 h. de la vesprada.", 1},
+    };
+    for (size_t i = 0; i < sizeof(split) / sizeof(split[0]); i++) {
+        ll_analysis *a = NULL;
+        size_t got = 0;
+        CHECK(ll_analyze(g_engine, "ca", split[i].text, &a) == LL_OK && a &&
+              ll_analysis_sentence_count(a, &got) == LL_OK && got == (size_t)split[i].n, split[i].text);
+        ll_analysis_free(a);
+    }
+}
+
 /* Expected matches (and one suggestion) from LanguageTool's German JUnit tests. */
 static void test_german_pack(void) {
     static const struct {
@@ -2092,7 +2164,7 @@ static void test_api_v2(void) {
           "strict UTF-8 validator");
 
     /* Supported and loaded language introspection. */
-    CHECK(ll_supported_language_count() == 25, "supported language count");
+    CHECK(ll_supported_language_count() == 28, "supported language count");
     int saw_en = 0, saw_es = 0, saw_gl = 0, saw_it = 0, saw_da = 0, saw_sk = 0, saw_ro = 0,
         saw_fr = 0;
     int saw_variants = 0;
@@ -2128,7 +2200,7 @@ static void test_api_v2(void) {
           "supported language index bounds");
 
     size_t nlangs = 0;
-    CHECK(ll_engine_language_count(g_engine, &nlangs) == LL_OK && nlangs == 15,
+    CHECK(ll_engine_language_count(g_engine, &nlangs) == LL_OK && nlangs == 17,
           "engine language count");
     int found_es = 0;
     for (size_t i = 0; i < nlangs; i++) {
@@ -4173,7 +4245,9 @@ int main(void) {
     CHECK(ll_engine_load_language(g_engine, "pt-MZ", NULL) == 0, "load_language pt-MZ");
     CHECK(ll_engine_load_language(g_engine, "de-DE", NULL) == 0, "load_language de-DE");
     CHECK(ll_engine_load_language(g_engine, "de-CH", NULL) == 0, "load_language de-CH");
-    if (g_engine->n_langs < 15) return 1;
+    CHECK(ll_engine_load_language(g_engine, "ca", NULL) == 0, "load_language ca");
+    CHECK(ll_engine_load_language(g_engine, "ca-ES-valencia", NULL) == 0, "load_language ca-ES-valencia");
+    if (g_engine->n_langs < 17) return 1;
     g_lang = &g_engine->langs[0];
     g_gl = &g_engine->langs[1];
     g_it = &g_engine->langs[2];
@@ -4202,6 +4276,7 @@ int main(void) {
     test_breton_pack();
     test_portuguese_pack();
     test_german_pack();
+    test_catalan_pack();
     test_cfsa_corruption();
     test_spanish_spelling();
     test_english_spelling();

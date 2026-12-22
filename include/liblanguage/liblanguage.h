@@ -243,8 +243,9 @@ LL_API void ll_engine_free(ll_engine *engine);
  * "gl" (Galician), "it" (Italian), "da" (Danish), "sk" (Slovak), "ro"
  * (Romanian), "fr" (French), "ast" (Asturian), "br" (Breton), "pt"
  * (Portuguese, plus "pt-PT", "pt-BR", "pt-AO" and "pt-MZ"), "de"
- * (German, plus "de-DE", "de-AT" and "de-CH") and "en" (English,
- * plus its regional variants). data_dir is the directory containing grammar.xml/packs,
+ * (German, plus "de-DE", "de-AT" and "de-CH"), "ca" (Catalan, plus
+ * "ca-ES-valencia" and "ca-ES-balear") and "en" (English, plus its regional
+ * variants). data_dir is the directory containing grammar.xml/packs,
  * disambiguation.xml/packs, dictionaries, etc.; it is copied by the library
  * and may be NULL to use the compiled-in data directories. May be called
  * multiple times to load several languages into one engine; it must not be

@@ -66,6 +66,8 @@ typedef struct ll_synth_dict {
     /* Adjusts the result of ll_synth_forms(), which starts at out[from]. */
     void (*finish_forms)(const struct ll_synth_dict *d, const char *lemma, const char *tag, int is_regex,
                          ll_strvec *out, size_t from);
+    /* Synthesizer.getTargetPosTag(): index of the tag to use out of n > 0; the last one by default. */
+    size_t (*pick_tag)(const char *const *tags, size_t n);
     void *special_data;
     ll_strmap manual_add;    /* key "lemma|tag" -> ll_strvec* of forms */
     ll_strmap manual_remove; /* key "lemma|tag" -> ll_strvec* of forms */

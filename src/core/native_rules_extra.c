@@ -378,6 +378,22 @@ static const extra_msgs EXTRA_DE = {
     .para_repeat_msg = "Der Absatz beginnt so wie der vorhergehende Absatz",
 };
 
+static const extra_msgs EXTRA_CA = {
+    .desc_repetition = "Repetició de paraules (p. ex. «mà mà»)",
+    .desc_repetition_short = "Repetició de paraules",
+    .repetition = "Possible error: heu repetit una paraula",
+    .desc_rep_begin = "Frases successives que comencen amb la mateixa paraula",
+    .rep_begin_word = "Tres frases successives comencen amb la mateixa paraula.",
+    .rep_begin_adv = "Dues frases consecutives comencen amb el mateix element.",
+    .rep_begin_thes = "Considereu reescriure la frase o usar un sinònim.",
+    .desc_unpaired_brackets = "Claus, cometes, parèntesis i símbols semblants desaparellats",
+    .unpaired_brackets = "Símbol sense parella. Afegiu-lo i situeu-lo manualment en el lloc adequat, "
+                         "o bé esborreu-lo.",
+    .long_sentence_desc = "Llegibilitat: frase amb més de {0} paraules",
+    .long_sentence_msg = "Aquesta frase té més de {0} paraules. Considereu revisar-la. Les frases "
+                         "més curtes fan el text més llegible.",
+};
+
 static const extra_msgs *extra_msgs_for_code(const char *code) {
     if (!code) return NULL;
     if (strcmp(code, "es") == 0) return &EXTRA_ES;
@@ -389,6 +405,7 @@ static const extra_msgs *extra_msgs_for_code(const char *code) {
     if (strcmp(code, "fr") == 0) return &EXTRA_FR;
     if (strcmp(code, "ast") == 0) return &EXTRA_AST;
     if (ll_is_german_code(code)) return &EXTRA_DE;
+    if (ll_is_catalan_code(code)) return &EXTRA_CA;
     if (strcmp(code, "pt-BR") == 0) return &EXTRA_PT_BR;
     if (ll_is_portuguese_code(code)) return &EXTRA_PT_PT;
     if (strncmp(code, "en", 2) == 0 && (code[2] == '\0' || code[2] == '-')) return &EXTRA_EN;
@@ -412,6 +429,12 @@ static int tok_has_pos(const ll_token *t, const char *pos) {
     for (size_t i = 0; i < t->n_readings; i++) {
         if (t->readings[i].pos && strcmp(t->readings[i].pos, pos) == 0) return 1;
     }
+    return 0;
+}
+
+static int tok_has_lemma(const ll_token *t, const char *lemma) {
+    for (size_t i = 0; i < t->n_readings; i++)
+        if (t->readings[i].lemma && strcmp(t->readings[i].lemma, lemma) == 0) return 1;
     return 0;
 }
 
@@ -449,7 +472,7 @@ static int cp_in(const uint32_t *cps, size_t n, uint32_t cp) {
 }
 
 /* Java StringTools.isPunctuationMark: [\p{IsPunctuation}'] as whole token. */
-static int str_is_punctuation_mark(const char *s) {
+int ll_native_is_punctuation_mark(const char *s) {
     if (!s || !*s) return 0;
     uint32_t cp = 0;
     size_t k = ll_utf8_decode(s, &cp);
@@ -519,7 +542,7 @@ typedef struct {
     const char *const *start;
     const char *const *end;
     size_t n;
-    int spanish;
+    enum { UNPAIRED_GENERIC, UNPAIRED_SPANISH, UNPAIRED_CATALAN } variant;
     const extra_msgs *msgs;
 } unpaired_cfg;
 
@@ -693,17 +716,21 @@ static int unpaired_is_no_exception_generic(const char *token, const ll_token *t
     return 1;
 }
 
+/* Spanish and Catalan */
 static int unpaired_is_no_exception_spanish(const char *token, const ll_token *tokens, size_t n,
                                             size_t i, const char *text, const ll_sentence *sentences,
-                                            size_t sentence_idx) {
+                                            size_t sentence_idx, int catalan) {
     if (i < 1) return 1;
+    if (catalan && (tok_has_pos_prefix(&tokens[i], "NP") ||
+                    tok_has_pos_prefix(&tokens[i], "allow_saxon_genitive")))
+        return 0;
     if (!unpaired_is_no_exception_generic(token, tokens, n, i, text, sentences, sentence_idx))
         return 0;
     if ((strcmp(token, "’") == 0 || strcmp(token, "'") == 0) &&
         (tok_has_pos_prefix(&tokens[i], "N") || tok_has_pos_prefix(&tokens[i], "A") ||
-         tok_has_pos(&tokens[i], "_allow_apostrophe")))
+         (!catalan && tok_has_pos(&tokens[i], "_allow_apostrophe"))))
         return 0;
-    if (i + 1 < n && (strcmp(token, "'") == 0 || strcmp(token, "’") == 0) && tokens[i + 1].text &&
+    if (!catalan && i + 1 < n && (strcmp(token, "'") == 0 || strcmp(token, "’") == 0) && tokens[i + 1].text &&
         strcasecmp(tokens[i + 1].text, "s") == 0)
         return 0;
     if ((strcmp(token, "\"") == 0 || strcmp(token, "'") == 0) && i >= 1) {
@@ -774,9 +801,9 @@ static int unpaired_is_no_exception_spanish(const char *token, const ll_token *t
 static int unpaired_is_no_exception(const unpaired_cfg *cfg, const char *token,
                                     const ll_token *tokens, size_t n, size_t i, const char *text,
                                     const ll_sentence *sentences, size_t sentence_idx) {
-    if (cfg->spanish)
+    if (cfg->variant != UNPAIRED_GENERIC)
         return unpaired_is_no_exception_spanish(token, tokens, n, i, text, sentences,
-                                                sentence_idx);
+                                                sentence_idx, cfg->variant == UNPAIRED_CATALAN);
     return unpaired_is_no_exception_generic(token, tokens, n, i, text, sentences, sentence_idx);
 }
 
@@ -960,7 +987,7 @@ static int unpaired_create_match(const unpaired_cfg *cfg, ll_rule *rule, pending
     const char *sugs[2] = {NULL, NULL};
     size_t n_sugs = 0;
     char *s1 = NULL, *s2 = NULL;
-    if (cfg->spanish) {
+    if (cfg->variant != UNPAIRED_GENERIC) {
         int closing = bracket_index_of(cfg->end, cfg->n, symbol) >= 0 &&
                       bracket_index_of(cfg->start, cfg->n, symbol) < 0;
         /* symbolType comes from the locator: opening if matched start only. */
@@ -1437,7 +1464,8 @@ typedef enum {
     WR_ITALIAN,
     WR_ENGLISH,
     WR_PORTUGUESE,
-    WR_GERMAN
+    WR_GERMAN,
+    WR_CATALAN
 } word_repeat_variant;
 
 typedef struct {
@@ -1706,6 +1734,12 @@ static int wr_ignore(const word_repeat_cfg *cfg, const ll_token *tokens, size_t 
         if (wr_portuguese_ignore(tokens, pos)) return 1;
     } else if (cfg->variant == WR_GERMAN) {
         if (wr_german_ignore(tokens, n, pos)) return 1;
+    } else if (cfg->variant == WR_CATALAN) {
+        if (tok_has_pos(&tokens[pos], "_allow_repeat") ||
+            tok_has_pos(&tokens[pos - 1], "_allow_repeat") || tok_has_pos(&tokens[pos], "LOC_ADV") ||
+            tok_has_lemma(&tokens[pos], "Joan-Lluís Lluís") ||
+            tok_has_lemma(&tokens[pos], "Chitty Chitty Bang Bang"))
+            return 1;
     }
     static const char *const names[] = {"Phi", "Li", "Xiao", "Duran", "Wagga",
                                         "Abdullah", "Nwe", "Pago", "Cao"};
@@ -1760,7 +1794,8 @@ typedef enum {
     WRB_ENGLISH,
     WRB_ROMANIAN,
     WRB_PORTUGUESE,
-    WRB_GERMAN
+    WRB_GERMAN,
+    WRB_CATALAN
 } wrb_variant;
 
 typedef struct {
@@ -1814,17 +1849,35 @@ static const char *const WRB_DE_ADVERBS[] = {
     "Auch", "Anschließend", "Außerdem", "Danach", "Ferner", "Nebenher", "Nebenbei", "Überdies",
     "Weiterführend", "Zudem", "Zusätzlich"};
 
+/* In the order of the java.util.HashSet. */
+static const char *const WRB_CA_ADD[] = {"Igualment", "Addicionalment", "També"};
+static const char *const WRB_CA_CONTRAST[] = {"Però", "Emperò", "Mes"};
+static const char *const WRB_CA_CAUSE[] = {"Car", "Perquè"};
+static const char *const WRB_CA_EMPHASIS[] = {"Òbviament", "Definitivament", "Clarament",
+                                              "Absolutament"};
+static const char *const WRB_CA_EXPLAIN[] = {"Precisament", "Particularment", "Específicament",
+                                             "Concretament"};
+static const char *const WRB_CA_PRONOUNS[] = {
+    "jo", "tu", "ell", "ella", "nosaltres", "vosaltres", "ells", "elles", "vostè", "vostès",
+    "vosté", "vostés", "vós"};
+static const char *const WRB_CA_EXCEPTIONS_START[] = {
+    "l'", "el", "la", "els", "les", "punt", "article", "mòdul", "part", "sessió", "unitat",
+    "tema", "a", "per", "en", "com"};
+static const char *const WRB_CA_PRONOUN_FMT[] = {"A més a més, %s", "Igualment, %s",
+                                                 "No sols aixó, sinó que %s"};
+#define STR_IN(s, list) str_in(s, list, sizeof(list) / sizeof(list[0]))
+
 static int wrb_is_exception(const wrb_cfg *cfg, const char *token) {
     if (!token) return 0;
     if (str_in(token, WRB_BASE_EXCEPTIONS,
                 sizeof(WRB_BASE_EXCEPTIONS) / sizeof(WRB_BASE_EXCEPTIONS[0])))
         return 1;
-    if (cfg->variant == WRB_SPANISH) {
+    if (cfg->variant == WRB_SPANISH || cfg->variant == WRB_CATALAN) {
         uint32_t cp = 0;
         if (token[0] && ll_utf8_decode(token, &cp) > 0 && ll_utf8_is_digit(cp)) return 1;
         char *lower = ll_utf8_tolower(token);
-        int r = lower && str_in(lower, WRB_ES_EXCEPTIONS_START,
-                                sizeof(WRB_ES_EXCEPTIONS_START) / sizeof(WRB_ES_EXCEPTIONS_START[0]));
+        int r = lower && (cfg->variant == WRB_SPANISH ? STR_IN(lower, WRB_ES_EXCEPTIONS_START)
+                                                      : STR_IN(lower, WRB_CA_EXCEPTIONS_START));
         free(lower);
         if (r) return 1;
     } else if (cfg->variant == WRB_ENGLISH) {
@@ -1840,6 +1893,10 @@ static int wrb_is_adverb(const wrb_cfg *cfg, const ll_token *tok) {
         if (tok_has_pos(tok, "RG") || tok_has_pos(tok, "LOC_ADV")) return 1;
         return str_in(token, WRB_ES_ADD, 5) || str_in(token, WRB_ES_CONTRAST, 3) ||
                str_in(token, WRB_ES_EMPHASIS, 4) || str_in(token, WRB_ES_EXPLAIN, 4);
+    } else if (cfg->variant == WRB_CATALAN) {
+        return tok_has_pos(tok, "RG") || tok_has_pos(tok, "LOC_ADV") || STR_IN(token, WRB_CA_ADD) ||
+               STR_IN(token, WRB_CA_CONTRAST) || STR_IN(token, WRB_CA_EMPHASIS) ||
+               STR_IN(token, WRB_CA_EXPLAIN) || STR_IN(token, WRB_CA_CAUSE);
     } else if (cfg->variant == WRB_ENGLISH) {
         return str_in(token, WRB_EN_ADD, 5) || str_in(token, WRB_EN_CONTRAST, 3) ||
                str_in(token, WRB_EN_EMPHASIS, 7) || str_in(token, WRB_EN_EXPLAIN, 3);
@@ -1893,8 +1950,39 @@ static int wrb_push_list_diff(ll_strvec *v, const char *exclude, const char *con
     return 0;
 }
 
+static void wrb_catalan_suggestions(const char *token, ll_strvec *out) {
+    char *lower = ll_utf8_tolower(token);
+    if (lower && STR_IN(lower, WRB_CA_PRONOUNS)) {
+        for (size_t i = 0; i < 3; i++) {
+            char buf[64];
+            snprintf(buf, sizeof(buf), WRB_CA_PRONOUN_FMT[i], lower);
+            ll_strvec_push(out, buf);
+        }
+    } else if (STR_IN(token, WRB_CA_ADD)) {
+        wrb_push_list_diff(out, token, WRB_CA_ADD, 3);
+        ll_strvec_push(out, "Així mateix");
+        ll_strvec_push(out, "A més a més");
+    } else if (STR_IN(token, WRB_CA_CONTRAST)) {
+        ll_strvec_push(out, "Així i tot");
+        ll_strvec_push(out, "D'altra banda");
+        ll_strvec_push(out, "Per altra part");
+    } else if (STR_IN(token, WRB_CA_EMPHASIS)) {
+        wrb_push_list_diff(out, token, WRB_CA_EMPHASIS, 4);
+    } else if (STR_IN(token, WRB_CA_EXPLAIN)) {
+        wrb_push_list_diff(out, token, WRB_CA_EXPLAIN, 4);
+    } else if (STR_IN(token, WRB_CA_CAUSE)) {
+        wrb_push_list_diff(out, token, WRB_CA_CAUSE, 2);
+        ll_strvec_push(out, "Ja que");
+        ll_strvec_push(out, "Per tal com");
+        ll_strvec_push(out, "Pel fet que");
+        ll_strvec_push(out, "Puix que");
+    }
+    free(lower);
+}
+
 static int wrb_suggestions(const wrb_cfg *cfg, const ll_token *tok, ll_strvec *out) {
     const char *token = tok->text ? tok->text : "";
+    if (cfg->variant == WRB_CATALAN) wrb_catalan_suggestions(token, out);
     if (cfg->variant == WRB_SPANISH) {
         char *lower = ll_utf8_tolower(token);
         if (lower && str_in(lower, WRB_ES_PRONOUNS,
@@ -2094,7 +2182,7 @@ static int qm_has_token_at_pos(const char *ch, const ll_sentence *s, const char 
             int ignore = 0;
             if (i < nt - 1 && tokens[i + 1].text) {
                 int next_ws_before = tok_ws_before(s, text, tokens, i + 1);
-                if (!next_ws_before && !str_is_punctuation_mark(tokens[i + 1].text))
+                if (!next_ws_before && !ll_native_is_punctuation_mark(tokens[i + 1].text))
                     ignore = 1;
             }
             if (!ignore) return (int)i;
@@ -2123,7 +2211,7 @@ static int question_mark_text_match(ll_language *lang, ll_rule *rule, const char
         for (size_t i = 0; i < nt; i++) {
             const char *tok = tokens[i].text ? tokens[i].text : "";
             if (first_token < 0 && !tok_is_sent_start(&tokens[i]) &&
-                !str_is_punctuation_mark(tok))
+                !ll_native_is_punctuation_mark(tok))
                 first_token = (int)i;
             if (strcmp(tok, "¿") == 0 && (int)i < needs_q)
                 has_inv_q = 1;
@@ -2923,7 +3011,10 @@ static int punctuation_paragraph_end2_match(ll_language *lang, ll_rule *rule, co
 
 static const char *const ES_BRACKET_START[] = {"[", "(", "{", "“", "«", "\"", "'", "‘"};
 static const char *const ES_BRACKET_END[] = {"]", ")", "}", "”", "»", "\"", "'", "’"};
-static const unpaired_cfg CFG_ES_BRACKETS = {ES_BRACKET_START, ES_BRACKET_END, 8, 1, &EXTRA_ES};
+static const unpaired_cfg CFG_ES_BRACKETS = {ES_BRACKET_START, ES_BRACKET_END, 8,
+                                              UNPAIRED_SPANISH, &EXTRA_ES};
+static const unpaired_cfg CFG_CA_BRACKETS = {ES_BRACKET_START, ES_BRACKET_END, 8,
+                                              UNPAIRED_CATALAN, &EXTRA_CA};
 
 static const char *const GL_BRACKET_START[] = {"[", "(", "{", "“", "«", "»", "‘", "\"", "'"};
 static const char *const GL_BRACKET_END[] = {"]", ")", "}", "”", "»", "«", "’", "\"", "'"};
@@ -3079,6 +3170,29 @@ static int init_german(ll_language *lang, char *err, size_t errsz) {
     return 0;
 }
 
+static const word_repeat_cfg WR_CFG_CA = {&EXTRA_CA, WR_CATALAN};
+static const wrb_cfg WRB_CFG_CA = {&EXTRA_CA, WRB_CATALAN};
+static const long_sentence_cfg LS_CFG_CA = {&EXTRA_CA, 60};
+
+static int init_catalan(ll_language *lang, char *err, size_t errsz) {
+    const extra_msgs *m = &EXTRA_CA;
+    if (ll_native_add_rule(lang, "UNPAIRED_BRACKETS", m->desc_unpaired_brackets, "PUNCTUATION",
+                           "Puntuació", "typographical", NULL, 0, 0, NULL,
+                           unpaired_brackets_text_match, (void *)&CFG_CA_BRACKETS, NULL, err,
+                           errsz) != 0 ||
+        ll_native_add_rule(lang, "TOO_LONG_SENTENCE", m->long_sentence_desc, "STYLE", "Estil",
+                           "style", NULL, 0, 1, NULL, long_sentence_text_match,
+                           (void *)&LS_CFG_CA, NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "CATALAN_WORD_REPEAT_RULE", m->desc_repetition, "MISC",
+                           "Miscel·lània", "duplication", NULL, 0, 0, word_repeat_match, NULL,
+                           (void *)&WR_CFG_CA, NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "CATALAN_WORD_REPEAT_BEGINNING_RULE", m->desc_rep_begin,
+                           "REPETITIONS_STYLE", "Repeticions (estil)", "style", NULL, 0, 1, NULL,
+                           wrb_text_match, (void *)&WRB_CFG_CA, NULL, err, errsz) != 0)
+        return -1;
+    return 0;
+}
+
 static int init_extra_rules(ll_language *lang, const char *lang_code,
                             const char *data_dir, char *err, size_t errsz) {
     (void)data_dir;
@@ -3087,6 +3201,7 @@ static int init_extra_rules(ll_language *lang, const char *lang_code,
     if (!m) return 0;
     if (ll_is_portuguese_code(lang_code)) return init_portuguese(lang, lang_code, m, err, errsz);
     if (ll_is_german_code(lang_code)) return init_german(lang, err, errsz);
+    if (ll_is_catalan_code(lang_code)) return init_catalan(lang, err, errsz);
     int is_es = strcmp(lang_code, "es") == 0;
     int is_gl = strcmp(lang_code, "gl") == 0;
     int is_it = strcmp(lang_code, "it") == 0;

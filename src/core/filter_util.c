@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 /* ---------------------------------------------------------------- helpers */
@@ -336,21 +337,26 @@ static char *composite_tag(const char *lemma_select, const char *tag_select, con
     return out;
 }
 
-int ll_filter_advanced_synthesizer(ll_filter_ctx *c, int (*skip_form)(const char *form, const char *tag)) {
+int ll_filter_advanced_synthesizer(ll_filter_ctx *c, int (*skip_form)(const char *form, const char *tag),
+                                   const char *(*new_lemma)(const char *lemma)) {
     const char *lemma_select = ll_filter_ctx_arg(c, "lemmaSelect"), *tag_select = ll_filter_ctx_arg(c, "postagSelect");
     const char *replace = ll_filter_ctx_arg(c, "postagReplace");
     int li = token_from(c, ll_filter_ctx_arg(c, "lemmaFrom")), pi = token_from(c, ll_filter_ctx_arg(c, "postagFrom"));
     if (!lemma_select || !tag_select || li < 0 || pi < 0) return 0;
     const ll_reading *lr = select_reading(&c->tokens[li], lemma_select);
     const ll_reading *pr = select_reading(&c->tokens[pi], tag_select);
-    if (!lr || !lr->lemma || !pr || !pr->pos) return 0;
+    if (!lr || !pr || !pr->pos) return 0;
+    const char *lemma = ll_filter_ctx_arg(c, "newLemma");
+    if (!lemma || !*lemma) lemma = lr->lemma;
+    else if (*lemma == '_') lemma = new_lemma && lr->lemma ? new_lemma(lr->lemma) : NULL;
+    if (!lemma) return 0;
     char *tag = replace ? composite_tag(lemma_select, tag_select, lr->pos, pr->pos, replace) : strdup(pr->pos);
     if (!tag) return 0;
     ll_strvec forms = {0}, out = {0};
-    ll_synth_forms(&c->lang->synth, lr->lemma, tag, 1, &forms);
+    ll_synth_forms(&c->lang->synth, lemma, tag, 1, &forms);
     if (forms.n == 0) {
         free(tag);
-        return 1;
+        return 2;
     }
     int capitalized = ll_is_capitalized_word(c->tokens[li].text), upper = ll_is_all_uppercase(c->tokens[li].text);
     int used = 0;
@@ -404,8 +410,8 @@ int ll_filter_multitoken_speller(ll_filter_ctx *c, int (*is_misspelled)(ll_langu
     free(raw);
     if (!error) return 0;
     ll_strvec found = {0}, out = {0};
-    ll_multitoken_suggest(c->lang->multitoken, c->lang, is_misspelled, error,
-                          !is_misspelled_text(c->lang, error, is_misspelled), &found);
+    ll_multitoken_suggest(c->lang->multitoken, c->lang, is_misspelled ? is_misspelled : ll_speller_rejects, error,
+                          is_misspelled && !is_misspelled_text(c->lang, error, is_misspelled), &found);
     int all_upper = ll_utf8_len(error) > 4 && ll_is_all_uppercase(error);
     int start = 1;
     while (start < c->n_tokens && is_not_word(c->tokens[start].text)) start++;
@@ -425,6 +431,135 @@ int ll_filter_multitoken_speller(ll_filter_ctx *c, int (*is_misspelled)(ll_langu
     if (out.n == 0) return 0;
     ll_filter_set_suggestions(c->rm, &out);
     return 1;
+}
+
+/* -------------------------------------------------------- other shared ones */
+
+static int is_true(const char *arg) { return arg && strcasecmp(arg, "true") == 0; }
+
+/* StringTools.isPunctuationOrSymbol() */
+static int is_punctuation_or_symbol(const char *s) {
+    uint32_t cp;
+    size_t n = ll_utf8_decode(s, &cp);
+    return n && !s[n] && (cp == '\'' || ll_utf8_is_punctuation(cp) || ll_utf8_is_symbol(cp));
+}
+
+static int is_opening_quote(const char *s) {
+    static const char *const quotes[] = {"«", "“", "\"", "‘", "'", "„", "¿", "¡"};
+    for (size_t i = 0; i < sizeof(quotes) / sizeof(quotes[0]); i++)
+        if (strcmp(s, quotes[i]) == 0) return 1;
+    return 0;
+}
+
+static void push_joined(ll_strvec *out, const char *before, const char *text, size_t n, const char *after) {
+    size_t cap = strlen(before) + n + strlen(after) + 1;
+    char *s = (char *)malloc(cap);
+    if (!s) return;
+    snprintf(s, cap, "%s%.*s%s", before, (int)n, text, after);
+    ll_strvec_push_owned(out, s);
+}
+
+int ll_filter_add_commas(ll_filter_ctx *c) {
+    ll_rule_match *rm = c->rm;
+    const ll_token *tokens = c->tokens;
+    int from = 1;
+    while (from < c->n_tokens && tokens[from].start < rm->from) from++;
+    int to = from;
+    while (to < c->n_tokens && tokens[to].end < rm->to) to++;
+    if (to >= c->n_tokens) return 0;
+    const ll_token *next = to + 1 < c->n_tokens ? &tokens[to + 1] : NULL;
+    int before_ok = from == 1 || is_punctuation_or_symbol(tokens[from - 1].text) ||
+                    ll_is_capitalized_word(tokens[from].text);
+    int after_ok = next && is_punctuation_or_symbol(next->text) &&
+                   !(next->whitespace_before && is_opening_quote(next->text));
+    if (before_ok && after_ok) return 0;
+    const char *match = c->text + rm->from;
+    size_t len = rm->to - rm->from, start = tokens[from].start;
+    if (tokens[from].whitespace_before)
+        while (start > 0 && ((unsigned char)c->text[--start] & 0xC0) == 0x80) {}
+    ll_strvec out = {0};
+    if (is_true(ll_filter_ctx_arg(c, "suggestSemicolon")) && strcmp(tokens[from - 1].text, ",") == 0 && !after_ok) {
+        push_joined(&out, "; ", match, len, ",");
+        push_joined(&out, ", ", match, len, ",");
+        rm->from = tokens[from - 1].start;
+        rm->to = tokens[to].end;
+    } else if (before_ok) {
+        push_joined(&out, "", tokens[to].text, strlen(tokens[to].text), ",");
+        rm->from = tokens[to].start;
+    } else if (after_ok) {
+        push_joined(&out, ", ", tokens[from].text, strlen(tokens[from].text), "");
+        rm->from = start;
+        rm->to = tokens[from].end;
+    } else {
+        push_joined(&out, ", ", match, len, ",");
+        rm->from = start;
+        rm->to = tokens[to].end;
+    }
+    ll_filter_set_suggestions(rm, &out);
+    return 1;
+}
+
+int ll_filter_apostrophe_type(ll_filter_ctx *c) {
+    const char *word = ll_filter_ctx_arg(c, "wordFrom"), *curly = ll_filter_ctx_arg(c, "hasTypographicalApostrophe");
+    int i = token_from(c, word);
+    return curly && i >= 0 && (c->tokens[i].typographic_apostrophe != 0) == is_true(curly);
+}
+
+static int list_contains(const char *csv, const char *id) {
+    size_t n = strlen(id);
+    for (const char *p = csv; *p; p += strspn(p, ",")) {
+        size_t k = strcspn(p, ",");
+        if (k == n && strncmp(p, id, n) == 0) return 1;
+        p += k;
+    }
+    return 0;
+}
+
+/* Does any of the rules match the sentence around from..to? */
+static int any_rule_matches(ll_language *lang, const char *ids, const char *sentence, size_t from, size_t to) {
+    ll_engine none;
+    ll_sentence_vec sv = {0};
+    char err[128];
+    int found = 0;
+    memset(&none, 0, sizeof(none));
+    if (ll_analyze_text_internal(&none, lang, sentence, &sv, err, sizeof(err)) != 0) return 0;
+    for (size_t i = 0; sv.n && i < lang->grammar.n_rules && !found; i++) {
+        ll_rule *r = &lang->grammar.rules[i];
+        if (!r->id || !list_contains(ids, r->id) || (r->unsupported && *r->unsupported)) continue;
+        if (r->has_filter && !ll_filter_is_supported(lang, r->filter_class)) continue;
+        ll_sentence *s = &sv.items[0];
+        ll_rule_match_vec found_matches = {0};
+        ll_rule_match_sentence_ex(r, s->tokens, s->n_tokens, s->pre_tokens, s->n_pre_tokens, sentence, lang,
+                                  &found_matches);
+        for (size_t k = 0; k < found_matches.n && !found; k++) {
+            const ll_rule_match *m = &found_matches.items[k];
+            found = (m->to >= from && m->to <= to) || (to >= m->from && to <= m->to);
+        }
+        ll_rule_match_vec_free(&found_matches);
+    }
+    ll_sentence_vec_free(&sv);
+    return found;
+}
+
+int ll_filter_suppress_if_any(ll_filter_ctx *c) {
+    const char *ids = ll_filter_ctx_arg(c, "ruleIDs");
+    if (!ids || c->n_tokens == 0) return 0;
+    size_t start = c->tokens[0].sent_text_start, end = c->tokens[0].sent_text_end;
+    if (end <= start) end = strlen(c->text);
+    int keep = 1;
+    for (size_t i = 0; i < c->rm->n_suggestions && keep; i++) {
+        const char *s = c->rm->suggestions[i];
+        size_t before = c->rm->from - start, after = end - c->rm->to, n = strlen(s);
+        char *sentence = (char *)malloc(before + n + after + 1);
+        if (!sentence) break;
+        memcpy(sentence, c->text + start, before);
+        memcpy(sentence + before, s, n);
+        memcpy(sentence + before + n, c->text + c->rm->to, after);
+        sentence[before + n + after] = '\0';
+        keep = !any_rule_matches(c->lang, ids, sentence, before, c->rm->to - start);
+        free(sentence);
+    }
+    return keep;
 }
 
 /* ----------------------------------------------------------------- tables */

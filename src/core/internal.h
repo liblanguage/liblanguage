@@ -55,8 +55,8 @@ typedef struct ll_sentence {
     size_t start, end;
     ll_token *tokens;
     size_t n_tokens, cap_tokens;
-    /* Pre-disambiguation snapshot (after chunking, before rules); needed by
-     * <pattern raw_pos="yes"> rules. */
+    /* Tokens from before the disambiguation rules (after the chunkers), for
+     * <pattern raw_pos="yes"> rules; see ll_sentence_begin_pre(). */
     ll_token *pre_tokens;
     size_t n_pre_tokens;
 } ll_sentence;
@@ -69,7 +69,9 @@ typedef struct ll_sentence_vec {
 void ll_sentence_vec_free(ll_sentence_vec *v);
 void ll_sentence_free(ll_sentence *s);
 void ll_token_free(ll_token *t);
-int ll_sentence_snapshot_pre(ll_sentence *s);
+int ll_sentence_begin_pre(ll_sentence *s);
+int ll_sentence_detach_pre(ll_sentence *s, size_t i);
+int ll_sentence_finish_pre(ll_sentence *s);
 
 /* ------------------------------------------------------------------ */
 /* Tagger / language pack                                             */
@@ -103,6 +105,8 @@ void ll_tagger_free(ll_tagger *t);
 /* Returns a malloc'd array of readings (caller frees strings + array). */
 int ll_tagger_tag_word(ll_tagger *t, const char *word, ll_reading **out, size_t *out_n);
 int ll_tagger_lookup_exact(ll_tagger *t, const char *word, ll_reading **out, size_t *out_n);
+/* StringTools.isEmoji() */
+int ll_is_emoji(const char *s);
 /* EnglishTagger-compatible tagging (dictionary + case variants + in' hack). */
 int ll_tagger_tag_word_en(ll_tagger *t, const char *word, ll_reading **out, size_t *out_n);
 int ll_readings_push(ll_reading **arr, size_t *n, size_t *cap,
@@ -464,7 +468,8 @@ int ll_disambiguator_load_pack(ll_disambiguator *d, ll_parse_ctx *ctx,
                                const char *spelling_global_path,
                                int multiword_auto_case, int multiword_remove_previous_tags);
 void ll_disambiguator_free(ll_disambiguator *d);
-void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *main_tagger);
+/* keep_pre: also keep the tokens from before the rules (see ll_sentence_begin_pre). */
+void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *main_tagger, int keep_pre);
 
 /* ------------------------------------------------------------------ */
 /* Matcher                                                            */
@@ -576,6 +581,7 @@ typedef struct ll_spelling_hooks {
     int ignore_words_with_length;
     int check_compound;
     int split_on_hyphen; /* tokenizingPattern() "-": check each hyphen-separated part */
+    int max_weight_diff;  /* getSpellerMaxWeightDiff(); 0 = no limit */
     char *(*prepare_line)(ll_language *lang, const char *line);
     int (*order_suggestions)(ll_language *lang, ll_strvec *suggestions, const char *word);
     int (*additional_top_suggestions)(ll_language *lang, const char *word, ll_strvec *out);
@@ -647,6 +653,12 @@ typedef struct ll_language_ops {
     void (*free_filters)(ll_language *lang);
     int (*rule_priority_for_id)(ll_language *lang, const char *id);
     int default_style_priority;
+    /* Language.filterRuleMatches(): changes the matches of a text, sorted by
+     * position, before the overlapping ones are removed. */
+    int (*filter_matches)(ll_language *lang, ll_result *res, const char *text, const ll_sentence *sentences,
+                          size_t n_sentences, int (*is_enabled)(const void *ctx, const char *id), const void *ctx);
+    /* filterRuleMatchesAfterOverlapping(), called for every match left */
+    int (*finish_match)(ll_result *res, ll_match *m, const char *text);
 } ll_language_ops;
 
 struct ll_language {
@@ -779,6 +791,9 @@ int ll_srx_segment(const ll_srx *srx, const char *text, size_t **out_starts, siz
 ll_multitoken *ll_multitoken_new(const char **paths, size_t n_paths, ll_language *lang,
                                  char *err, size_t errsz);
 void ll_multitoken_free(ll_multitoken *mt);
+typedef int (*ll_multitoken_extra)(ll_language *lang, const char *word, ll_weighted_vec *out);
+/* MultitokenSpeller.getAdditionalSuggestions(); not set by default. */
+void ll_multitoken_set_extra(ll_multitoken *mt, ll_multitoken_extra extra);
 /* MultitokenSpeller.isException(); not set by default. */
 void ll_multitoken_set_exception(ll_multitoken *mt, int (*is_exception)(const char *original, const char *candidate));
 /* is_misspelled: usually ll_speller_rejects(). */
@@ -909,6 +924,8 @@ unsigned char *ll_german_immunized(ll_language *lang, ll_de_antipatterns set, ll
                                    size_t n_tokens);
 /* StringTools/AnalyzedTokenReadings helpers for text-level style rules (native_style.c). */
 int ll_native_is_nonword(const char *token);
+int ll_native_is_punctuation_mark(const char *token);
+int ll_native_is_tagged(const ll_token *tok);
 int ll_native_is_paragraph_end(const char *text, ll_sentence *sentences, size_t n, size_t idx);
 /* The word is unknown to the variant's speller; 0 if there is no speller. */
 int ll_german_rejects(ll_language *lang, const char *word);
@@ -931,6 +948,9 @@ int ll_german_load_language(ll_language *lang, const char *data_dir, char *err, 
 int ll_german_load_language_de(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_german_load_language_at(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_german_load_language_ch(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_catalan_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_catalan_load_language_valencia(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_catalan_load_language_balear(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_breton_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_breton_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out);
 int ll_breton_tag_word(ll_language *lang, const char *word, ll_reading **out, size_t *out_n);
@@ -941,6 +961,21 @@ int ll_breton_date_check_filter(ll_rule *rule, ll_token *tokens, size_t n_tokens
 int ll_add_coherency_rule(ll_language *lang, const char *data_dir, const char *id,
                           const char *name, const char *cat_id, const char *cat_name,
                           const char *type, const char *msg_fmt, char *err, size_t errsz);
+/* The same over another list. A word with a tag that starts with one of the letters of
+ * inflect gets the other spelling in the same form. */
+int ll_add_inflected_coherency_rule(ll_language *lang, const char *data_dir, const char *file,
+                                    const char *id, const char *name, const char *cat_id,
+                                    const char *cat_name, const char *type, const char *msg_fmt,
+                                    const char *short_msg, const char *inflect, char *err,
+                                    size_t errsz);
+/* ca, ca-ES-valencia, ca-ES-balear */
+int ll_is_catalan_code(const char *code);
+int ll_catalan_native_rules_init(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+/* CatalanTagger.INSTANCE_CAT or INSTANCE_VAL, whatever the variant is */
+int ll_catalan_is_tagged(ll_language *lang, const char *word, int valencian);
+/* Fits the words around a replaced word to the suggestions; 0 = no match. */
+int ll_catalan_fit_replacement(ll_language *lang, ll_rule *rule, const ll_token *tokens, size_t n,
+                               const char *text, ll_rule_match *rm);
 /* de, de-DE, de-AT, de-CH */
 int ll_is_german_code(const char *code);
 /* pt, pt-PT, pt-BR, pt-AO, pt-MZ */

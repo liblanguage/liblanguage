@@ -685,7 +685,9 @@ static void build_single_reading(ll_token *tok, const char *lemma, const char *p
 }
 
 /* UNIFY of DisambiguationPatternRuleReplacer.executeAction() */
-static void apply_unify_action(const ll_pattern *pat, ll_token *tokens, int n_tokens, const ll_raw_match *m) {
+static void apply_unify_action(const ll_pattern *pat, ll_sentence *s, const ll_raw_match *m) {
+    ll_token *tokens = s->tokens;
+    int n_tokens = (int)s->n_tokens;
     if (!m->n_unified) return;
     int n_pat = (int)pat->n_tokens, start = 0, end = 0, count = 0, offset = 0;
     while (start < n_pat && !pat->tokens[start]->inside_marker) start++;
@@ -711,12 +713,14 @@ static void apply_unify_action(const ll_pattern *pat, ll_token *tokens, int n_to
         size_t n = 0, cap = 0;
         for (size_t r = 0; r < u->n; r++)
             ll_readings_push(&kept, &n, &cap, u->readings[r].token, u->readings[r].lemma, u->readings[r].pos);
+        ll_sentence_detach_pre(s, (size_t)(first + i));
         ll_token_set_readings(&tokens[first + i], kept, n);
     }
 }
 
-static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens, int n_tokens,
-                         const ll_raw_match *m) {
+static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_sentence *s, const ll_raw_match *m) {
+    ll_token *tokens = s->tokens;
+    int n_tokens = (int)s->n_tokens;
     int first, last;
     disambig_range(m, &first, &last);
     if (first < 0 || last >= n_tokens || first > last) return;
@@ -763,6 +767,7 @@ static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens,
                 }
             }
             if (!matches_any) break;
+            ll_sentence_detach_pre(s, (size_t)first);
             ll_reading *kept = NULL;
             size_t kn = 0, kcap = 0;
             for (size_t ri = 0; ri < tok->n_readings; ri++) {
@@ -779,6 +784,7 @@ static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens,
                 for (size_t i = 0; i < r->n_wds; i++) {
                     if (first + (int)i > last) break;
                     ll_token *tok = &tokens[first + i];
+                    ll_sentence_detach_pre(s, (size_t)first + i);
                     build_single_reading(tok, r->wds[i].lemma, r->wds[i].pos);
                 }
             } else if (r->postag && *r->postag) {
@@ -791,6 +797,7 @@ static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens,
                 }
                 if (!lemma && tok->n_readings > 0) lemma = tok->readings[0].lemma;
                 if (!lemma || !*lemma) lemma = tok->text;
+                ll_sentence_detach_pre(s, (size_t)first);
                 build_single_reading(tok, lemma, r->postag);
             }
             break;
@@ -855,6 +862,7 @@ static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens,
                 ll_pattern_token *pt = by_tok[idx];
                 if (!pt || !pt->pos) continue;
                 ll_token *tok = &tokens[idx];
+                ll_sentence_detach_pre(s, (size_t)idx);
                 int no_real = ll_token_no_real_pos(tok);
                 ll_reading *kept = NULL;
                 size_t kn = 0, kcap = 0;
@@ -870,7 +878,7 @@ static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens,
             break;
         }
         case LL_ACT_UNIFY:
-            apply_unify_action(pat, tokens, n_tokens, m);
+            apply_unify_action(pat, s, m);
             break;
         case LL_ACT_IGNORE_SPELLING:
             for (int i = first; i <= last; i++) tokens[i].ignore_spelling = 1;
@@ -1122,7 +1130,7 @@ static int disambig_anti_overlap(ll_disambig_rule *r, ll_token *tokens, int n_to
     return 0;
 }
 
-void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *main_tagger) {
+void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *main_tagger, int keep_pre) {
     if (!s || s->n_tokens == 0) return;
     if (d->chunkers[0] || d->chunkers[1]) {
         unsigned char *untagged = (unsigned char *)calloc(s->n_tokens, 1);
@@ -1135,6 +1143,7 @@ void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *ma
         apply_global_chunker(d, s);
         apply_multiwords(d, s);
     }
+    if (keep_pre && ll_sentence_begin_pre(s) != 0) return;
     ll_arena scratch;
     ll_arena_init(&scratch);
     ll_regex_pool temp_pool = {0};
@@ -1157,7 +1166,7 @@ void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *ma
             for (size_t mi = 0; mi < matches.n; mi++) {
                 if (disambig_anti_overlap(r, s->tokens, n_tokens, &matches.items[mi], &opts)) continue;
                 if (!disambig_filter_ok(r, s->tokens, n_tokens, &matches.items[mi], d, main_tagger)) continue;
-                apply_action(r, r->patterns[pi], s->tokens, n_tokens, &matches.items[mi]);
+                apply_action(r, r->patterns[pi], s, &matches.items[mi]);
             }
             free(matches.items);
         }

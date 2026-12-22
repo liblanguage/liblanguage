@@ -762,7 +762,7 @@ class Engine:
 
     def load_language(self, lang_code: str, data_dir: str | os.PathLike[str] | None = None) -> "Engine":
         """Load a language pack (``"es"``, ``"gl"``, ``"it"``, ``"da"``, ``"sk"``,
-        ``"ro"``, ``"fr"``, ``"ast"``, ``"br"``, ``"pt"``, ``"de"``, ``"en"`` or a regional
+        ``"ro"``, ``"fr"``, ``"ast"``, ``"br"``, ``"pt"``, ``"de"``, ``"ca"``, ``"en"`` or a regional
         variant such as ``"en-GB"``/``"pt-BR"``) and return ``self``.
 
         If ``data_dir`` is omitted, ``<data_root>/<lang_code>`` is used when

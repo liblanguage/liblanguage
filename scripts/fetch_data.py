@@ -3,7 +3,7 @@
 
 The raw LanguageTool data lives in the companion repository
 ``liblanguage/liblanguage-data``; the library repository does not commit it.
-By default this downloads the release tag ``data-2026.12-lt68`` from GitHub,
+By default this downloads the release tag ``data-2026.12.1-lt68`` from GitHub,
 extracts only its ``data/`` tree into ``data/`` next to this repository's
 scripts directory, and verifies every language manifest (size + SHA-256).
 
@@ -29,7 +29,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 DEFAULT_REPO = "liblanguage/liblanguage-data"
-DEFAULT_VERSION = "data-2026.12-lt68"
+DEFAULT_VERSION = "data-2026.12.1-lt68"
 
 
 class FetchError(RuntimeError):

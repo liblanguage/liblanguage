@@ -232,32 +232,6 @@ static int str_has_diacritics(const char *s) {
     return found;
 }
 
-static int is_punct_or_symbol(const char *s) {
-    if (!s || !*s) return 0;
-    uint32_t cp;
-    size_t n = ll_utf8_decode(s, &cp);
-    if (n == 0 || s[n] != '\0') return 0;
-    if (cp == '\'') return 1;
-    utf8proc_category_t cat = utf8proc_category((utf8proc_int32_t)cp);
-    switch (cat) {
-        case UTF8PROC_CATEGORY_PC: case UTF8PROC_CATEGORY_PD: case UTF8PROC_CATEGORY_PS:
-        case UTF8PROC_CATEGORY_PE: case UTF8PROC_CATEGORY_PI: case UTF8PROC_CATEGORY_PF:
-        case UTF8PROC_CATEGORY_PO:
-        case UTF8PROC_CATEGORY_SM: case UTF8PROC_CATEGORY_SC: case UTF8PROC_CATEGORY_SK:
-        case UTF8PROC_CATEGORY_SO:
-            return 1;
-        default:
-            return 0;
-    }
-}
-
-static size_t prev_codepoint_start(const char *text, size_t pos) {
-    if (pos == 0) return 0;
-    size_t p = pos - 1;
-    while (p > 0 && ((unsigned char)text[p] & 0xC0) == 0x80) p--;
-    return p;
-}
-
 static void rm_set_suggestions(ll_rule_match *rm, ll_strvec *v) {
     for (size_t i = 0; i < rm->n_suggestions; i++) free(rm->suggestions[i]);
     free(rm->suggestions);
@@ -815,135 +789,6 @@ static int filter_postponed_adj(const ll_token *tokens, int n_tokens, const ll_r
     ll_strvec_free(&suggestions);
     rm_set_suggestions(rm, &definitive);
     return 1;
-}
-
-/* ------------------------------------------------------------------ */
-/* AddCommasFilter                                                    */
-/* ------------------------------------------------------------------ */
-
-static int filter_add_commas(const ll_token *tokens, int n_tokens, const ll_rule_match *rm_in,
-                             ll_rule_match *rm, const char *text, const ll_filter_args *a) {
-    const char *ss = ll_filter_arg(a, "suggestSemicolon");
-    int suggest_semicolon = ss && strcasecmp(ss, "true") == 0;
-    int postag_from = 1;
-    while (postag_from < n_tokens && tokens[postag_from].start < rm_in->from) postag_from++;
-    int postag_to = postag_from;
-    while (postag_to < n_tokens && tokens[postag_to].end < rm_in->to) postag_to++;
-    if (postag_from >= n_tokens) return 0;
-    int before_ok = (postag_from == 1) || is_punct_or_symbol(tokens[postag_from - 1].text) ||
-                    ll_is_capitalized_word(tokens[postag_from].text);
-    int after_ok = !(postag_to + 1 > n_tokens - 1) && postag_to + 1 < n_tokens &&
-                   is_punct_or_symbol(tokens[postag_to + 1].text) &&
-                   !(tokens[postag_to + 1].whitespace_before &&
-                     strcmp(tokens[postag_to + 1].text, "«") == 0) &&
-                   !(tokens[postag_to + 1].whitespace_before &&
-                     (strcmp(tokens[postag_to + 1].text, "“") == 0 ||
-                      strcmp(tokens[postag_to + 1].text, "\"") == 0 ||
-                      strcmp(tokens[postag_to + 1].text, "‘") == 0 ||
-                      strcmp(tokens[postag_to + 1].text, "'") == 0 ||
-                      strcmp(tokens[postag_to + 1].text, "„") == 0 ||
-                      strcmp(tokens[postag_to + 1].text, "¿") == 0 ||
-                      strcmp(tokens[postag_to + 1].text, "¡") == 0));
-    if (before_ok && after_ok) return 0;
-    size_t mfrom = rm_in->from, mto = rm_in->to;
-    if (mfrom > mto) mfrom = mto;
-    size_t mlen = mto - mfrom;
-    char *matched_text = (char *)malloc(mlen + 1);
-    if (!matched_text) return 0;
-    if (text) memcpy(matched_text, text + mfrom, mlen);
-    else matched_text[0] = '\0';
-    matched_text[mlen] = '\0';
-    size_t new_from = rm_in->from, new_to = rm_in->to;
-    ll_strvec sugg = {0};
-    if (suggest_semicolon && postag_from > 0 && tokens[postag_from - 1].text &&
-        strcmp(tokens[postag_from - 1].text, ",") == 0 && !after_ok) {
-        new_from = tokens[postag_from - 1].start;
-        new_to = tokens[postag_to].end;
-        size_t l1 = mlen + 4;
-        char *s1 = (char *)malloc(l1);
-        if (s1) {
-            snprintf(s1, l1, "; %s,", matched_text);
-            ll_strvec_push_owned(&sugg, s1);
-        }
-        size_t l2 = mlen + 4;
-        char *s2 = (char *)malloc(l2);
-        if (s2) {
-            snprintf(s2, l2, ", %s,", matched_text);
-            ll_strvec_push_owned(&sugg, s2);
-        }
-    } else if (before_ok && !after_ok) {
-        new_from = tokens[postag_to].start;
-        new_to = rm_in->to;
-        size_t tl = strlen(tokens[postag_to].text);
-        char *s = (char *)malloc(tl + 2);
-        if (s) {
-            memcpy(s, tokens[postag_to].text, tl);
-            s[tl] = ',';
-            s[tl + 1] = '\0';
-            ll_strvec_push_owned(&sugg, s);
-        }
-    } else if (!before_ok && after_ok) {
-        size_t start = tokens[postag_from].start;
-        if (tokens[postag_from].whitespace_before && start > 0)
-            start = prev_codepoint_start(text ? text : "", start);
-        new_from = start;
-        new_to = tokens[postag_from].end;
-        size_t tl = strlen(tokens[postag_from].text);
-        char *s = (char *)malloc(tl + 3);
-        if (s) {
-            s[0] = ',';
-            s[1] = ' ';
-            memcpy(s + 2, tokens[postag_from].text, tl + 1);
-            ll_strvec_push_owned(&sugg, s);
-        }
-    } else {
-        size_t start = tokens[postag_from].start;
-        if (tokens[postag_from].whitespace_before && start > 0)
-            start = prev_codepoint_start(text ? text : "", start);
-        new_from = start;
-        new_to = tokens[postag_to].end;
-        size_t l = mlen + 4;
-        char *s = (char *)malloc(l);
-        if (s) {
-            snprintf(s, l, ", %s,", matched_text);
-            ll_strvec_push_owned(&sugg, s);
-        }
-    }
-    free(matched_text);
-    rm->from = new_from;
-    rm->to = new_to;
-    rm_set_suggestions(rm, &sugg);
-    return 1;
-}
-
-/* ------------------------------------------------------------------ */
-/* ApostropheTypeFilter                                               */
-/* ------------------------------------------------------------------ */
-
-static int filter_apostrophe_type(const ll_token *tokens, int n_tokens, const ll_raw_match *m,
-                                  const ll_rule_match *rm, const ll_filter_args *a) {
-    const char *word_from = ll_filter_arg(a, "wordFrom");
-    const char *has_t = ll_filter_arg(a, "hasTypographicalApostrophe");
-    if (!word_from || !has_t) return 0;
-    int want = strcasecmp(has_t, "true") == 0;
-    int slice_len = m->last_match - m->first_match + 1;
-    int pos_word = 0;
-    if (strcmp(word_from, "marker") == 0) {
-        while (pos_word < slice_len) {
-            int idx = m->first_match + pos_word;
-            if (idx < 0 || idx >= n_tokens) break;
-            if (tokens[idx].start < rm->from) pos_word++;
-            else break;
-        }
-        pos_word++;
-    } else {
-        pos_word = atoi(word_from);
-    }
-    if (pos_word < 1 || pos_word > slice_len) return 0;
-    int idx = m->first_match + pos_word - 1;
-    if (idx < 0 || idx >= n_tokens) return 0;
-    int has = tokens[idx].typographic_apostrophe ? 1 : 0;
-    return has == want ? 1 : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2218,15 +2063,16 @@ int ll_spanish_rule_apply_filter(ll_rule *rule, ll_token *tokens, size_t n_token
     const char *cls = rule->filter_class;
     ll_filter_args a;
     if (ll_filter_args_parse(rule->filter_args, tokens, (int)n_tokens, m, &a) != 0) return 0;
+    ll_filter_ctx ctx = {tokens, (int)n_tokens, text, m, rule, rm, lang, &a};
     int keep = 1;
     if (strcmp(cls, "org.languagetool.rules.es.ConfusionCheckFilter") == 0) {
         keep = filter_confusion_check(tokens, (int)n_tokens, m, rm, lang, &a);
     } else if (strcmp(cls, "org.languagetool.rules.es.PostponedAdjectiveConcordanceFilter") == 0) {
         keep = filter_postponed_adj(tokens, (int)n_tokens, m, rm, lang, &a);
     } else if (strcmp(cls, "org.languagetool.rules.AddCommasFilter") == 0) {
-        keep = filter_add_commas(tokens, (int)n_tokens, rm, rm, text, &a);
+        keep = ll_filter_add_commas(&ctx);
     } else if (strcmp(cls, "org.languagetool.rules.patterns.ApostropheTypeFilter") == 0) {
-        keep = filter_apostrophe_type(tokens, (int)n_tokens, m, rm, &a);
+        keep = ll_filter_apostrophe_type(&ctx);
     } else if (strcmp(cls, "org.languagetool.rules.AdaptSuggestionsFilter") == 0) {
         keep = filter_adapt_suggestions(rm);
     } else if (strcmp(cls, "org.languagetool.rules.es.DateCheckFilter") == 0) {

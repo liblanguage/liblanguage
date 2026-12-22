@@ -158,6 +158,8 @@ static int test_all_readings_n(ll_token *tokens, int n_tokens, const ll_pattern_
                                int prev_skip_next, int *prev_matched, const ll_match_opts *opts) {
     ll_token *tok = &tokens[token_no];
     if (opts->check_immunized && tok->immunized) return 0;
+    /* Once set, a scope="next" exception also stops later candidates and repetitions. */
+    if (*prev_matched) return 0;
     int no_real = ll_token_no_real_pos(tok);
     size_t n_and = matcher->n_and_group;
     if (n_and == 0 && matcher->n_exceptions == 0 &&

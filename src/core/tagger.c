@@ -196,7 +196,7 @@ static void add_tagged(ll_reading **arr, size_t *n, size_t *cap, const char *wor
         add_reading_unique(arr, n, cap, word, tv->items[i].lemma, tv->items[i].tag);
 }
 
-static int is_emoji_token(const char *s) {
+int ll_is_emoji(const char *s) {
     if (!s || !*s) return 0;
     const char *p = s;
     while (*p) {
@@ -265,7 +265,7 @@ int ll_tagger_tag_word(ll_tagger *t, const char *word, ll_reading **out, size_t 
     if (*out_n == 0 && !is_mixed && t->additional_tags)
         t->additional_tags(t, word, out, out_n, &cap);
     if (*out_n == 0) {
-        if (is_emoji_token(word))
+        if (ll_is_emoji(word))
             add_reading_unique(out, out_n, &cap, word, "_emoji_", "_emoji_");
         else
             add_reading_unique(out, out_n, &cap, word, NULL, NULL);

@@ -7,11 +7,13 @@
 #include <strings.h>
 
 /* AbstractWordCoherencyRule + WordCoherencyDataLoader (coherency.txt):
- * EN_WORD_COHERENCY and PT_WORD_COHERENCY. */
+ * EN_WORD_COHERENCY, PT_WORD_COHERENCY, DE_WORD_COHERENCY and CA_WORD_COHERENCY. */
 
 typedef struct {
     ll_strmap map; /* word -> ll_strvec* of its variants, in both directions */
     const char *msg_fmt;
+    const char *short_msg;
+    const char *inflect; /* first letters of the tags to synthesize, or NULL */
 } coherency_data;
 
 static void variants_free(void *p) {
@@ -41,11 +43,12 @@ static int add_variant(ll_strmap *map, const char *word, const char *variant) {
     return ll_strvec_push(v, variant);
 }
 
-static int load_coherency(coherency_data *d, const char *data_dir, char *err, size_t errsz) {
-    size_t len = strlen(data_dir) + sizeof("/coherency.txt");
+static int load_coherency(coherency_data *d, const char *data_dir, const char *file, char *err,
+                          size_t errsz) {
+    size_t len = strlen(data_dir) + strlen(file) + 2;
     char *path = (char *)malloc(len);
     if (!path) return -1;
-    snprintf(path, len, "%s/coherency.txt", data_dir);
+    snprintf(path, len, "%s/%s", data_dir, file);
     char *content = NULL;
     int rc = ll_read_file(path, &content, NULL, err, errsz);
     free(path);
@@ -81,10 +84,26 @@ static char *replace_first_ci(const char *original, const char *word, const char
     return strdup(original);
 }
 
-static int push_match(const coherency_data *d, ll_rule_match_vec *out, ll_rule *rule,
-                      const ll_token *tok, const char *word, const char *other) {
+/* The other spelling with the tag of the token; NULL if there is no such form. */
+static char *inflected(const coherency_data *d, ll_language *lang, const ll_token *tok,
+                       const char *other) {
+    for (size_t i = 0; d->inflect && i < tok->n_readings; i++) {
+        const char *pos = tok->readings[i].pos;
+        if (!pos || !*pos || !strchr(d->inflect, *pos)) continue;
+        ll_strvec forms = {0};
+        ll_synth_forms(&lang->synth, other, pos, 0, &forms);
+        char *form = forms.n ? strdup(forms.items[0]) : NULL;
+        ll_strvec_free(&forms);
+        return form;
+    }
+    return NULL;
+}
+
+static int push_match(const coherency_data *d, ll_language *lang, ll_rule_match_vec *out,
+                      ll_rule *rule, const ll_token *tok, const char *word, const char *other) {
     const char *surface = tok->text ? tok->text : word;
-    char *repl = replace_first_ci(surface, word, other);
+    char *repl = inflected(d, lang, tok, other);
+    if (!repl) repl = replace_first_ci(surface, word, other);
     if (repl && ll_starts_with_uppercase(surface)) {
         char *up = ll_utf8_upper_first(repl);
         if (up) {
@@ -100,7 +119,7 @@ static int push_match(const coherency_data *d, ll_rule_match_vec *out, ll_rule *
         if (msg) {
             snprintf(msg, ml, d->msg_fmt, word, other);
             const char *sugs[1] = {repl};
-            rc = ll_native_push_match(out, rule, tok->start, tok->end, msg, "", sugs, 1);
+            rc = ll_native_push_match(out, rule, tok->start, tok->end, msg, d->short_msg, sugs, 1);
             free(msg);
         } else {
             rc = -1;
@@ -135,7 +154,7 @@ static int coherency_text_match(ll_language *lang, ll_rule *rule, const char *te
                 if (dup) continue;
                 const char *other = (const char *)ll_strmap_get(&seen, word);
                 if (other) {
-                    rc = push_match(d, out, rule, tok, word, other);
+                    rc = push_match(d, lang, out, rule, tok, word, other);
                     break;
                 }
                 const ll_strvec *variants = (const ll_strvec *)ll_strmap_get(&d->map, word);
@@ -153,17 +172,28 @@ static int coherency_text_match(ll_language *lang, ll_rule *rule, const char *te
     return rc;
 }
 
-int ll_add_coherency_rule(ll_language *lang, const char *data_dir, const char *id,
-                          const char *name, const char *cat_id, const char *cat_name,
-                          const char *type, const char *msg_fmt, char *err, size_t errsz) {
+int ll_add_inflected_coherency_rule(ll_language *lang, const char *data_dir, const char *file,
+                                    const char *id, const char *name, const char *cat_id,
+                                    const char *cat_name, const char *type, const char *msg_fmt,
+                                    const char *short_msg, const char *inflect, char *err,
+                                    size_t errsz) {
     coherency_data *d = (coherency_data *)calloc(1, sizeof(*d));
     if (!d) return -1;
     ll_strmap_init(&d->map);
     d->msg_fmt = msg_fmt;
-    if (load_coherency(d, data_dir, err, errsz) != 0) {
+    d->short_msg = short_msg;
+    d->inflect = inflect;
+    if (load_coherency(d, data_dir, file, err, errsz) != 0) {
         coherency_data_free(d);
         return -1;
     }
     return ll_native_add_rule(lang, id, name, cat_id, cat_name, type, NULL, 0, 0, NULL,
                               coherency_text_match, d, coherency_data_free, err, errsz);
+}
+
+int ll_add_coherency_rule(ll_language *lang, const char *data_dir, const char *id,
+                          const char *name, const char *cat_id, const char *cat_name,
+                          const char *type, const char *msg_fmt, char *err, size_t errsz) {
+    return ll_add_inflected_coherency_rule(lang, data_dir, "coherency.txt", id, name, cat_id,
+                                           cat_name, type, msg_fmt, "", NULL, err, errsz);
 }

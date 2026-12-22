@@ -1,3 +1,4 @@
+#include "core/filter_util.h"
 #include "core/internal.h"
 #include "core/utf8.h"
 
@@ -899,36 +900,6 @@ static int filter_regex_antipattern(const ll_token *tokens, int n_tokens, const 
 }
 
 /* ------------------------------------------------------------------ */
-/* ApostropheTypeFilter                                               */
-/* ------------------------------------------------------------------ */
-
-static int filter_apostrophe_type(const ll_token *tokens, int n_tokens, const ll_raw_match *m,
-                                  const ll_rule_match *rm, const ll_filter_args *a) {
-    const char *word_from = ll_filter_arg(a, "wordFrom");
-    const char *has_t = ll_filter_arg(a, "hasTypographicalApostrophe");
-    if (!word_from || !has_t) return 0;
-    int want = strcasecmp(has_t, "true") == 0;
-    int slice_len = m->last_match - m->first_match + 1;
-    int pos_word = 0;
-    if (strcmp(word_from, "marker") == 0) {
-        while (pos_word < slice_len) {
-            int idx = m->first_match + pos_word;
-            if (idx < 0 || idx >= n_tokens) break;
-            if (tokens[idx].start < rm->from) pos_word++;
-            else break;
-        }
-        pos_word++;
-    } else {
-        pos_word = atoi(word_from);
-    }
-    if (pos_word < 1 || pos_word > slice_len) return 0;
-    int idx = m->first_match + pos_word - 1;
-    if (idx < 0 || idx >= n_tokens) return 0;
-    int has = tokens[idx].typographic_apostrophe ? 1 : 0;
-    return has == want ? 1 : 0;
-}
-
-/* ------------------------------------------------------------------ */
 /* FindSuggestionsFilter                                              */
 /* ------------------------------------------------------------------ */
 
@@ -1389,6 +1360,7 @@ int ll_english_rule_apply_filter(ll_rule *rule, ll_token *tokens, size_t n_token
     if (!m) return 1;
     ll_filter_args a;
     if (ll_filter_args_parse(rule->filter_args, tokens, (int)n_tokens, m, &a) != 0) return 0;
+    ll_filter_ctx ctx = {tokens, (int)n_tokens, text, m, rule, rm, lang, &a};
     int keep = 1;
     if (strcmp(cls, "org.languagetool.rules.DateRangeChecker") == 0) {
         keep = filter_date_range(rm, &a);
@@ -1412,7 +1384,7 @@ int ll_english_rule_apply_filter(ll_rule *rule, ll_token *tokens, size_t n_token
     } else if (strcmp(cls, "org.languagetool.rules.en.YMDNewYearDateFilter") == 0) {
         keep = filter_ymd_new_year(rm, &a);
     } else if (strcmp(cls, "org.languagetool.rules.patterns.ApostropheTypeFilter") == 0) {
-        keep = filter_apostrophe_type(tokens, (int)n_tokens, m, rm, &a);
+        keep = ll_filter_apostrophe_type(&ctx);
     } else if (strcmp(cls, "org.languagetool.rules.spelling.multitoken.MultitokenSpellerFilter") == 0) {
         keep = filter_multitoken_speller(tokens, (int)n_tokens, text, m, rm, lang);
     } else if (strcmp(cls, "org.languagetool.rules.UnderlineSpacesFilter") == 0) {

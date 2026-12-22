@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ALL_LANGS = ["es", "gl", "it", "da", "sk", "ro", "en", "en-GB", "fr", "ast", "br",
-             "pt-BR", "pt-PT", "de-DE", "de-CH"]
+             "pt-BR", "pt-PT", "de-DE", "de-CH", "ca", "ca-ES-valencia"]
 
 
 def normalize_match(m: dict) -> dict:
