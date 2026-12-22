@@ -64,6 +64,7 @@ struct ll_speller {
     size_t n_rest, cap_rest;
     ll_strmap plain_words;
     char **plain_list;
+    uint64_t *plain_sig; /* sp_signature() of every word of plain_list, or NULL */
     size_t n_plain, cap_plain;
     ll_language *lang;
 };
@@ -485,6 +486,7 @@ void ll_speller_free(ll_speller *sp) {
     ll_strmap_free(&sp->plain_words, NULL);
     for (size_t i = 0; i < sp->n_plain; i++) free(sp->plain_list[i]);
     free(sp->plain_list);
+    free(sp->plain_sig);
     free(sp);
 }
 
@@ -514,9 +516,46 @@ static int sp_plain_cmp(const void *a, const void *b) {
     return strcmp(sa, sb);
 }
 
+static uint32_t sp_nfd_base(uint32_t cp);
+
+/* The set of letters of a word, as 58 bits, and its length in the other 6. An
+ * edit changes at most two letters of the set, which rules out most words
+ * without computing their distance. Letters that sp_are_equal() may consider
+ * equal (case, diacritics) share a bit. */
+#define SP_SIG_LETTERS ((UINT64_C(1) << 58) - 1)
+static uint64_t sp_signature(const char *word) {
+    uint64_t sig = 0;
+    unsigned len = 0;
+    while (*word) {
+        uint32_t cp = 0;
+        size_t k = ll_utf8_decode(word, &cp);
+        if (k == 0) break;
+        if (cp >= 128) cp = sp_nfd_base(cp);
+        cp = cp < 128 ? (uint32_t)tolower((int)cp) : (uint32_t)utf8proc_tolower((utf8proc_int32_t)cp);
+        sig |= UINT64_C(1) << (cp % 58);
+        len++;
+        word += k;
+    }
+    return sig | (uint64_t)(len < 63 ? len : 63) << 58;
+}
+
+static int sp_may_be_similar(uint64_t a, uint64_t b, int distance) {
+    int la = (int)(a >> 58), lb = (int)(b >> 58);
+    if (la < 63 && lb < 63 && (la - lb > distance || lb - la > distance)) return 0;
+    uint64_t diff = (a ^ b) & SP_SIG_LETTERS;
+    for (int left = 2 * distance; diff; diff &= diff - 1)
+        if (left-- == 0) return 0;
+    return 1;
+}
+
 static void sp_plain_sort(ll_speller *sp) {
-    if (sp && sp->n_plain > 1)
-        qsort(sp->plain_list, sp->n_plain, sizeof(char *), sp_plain_cmp);
+    if (!sp) return;
+    if (sp->n_plain > 1) qsort(sp->plain_list, sp->n_plain, sizeof(char *), sp_plain_cmp);
+    free(sp->plain_sig);
+    sp->plain_sig = NULL;
+    if (sp->n_eq > 0 || sp->n_plain == 0) return; /* pairs of equal characters would need a bit too */
+    sp->plain_sig = (uint64_t *)malloc(sp->n_plain * sizeof(uint64_t));
+    for (size_t i = 0; sp->plain_sig && i < sp->n_plain; i++) sp->plain_sig[i] = sp_signature(sp->plain_list[i]);
 }
 
 int ll_speller_add_plain_word(ll_speller *sp, const char *word) {
@@ -533,6 +572,8 @@ int ll_speller_remove_plain_word(ll_speller *sp, const char *word) {
             free(sp->plain_list[i]);
             memmove(&sp->plain_list[i], &sp->plain_list[i + 1],
                     (sp->n_plain - i - 1) * sizeof(char *));
+            if (sp->plain_sig)
+                memmove(&sp->plain_sig[i], &sp->plain_sig[i + 1], (sp->n_plain - i - 1) * sizeof(uint64_t));
             sp->n_plain--;
             break;
         }
@@ -606,6 +647,18 @@ int ll_speller_add_words_file(ll_speller *sp, const char *path, ll_language *lan
         char *p = line;
         while (*p && isspace((unsigned char)*p)) p++;
         if (!*p || *p == '#') continue;
+        if (lang && lang->ops && lang->ops->expand_spelling_line) {
+            p[strcspn(p, "#")] = '\0';
+            ll_strvec words = {0};
+            lang->ops->expand_spelling_line(lang, p, &words);
+            for (size_t i = 0; i < words.n; i++) {
+                size_t wl = strlen(words.items[i]);
+                while (wl > 0 && isspace((unsigned char)words.items[i][wl - 1])) words.items[i][--wl] = '\0';
+                sp_plain_add_raw(sp, words.items[i]);
+            }
+            ll_strvec_free(&words);
+            continue;
+        }
         char *prepared = NULL;
         if (lang && lang->ops && lang->ops->prepare_spelling_line)
             prepared = lang->ops->prepare_spelling_line(lang, p);
@@ -1481,7 +1534,9 @@ static void sp_collect_plain_suggestions(const ll_speller *sp, const char *word_
         if (wlen <= 0) continue;
         if (wlen < SP_MIN_WORD_LENGTH && idx_limit > 2) break;
         int effect_ed = wlen <= distance ? wlen - 1 : distance;
+        uint64_t sig = sp->plain_sig ? sp_signature(words_to_check.items[wi]) : 0;
         for (size_t pi = 0; pi < sp->n_plain; pi++) {
+            if (sp->plain_sig && !sp_may_be_similar(sig, sp->plain_sig[pi], effect_ed)) continue;
             const char *pw = sp->plain_list[pi];
             int plen = sp_cps_into(pw, cps, SP_MAX_WORD_LENGTH);
             if (plen <= 0 || plen >= SP_MAX_WORD_LENGTH) continue;

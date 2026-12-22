@@ -125,6 +125,26 @@ static int local_match(pcre2_code *code, const char *s) {
     return rc >= 0;
 }
 
+void ll_synth_forms_raw(const ll_synth_dict *d, const char *lemma, const char *tag, int is_regex,
+                        ll_strvec *out) {
+    if (!is_regex) {
+        ll_synth_lookup(d, lemma, tag, out);
+        return;
+    }
+    pcre2_code *code = compile_local_full(tag);
+    if (!code) return;
+    for (size_t t = 0; t < d->n_tags; t++)
+        if (local_match(code, d->tags[t])) ll_synth_lookup(d, lemma, d->tags[t], out);
+    pcre2_code_free(code);
+}
+
+void ll_synth_forms(const ll_synth_dict *d, const char *lemma, const char *tag, int is_regex, ll_strvec *out) {
+    if (!lemma || !tag) return;
+    size_t from = out->n;
+    ll_synth_forms_raw(d, lemma, tag, is_regex, out);
+    if (d->finish_forms) d->finish_forms(d, lemma, tag, is_regex, out, from);
+}
+
 int ll_eval_postag_match(const ll_token *tok, const ll_match_ref *ref, const ll_synth_dict *synth,
                          ll_strvec *out) {
     if (!synth) return 0;
@@ -151,18 +171,11 @@ int ll_eval_postag_match(const ll_token *tok, const ll_match_ref *ref, const ll_
                 target = strdup(ref->postag ? ref->postag : "");
             }
             if (target) {
-                pcre2_code *code = compile_local_full(target);
-                if (code) {
-                    for (size_t t = 0; t < synth->n_tags; t++) {
-                        if (local_match(code, synth->tags[t]))
-                            ll_synth_lookup(synth, lemma, synth->tags[t], out);
-                    }
-                    pcre2_code_free(code);
-                }
+                ll_synth_forms(synth, lemma, target, 1, out);
                 free(target);
             }
         } else {
-            ll_synth_lookup(synth, lemma, ref->postag, out);
+            ll_synth_forms(synth, lemma, ref->postag, 0, out);
         }
     } else {
         for (size_t ri = 0; ri < tok->n_readings; ri++) {
@@ -198,18 +211,11 @@ int ll_eval_postag_match(const ll_token *tok, const ll_match_ref *ref, const ll_
                         target = strdup(ref->postag ? ref->postag : "");
                 }
                 if (target) {
-                    pcre2_code *code = compile_local_full(target);
-                    if (code) {
-                        for (size_t t = 0; t < synth->n_tags; t++) {
-                            if (local_match(code, synth->tags[t]))
-                                ll_synth_lookup(synth, r->lemma, synth->tags[t], out);
-                        }
-                        pcre2_code_free(code);
-                    }
+                    ll_synth_forms(synth, r->lemma, target, 1, out);
                     free(target);
                 }
             } else {
-                ll_synth_lookup(synth, r->lemma, ref->postag, out);
+                ll_synth_forms(synth, r->lemma, ref->postag, 0, out);
             }
         }
     }
@@ -649,11 +655,6 @@ static unsigned char *immunize_rule_antipatterns_on(ll_rule *rule, ll_token *ant
     return save;
 }
 
-static unsigned char *immunize_rule_antipatterns(ll_rule *rule, ll_token *tokens,
-                                                size_t n_tokens, const ll_match_opts *opts) {
-    return immunize_rule_antipatterns_on(rule, tokens, n_tokens, tokens, n_tokens, opts);
-}
-
 static int inline_suggestion_starts_with(ll_rule *rule, ll_token *tokens, int n_tokens,
                                          const int *positions, int n_positions, int first_match,
                                          const ll_synth_dict *synth, ll_language *lang, const char *prefix) {
@@ -676,6 +677,7 @@ static int inline_suggestion_starts_with(ll_rule *rule, ll_token *tokens, int n_
 
 void ll_rule_match_free_one(ll_rule_match *rm) {
     free(rm->rule_id);
+    free(rm->url);
     free(rm->message);
     free(rm->short_message);
     for (size_t i = 0; i < rm->n_suggestions; i++) free(rm->suggestions[i]);
@@ -1034,6 +1036,26 @@ static void match_regexp_rule(ll_rule *rule, const ll_token *tokens, size_t n_to
     pcre2_match_data_free(md);
 }
 
+static void match_one_pattern(ll_rule *rule, ll_pattern *pattern, ll_token *tokens, size_t n_tokens, const char *text,
+                              ll_language *lang, ll_match_opts *opts, const uint64_t *start_mask, size_t mask_words,
+                              ll_rule_match_vec *out) {
+    ll_raw_match_vec raws = {0};
+    int rc = start_mask ? ll_pattern_match_masked(pattern, tokens, n_tokens, opts, &raws, start_mask, mask_words)
+                        : ll_pattern_match(pattern, tokens, n_tokens, opts, &raws);
+    if (rc != 0) return;
+    for (size_t i = 0; i < raws.n; i++) {
+        ll_raw_match *m = &raws.items[i];
+        ll_rule_match rm;
+        memset(&rm, 0, sizeof(rm));
+        if (!build_match(rule, pattern, tokens, (int)n_tokens, m, opts->synth, lang, opts->scratch, opts->temp_pool,
+                         &rm))
+            continue;
+        if (ll_rule_apply_filter(rule, tokens, n_tokens, text, m, &rm, lang)) rm_vec_push(out, &rm);
+        else ll_rule_match_free_one(&rm);
+    }
+    free(raws.items);
+}
+
 int ll_rule_match_sentence_ex_masked(ll_rule *rule, ll_token *tokens, size_t n_tokens,
                                      ll_token *pre_tokens, size_t n_pre_tokens,
                                      const char *text, ll_language *lang, ll_rule_match_vec *out,
@@ -1054,7 +1076,7 @@ int ll_rule_match_sentence_ex_masked(ll_rule *rule, ll_token *tokens, size_t n_t
     }
     const ll_synth_dict *synth = &lang->synth;
     const ll_unifier_config *unifier = &lang->grammar.unifier;
-        ll_arena scratch;
+    ll_arena scratch;
     ll_arena_init(&scratch);
     ll_regex_pool temp_pool = {0};
     ll_match_opts opts;
@@ -1065,32 +1087,23 @@ int ll_rule_match_sentence_ex_masked(ll_rule *rule, ll_token *tokens, size_t n_t
     opts.tagger = &lang->tagger;
     opts.scratch = &scratch;
     opts.temp_pool = &temp_pool;
-    unsigned char *saved_immunized;
-    if (tokens != post_tokens)
-        saved_immunized = immunize_rule_antipatterns_on(rule, post_tokens, post_n, tokens, n_tokens, &opts);
-    else
-        saved_immunized = immunize_rule_antipatterns(rule, tokens, n_tokens, &opts);
+    unsigned char *saved_immunized = NULL;
     for (size_t pi = 0; pi < rule->n_patterns; pi++) {
-        ll_raw_match_vec raws = {0};
-        int prc = start_mask
-                      ? ll_pattern_match_masked(rule->patterns[pi], tokens, n_tokens, &opts, &raws,
-                                                start_mask, mask_words)
-                      : ll_pattern_match(rule->patterns[pi], tokens, n_tokens, &opts, &raws);
-        if (prc != 0) continue;
-        for (size_t mi = 0; mi < raws.n; mi++) {
-            ll_raw_match *m = &raws.items[mi];
-            ll_rule_match rm;
-            memset(&rm, 0, sizeof(rm));
-            if (build_match(rule, rule->patterns[pi], tokens, (int)n_tokens, m, synth, lang,
-                            &scratch, &temp_pool, &rm)) {
-                if (ll_rule_apply_filter(rule, tokens, n_tokens, text, m, &rm, lang)) {
-                    rm_vec_push(out, &rm);
-                } else {
-                    ll_rule_match_free_one(&rm);
-                }
-            }
+        ll_rule_match_vec found = {0};
+        match_one_pattern(rule, rule->patterns[pi], tokens, n_tokens, text, lang, &opts, start_mask, mask_words,
+                          &found);
+        /* As in PatternRule.checkForAntiPatterns(): the antipatterns only matter if there is
+         * a match without them, because immunized tokens also hide scope="next" exceptions. */
+        if (found.n > 0 && rule->n_anti > 0) {
+            if (!saved_immunized)
+                saved_immunized = immunize_rule_antipatterns_on(rule, post_tokens, post_n, tokens, n_tokens, &opts);
+            ll_rule_match_vec_free(&found);
+            memset(&found, 0, sizeof(found));
+            match_one_pattern(rule, rule->patterns[pi], tokens, n_tokens, text, lang, &opts, start_mask, mask_words,
+                              &found);
         }
-        free(raws.items);
+        for (size_t k = 0; k < found.n; k++) rm_vec_push(out, &found.items[k]);
+        free(found.items);
     }
     if (saved_immunized) {
         for (size_t i = 0; i < n_tokens; i++) tokens[i].immunized = saved_immunized[i];

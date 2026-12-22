@@ -447,7 +447,7 @@ void ll_disambiguator_free(ll_disambiguator *d) {
     ll_strmap_free(&d->multiwords, multiword_free);
     ll_strmap_free(&d->global_no_space, chunk_entry_free);
     ll_strmap_free(&d->global_space, chunk_entry_free);
-    for (int i = 0; i < 2; i++) ll_mw_chunker_free(d->chunkers[i]);
+    for (int i = 0; i < 3; i++) ll_mw_chunker_free(d->chunkers[i]);
     if (d->has_english) ll_tagger_free(&d->english_tagger);
     memset(d, 0, sizeof(*d));
 }
@@ -684,122 +684,39 @@ static void build_single_reading(ll_token *tok, const char *lemma, const char *p
     ll_token_set_readings(tok, arr, n);
 }
 
-static int strvec_contains(const ll_strvec *v, const char *s) {
-    for (size_t i = 0; i < v->n; i++)
-        if (strcmp(v->items[i], s) == 0) return 1;
-    return 0;
-}
-
-static void apply_unify_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens, int n_tokens,
-                               const ll_raw_match *m, const ll_unifier_config *u) {
-    if (!u) return;
-    ll_unify_block **blocks = NULL;
-    size_t n_blocks = 0, cap_b = 0;
-    for (size_t i = 0; i < pat->n_tokens; i++) {
-        ll_pattern_token *pt = pat->tokens[i];
-        if (!pt->unify || pt->unify_neutral) continue;
-        int seen = 0;
-        for (size_t b = 0; b < n_blocks; b++)
-            if (blocks[b] == pt->unify) {
-                seen = 1;
-                break;
-            }
-        if (!seen) {
-            if (n_blocks == cap_b) {
-                cap_b = cap_b ? cap_b * 2 : 4;
-                blocks = (ll_unify_block **)realloc(blocks, cap_b * sizeof(ll_unify_block *));
-            }
-            blocks[n_blocks++] = pt->unify;
-        }
+/* UNIFY of DisambiguationPatternRuleReplacer.executeAction() */
+static void apply_unify_action(const ll_pattern *pat, ll_token *tokens, int n_tokens, const ll_raw_match *m) {
+    if (!m->n_unified) return;
+    int n_pat = (int)pat->n_tokens, start = 0, end = 0, count = 0, offset = 0;
+    while (start < n_pat && !pat->tokens[start]->inside_marker) start++;
+    if (start == n_pat) start = 0;
+    else
+        for (int k = n_pat; k > 0 && !pat->tokens[k - 1]->inside_marker; k--) end--;
+    for (int k = 0; k < m->n_positions; k++) count += m->positions[k] != 0;
+    if (start > 0) {
+        offset--;
+        for (int k = 0; k <= start && k < m->n_positions; k++) offset += m->positions[k];
+        for (int k = 0, w = start; k <= w && k < m->n_positions; k++)
+            if (m->positions[k] == 0) start--;
     }
-    for (size_t b = 0; b < n_blocks; b++) {
-        ll_unify_block *blk = blocks[b];
-        ll_strvec common = {0};
-        int have_any = 0;
-        typedef struct {
-            ll_token *tok;
-            ll_pattern_token *pt;
-        } member;
-        member *members = NULL;
-        size_t n_members = 0, cap_m = 0;
-        for (size_t k = 0; k < pat->n_tokens; k++) {
-            ll_pattern_token *pt = pat->tokens[k];
-            if (pt->unify != blk || pt->unify_neutral) continue;
-            int idx = token_index_for_pt(m->positions, m->n_positions, m->first_match, (int)k);
-            if (idx < 0 || idx >= n_tokens) continue;
-            ll_token *tok = &tokens[idx];
-            int no_real = ll_token_no_real_pos(tok);
-            ll_strvec set = {0};
-            for (size_t ri = 0; ri < tok->n_readings; ri++) {
-                ll_reading *rd = &tok->readings[ri];
-                if (!ll_pattern_token_matches(pt, rd, tok->whitespace_before, no_real)) continue;
-                ll_strvec tuples = {0};
-                if (ll_feature_tuples(rd, blk->features, blk->n_features, u, &tuples) != 0) {
-                    ll_strvec_free(&tuples);
-                    continue;
-                }
-                for (size_t ti = 0; ti < tuples.n; ti++)
-                    if (!strvec_contains(&set, tuples.items[ti])) ll_strvec_push(&set, tuples.items[ti]);
-                ll_strvec_free(&tuples);
-            }
-            if (n_members == cap_m) {
-                cap_m = cap_m ? cap_m * 2 : 4;
-                members = (member *)realloc(members, cap_m * sizeof(member));
-            }
-            members[n_members].tok = tok;
-            members[n_members].pt = pt;
-            n_members++;
-            if (!have_any) {
-                for (size_t si = 0; si < set.n; si++) ll_strvec_push(&common, set.items[si]);
-                have_any = 1;
-            } else {
-                size_t w = 0;
-                for (size_t ci = 0; ci < common.n; ci++) {
-                    if (strvec_contains(&set, common.items[ci]))
-                        common.items[w++] = common.items[ci];
-                    else
-                        free(common.items[ci]);
-                }
-                common.n = w;
-            }
-            ll_strvec_free(&set);
-        }
-        if (have_any && common.n > 0) {
-            for (size_t mi = 0; mi < n_members; mi++) {
-                ll_token *tok = members[mi].tok;
-                ll_pattern_token *pt = members[mi].pt;
-                int no_real = ll_token_no_real_pos(tok);
-                ll_reading *kept = NULL;
-                size_t kn = 0, kcap = 0;
-                for (size_t ri = 0; ri < tok->n_readings; ri++) {
-                    ll_reading *rd = &tok->readings[ri];
-                    if (!ll_pattern_token_matches(pt, rd, tok->whitespace_before, no_real)) continue;
-                    ll_strvec tuples = {0};
-                    if (ll_feature_tuples(rd, blk->features, blk->n_features, u, &tuples) != 0) {
-                        ll_strvec_free(&tuples);
-                        continue;
-                    }
-                    int keep = 0;
-                    for (size_t ti = 0; ti < tuples.n; ti++)
-                        if (strvec_contains(&common, tuples.items[ti])) {
-                            keep = 1;
-                            break;
-                        }
-                    ll_strvec_free(&tuples);
-                    if (keep) ll_readings_push(&kept, &kn, &kcap, rd->token, rd->lemma, rd->pos);
-                }
-                if (kn > 0) ll_token_set_readings(tok, kept, kn);
-                else ll_readings_free(kept, kn);
-            }
-        }
-        free(members);
-        ll_strvec_free(&common);
+    if (end < 0)
+        for (int k = start < 0 ? 0 : start; k < m->n_positions; k++)
+            if (m->positions[k] == 0) end++;
+    int first = m->first_match + offset;
+    if (m->last_marker != -1 && m->last_marker + 1 - first > count) count = m->last_marker + 1 - first;
+    if (m->n_unified != count - start + end || first < 0 || first + m->n_unified > n_tokens) return;
+    for (int i = 0; i < m->n_unified; i++) {
+        const ll_unified_token *u = &m->unified[i];
+        ll_reading *kept = NULL;
+        size_t n = 0, cap = 0;
+        for (size_t r = 0; r < u->n; r++)
+            ll_readings_push(&kept, &n, &cap, u->readings[r].token, u->readings[r].lemma, u->readings[r].pos);
+        ll_token_set_readings(&tokens[first + i], kept, n);
     }
-    free(blocks);
 }
 
 static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens, int n_tokens,
-                         const ll_raw_match *m, const ll_unifier_config *u) {
+                         const ll_raw_match *m) {
     int first, last;
     disambig_range(m, &first, &last);
     if (first < 0 || last >= n_tokens || first > last) return;
@@ -953,7 +870,7 @@ static void apply_action(ll_disambig_rule *r, ll_pattern *pat, ll_token *tokens,
             break;
         }
         case LL_ACT_UNIFY:
-            apply_unify_action(r, pat, tokens, n_tokens, m, u);
+            apply_unify_action(pat, tokens, n_tokens, m);
             break;
         case LL_ACT_IGNORE_SPELLING:
             for (int i = first; i <= last; i++) tokens[i].ignore_spelling = 1;
@@ -1211,7 +1128,8 @@ void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *ma
         unsigned char *untagged = (unsigned char *)calloc(s->n_tokens, 1);
         if (!untagged) return;
         for (size_t i = 1; i < s->n_tokens; i++) untagged[i] = !token_is_tagged_word(&s->tokens[i]);
-        for (int i = 0; i < 2; i++) ll_mw_chunker_apply(d->chunkers[i], s, untagged);
+        for (int i = 0; i < 3; i++)
+            if (d->chunkers[i]) ll_mw_chunker_apply(d->chunkers[i], s, untagged);
         free(untagged);
     } else {
         apply_global_chunker(d, s);
@@ -1239,7 +1157,7 @@ void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *ma
             for (size_t mi = 0; mi < matches.n; mi++) {
                 if (disambig_anti_overlap(r, s->tokens, n_tokens, &matches.items[mi], &opts)) continue;
                 if (!disambig_filter_ok(r, s->tokens, n_tokens, &matches.items[mi], d, main_tagger)) continue;
-                apply_action(r, r->patterns[pi], s->tokens, n_tokens, &matches.items[mi], &d->unifier);
+                apply_action(r, r->patterns[pi], s->tokens, n_tokens, &matches.items[mi]);
             }
             free(matches.items);
         }

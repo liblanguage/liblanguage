@@ -349,6 +349,35 @@ static const extra_msgs EXTRA_PT_PT = {
     .para_repeat_msg = "O mesmo começo que o parágrafo anterior",
 };
 
+static const extra_msgs EXTRA_DE = {
+    .desc_repetition = "Wortwiederholung (z. B. 'als als')",
+    .desc_repetition_short = "Wortwiederholung",
+    .repetition = "Möglicher Tippfehler: ein Wort wird wiederholt",
+    .desc_rep_begin = "Aufeinanderfolgende Sätze beginnen mit dem gleichen Wort",
+    .rep_begin_word = "Drei aufeinanderfolgende Sätze beginnen mit dem gleichen Wort.",
+    .rep_begin_adv = "Zwei aufeinanderfolgende Sätze beginnen mit dem gleichen Adverb.",
+    .rep_begin_thes = "Evtl. können Sie den Satz umformulieren, zum Beispiel, indem Sie ein "
+                      "Synonym nutzen.",
+    .desc_unpaired_brackets = "Unpaarige Anführungszeichen und Klammern",
+    .unpaired_brackets = "Zeichen ohne sein Gegenstück: ''{0}'' scheint zu fehlen",
+    .desc_unpaired_quotes = "Unpaarige Anführungszeichen",
+    .long_sentence_desc = "Findet lange Sätze",
+    .long_sentence_msg = "Dieser Satz hat mehr als {0} Wörter. Kürzen Sie den Satz oder teilen "
+                         "Sie ihn, um die Lesbarkeit zu verbessern.",
+    .long_paragraph_desc = "Lesbarkeit: Absatz mit mehr als {0} Wörtern",
+    .long_paragraph_msg = "Der Absatz hat an dieser Stelle mehr als {0} Wörter und sollte evtl. "
+                          "umformuliert werden.",
+    .empty_line_desc = "Leere Zeile",
+    .empty_line_msg = "Bitte löschen Sie die nachfolgende leere Zeile und nutzen Sie stattdessen "
+                      "die Formatierung",
+    .ws_para_desc = "Leerzeichen am Absatzende",
+    .ws_para_msg = "Bitte löschen Sie das Leerzeichen am Ende des Absatzes.",
+    .ws_para_begin_desc = "Leerzeichen am Anfang des Absatzes",
+    .ws_para_begin_msg = "Bitte löschen Sie das Leerzeichen am Anfang des Absatzes.",
+    .para_repeat_desc = "Gleicher Anfang von aufeinanderfolgenden Absätzen",
+    .para_repeat_msg = "Der Absatz beginnt so wie der vorhergehende Absatz",
+};
+
 static const extra_msgs *extra_msgs_for_code(const char *code) {
     if (!code) return NULL;
     if (strcmp(code, "es") == 0) return &EXTRA_ES;
@@ -359,6 +388,7 @@ static const extra_msgs *extra_msgs_for_code(const char *code) {
     if (strcmp(code, "ro") == 0) return &EXTRA_RO;
     if (strcmp(code, "fr") == 0) return &EXTRA_FR;
     if (strcmp(code, "ast") == 0) return &EXTRA_AST;
+    if (ll_is_german_code(code)) return &EXTRA_DE;
     if (strcmp(code, "pt-BR") == 0) return &EXTRA_PT_BR;
     if (ll_is_portuguese_code(code)) return &EXTRA_PT_PT;
     if (strncmp(code, "en", 2) == 0 && (code[2] == '\0' || code[2] == '-')) return &EXTRA_EN;
@@ -505,6 +535,8 @@ typedef struct {
     bracket_loc *items;
     size_t n, cap;
 } bracket_stack;
+
+static int tok_is_nonword(const ll_token *t);
 
 static int bracket_push(bracket_stack *st, const char *symbol, size_t start,
                         size_t sentence_idx, int closing, int rule_index) {
@@ -1120,6 +1152,10 @@ static int unpaired_brackets_text_match(ll_language *lang, ll_rule *rule, const 
 
 typedef struct {
     const extra_msgs *msgs;
+    const char *const *start;
+    const char *const *end;
+    size_t n;
+    int english; /* apostrophes are recognized by their tags */
 } quotes_cfg;
 
 typedef struct {
@@ -1157,13 +1193,16 @@ static int quote_index_of(const quote_vec *v, const char *symbol) {
 static const char *const EN_QUOTE_START[] = {"“", "\"", "'", "‘"};
 static const char *const EN_QUOTE_END[] = {"”", "\"", "'", "’"};
 
-static int quote_is_not_quote(const ll_sentence *s, const char *text, const ll_token *tokens,
+static const char *const DE_QUOTE_START[] = {"„", "»", "«", "\"", "'", "‚", "›", "‹"};
+static const char *const DE_QUOTE_END[] = {"“", "«", "»", "\"", "'", "‘", "‹", "›"};
+
+static int quote_is_not_quote(const quotes_cfg *cfg, const ll_sentence *s, const char *text, const ll_token *tokens,
                               size_t nt, size_t i, size_t j) {
     int prev_sent_start = tok_is_sent_start(&tokens[i - 1]);
     int cur_ws = tok_ws_before(s, text, tokens, i);
     int next_ws = i < nt - 1 ? tok_ws_before(s, text, tokens, i + 1) : 0;
     if ((prev_sent_start || cur_ws) && (i >= nt - 1 || next_ws)) return 1;
-    if (strcmp(EN_QUOTE_END[j], EN_QUOTE_START[j]) == 0) {
+    if (strcmp(cfg->end[j], cfg->start[j]) == 0) {
         if (i < nt - 1 && !cur_ws && !next_ws) {
             const char *prev = tokens[i - 1].text ? tokens[i - 1].text : "";
             const char *next = tokens[i + 1].text ? tokens[i + 1].text : "";
@@ -1193,13 +1232,14 @@ static int quote_is_start_symbol_before(const char *const *start, size_t ns, con
     return 1;
 }
 
-static int quote_is_opening(const char *const *start, const char *const *end, size_t ns,
-                            const ll_token *tokens, const char *text, const ll_sentence *s,
+static int quote_is_opening(const quotes_cfg *cfg, const ll_token *tokens, const char *text, const ll_sentence *s,
                             size_t nt, size_t i) {
+    const char *const *start = cfg->start, *const *end = cfg->end;
+    size_t ns = cfg->n;
     const char *token = tokens[i].text ? tokens[i].text : "";
     for (size_t j = 0; j < ns; j++) {
         if (strcmp(start[j], token) != 0) continue;
-        if (quote_is_not_quote(s, text, tokens, nt, i, j)) return 0;
+        if (quote_is_not_quote(cfg, s, text, tokens, nt, i, j)) return 0;
         if (bracket_contains(end, ns, start[j])) {
             int cur_ws = tok_ws_before(s, text, tokens, i);
             int next_ws = i < nt - 1 ? tok_ws_before(s, text, tokens, i + 1) : 0;
@@ -1224,40 +1264,42 @@ static int quote_is_opening(const char *const *start, const char *const *end, si
     return 0;
 }
 
-static int quote_is_open_symbol_present(const quote_vec *opening, size_t j) {
-    if (strcmp(EN_QUOTE_END[j], EN_QUOTE_START[j]) != 0) return 0;
+static int quote_is_open_symbol_present(const quotes_cfg *cfg, const quote_vec *opening, size_t j) {
+    if (strcmp(cfg->end[j], cfg->start[j]) != 0) return 0;
     for (size_t i = 0; i < opening->n; i++) {
-        if (opening->items[i].symbol && strcmp(EN_QUOTE_END[j], opening->items[i].symbol) == 0)
+        if (opening->items[i].symbol && strcmp(cfg->end[j], opening->items[i].symbol) == 0)
             return 1;
     }
     return 0;
 }
 
-static int quote_is_closing(const char *const *start, const char *const *end, size_t ns,
-                            const ll_token *tokens, const char *text, const ll_sentence *s,
+static int quote_is_closing(const quotes_cfg *cfg, const ll_token *tokens, const char *text, const ll_sentence *s,
                             size_t nt, size_t i, const quote_vec *opening) {
+    const char *const *end = cfg->end;
+    size_t ns = cfg->n;
     const char *token = tokens[i].text ? tokens[i].text : "";
     for (size_t j = 0; j < ns; j++) {
         if (strcmp(end[j], token) != 0) continue;
-        if (quote_is_not_quote(s, text, tokens, nt, i, j) && !quote_is_open_symbol_present(opening, j))
+        if (quote_is_not_quote(cfg, s, text, tokens, nt, i, j) && !quote_is_open_symbol_present(cfg, opening, j))
             return 0;
         return 1;
     }
     return 0;
 }
 
-static int quote_not_beginning_apostrophe_english(const ll_token *tok) {
-    if (tok_has_pos(tok, "_apostrophe_contraction_") || tok_has_pos(tok, "POS") ||
-        tok_has_pos(tok, "NNP"))
-        return 0;
-    return 1;
-}
-
-static int quote_not_ending_apostrophe_english(const ll_token *tok) {
-    if (tok_has_pos(tok, "_apostrophe_contraction_") || tok_has_pos(tok, "POS") ||
-        tok_has_pos(tok, "NNP"))
-        return 0;
-    return 1;
+/* isNotBeginningApostrophe(), isNotEndingApostrophe() */
+static int quote_not_apostrophe(const quotes_cfg *cfg, const ll_sentence *s, const char *text,
+                                size_t i, int ending) {
+    const ll_token *t = &s->tokens[i];
+    if (cfg->english)
+        return !tok_has_pos(t, "_apostrophe_contraction_") && !tok_has_pos(t, "POS") &&
+               !tok_has_pos(t, "NNP");
+    if (strcmp(t->text, "'") != 0 && strcmp(t->text, "‘") != 0 && strcmp(t->text, "’") != 0)
+        return 1;
+    if (ending)
+        return tok_ws_before(s, text, s->tokens, i) || tok_is_nonword(&s->tokens[i - 1]);
+    return i + 1 >= s->n_tokens || tok_is_nonword(&s->tokens[i + 1]) ||
+           tok_ws_before(s, text, s->tokens, i + 1);
 }
 
 static const char *quote_corresponding(const char *const *start, const char *const *end, size_t ns,
@@ -1308,9 +1350,9 @@ static int unpaired_quotes_text_match(ll_language *lang, ll_rule *rule, const ch
         size_t nt = s->n_tokens;
         for (size_t i = 1; i < nt && rc == 0; i++) {
             const char *token = tokens[i].text ? tokens[i].text : "";
-            if (quote_is_opening(EN_QUOTE_START, EN_QUOTE_END, 4, tokens, text, s, nt, i)) {
+            if (quote_is_opening(cfg, tokens, text, s, nt, i)) {
                 const char *symbol = token;
-                if (!quote_not_beginning_apostrophe_english(&tokens[i])) {
+                if (!quote_not_apostrophe(cfg, s, text, i, 0)) {
                     last_apostrophe = symbol;
                     continue;
                 }
@@ -1318,13 +1360,12 @@ static int unpaired_quotes_text_match(ll_language *lang, ll_rule *rule, const ch
                 if (last_apostrophe && strcmp(last_apostrophe, symbol) == 0) last_apostrophe = NULL;
                 int index = quote_index_of(&opening, symbol);
                 if (index >= 0)
-                    quote_remove_inner(&opening, index - 1, cfg, rule, &matches, EN_QUOTE_START,
-                                       EN_QUOTE_END, 4, &rc);
+                    quote_remove_inner(&opening, index - 1, cfg, rule, &matches, cfg->start, cfg->end, cfg->n, &rc);
                 if (rc == 0 && quote_push(&opening, symbol, tokens[i].start, si) != 0) rc = -1;
-            } else if (quote_is_closing(EN_QUOTE_START, EN_QUOTE_END, 4, tokens, text, s, nt, i,
+            } else if (quote_is_closing(cfg, tokens, text, s, nt, i,
                                         &opening)) {
                 const char *symbol = token;
-                if (!quote_not_beginning_apostrophe_english(&tokens[i])) {
+                if (!quote_not_apostrophe(cfg, s, text, i, 0)) {
                     last_apostrophe = symbol;
                     continue;
                 }
@@ -1341,11 +1382,10 @@ static int unpaired_quotes_text_match(ll_language *lang, ll_rule *rule, const ch
                         }
                     }
                 }
-                const char *start_symbol = quote_corresponding(EN_QUOTE_START, EN_QUOTE_END, 4, symbol);
+                const char *start_symbol = quote_corresponding(cfg->start, cfg->end, cfg->n, symbol);
                 int index = quote_index_of(&opening, start_symbol);
                 if (index >= 0) {
-                    quote_remove_inner(&opening, index, cfg, rule, &matches, EN_QUOTE_START,
-                                       EN_QUOTE_END, 4, &rc);
+                    quote_remove_inner(&opening, index, cfg, rule, &matches, cfg->start, cfg->end, cfg->n, &rc);
                     if (rc == 0) {
                         for (size_t q = (size_t)index; q + 1 < opening.n; q++)
                             opening.items[q] = opening.items[q + 1];
@@ -1354,12 +1394,11 @@ static int unpaired_quotes_text_match(ll_language *lang, ll_rule *rule, const ch
                             last_apostrophe = NULL;
                         if (is_inch) was_inch = 1;
                     }
-                } else if (quote_not_ending_apostrophe_english(&tokens[i])) {
+                } else if (quote_not_apostrophe(cfg, s, text, i, 1)) {
                     if (!is_inch && (!is_inch_symb || !was_inch)) {
                         if (!last_apostrophe || strcmp(last_apostrophe, symbol) != 0) {
                             quote_loc loc = {symbol, tokens[i].start, si};
-                            if (quote_add_match(cfg, rule, &matches, &loc, EN_QUOTE_START,
-                                                EN_QUOTE_END, 4) != 0)
+                            if (quote_add_match(cfg, rule, &matches, &loc, cfg->start, cfg->end, cfg->n) != 0)
                                 rc = -1;
                         } else {
                             last_apostrophe = NULL;
@@ -1372,7 +1411,7 @@ static int unpaired_quotes_text_match(ll_language *lang, ll_rule *rule, const ch
         }
     }
     if (rc == 0)
-        quote_remove_inner(&opening, -1, cfg, rule, &matches, EN_QUOTE_START, EN_QUOTE_END, 4, &rc);
+        quote_remove_inner(&opening, -1, cfg, rule, &matches, cfg->start, cfg->end, cfg->n, &rc);
     if (rc == 0) {
         for (size_t i = 0; i < matches.n; i++) {
             ll_rule_match *m = &matches.items[i].m;
@@ -1397,7 +1436,8 @@ typedef enum {
     WR_SPANISH,
     WR_ITALIAN,
     WR_ENGLISH,
-    WR_PORTUGUESE
+    WR_PORTUGUESE,
+    WR_GERMAN
 } word_repeat_variant;
 
 typedef struct {
@@ -1622,6 +1662,32 @@ static int wr_portuguese_ignore(const ll_token *tokens, size_t pos) {
            strcasecmp(word, "fácil") == 0;
 }
 
+/* [a-z], ignoring case */
+static int wr_single_ascii_letter(const ll_token *t) {
+    return t->text && isalpha((unsigned char)t->text[0]) && !t->text[1];
+}
+
+static int wr_german_ignore(const ll_token *tokens, size_t n, size_t pos) {
+    const char *prev = tokens[pos - 1].text, *cur = tokens[pos].text;
+    if ((pos != 2 && strcmp(prev, "Sie") == 0 && strcmp(cur, "sie") == 0) ||
+        (strcmp(prev, "sie") == 0 && strcmp(cur, "Sie") == 0) ||
+        (pos != 2 && strcmp(prev, "Waren") == 0 && strcmp(cur, "waren") == 0) ||
+        (strcmp(prev, "waren") == 0 && strcmp(cur, "Waren") == 0))
+        return 1;
+    if (pos > 2 && strcmp(prev, "sie") == 0 && strcmp(cur, "sie") == 0) {
+        const ll_token *before = &tokens[pos - 2];
+        if (tok_has_pos(before, "KON:UNT")) return 1;
+        if (pos + 1 < n &&
+            /* "Dann warfen sie sie weg.", "Dann konnte sie sie sehen." */
+            ((tok_has_pos_prefix(before, "VER:3:") && tok_has_pos(&tokens[pos + 1], "ZUS")) ||
+             (tok_has_pos_prefix(before, "VER:MOD:3") &&
+              tok_has_pos(&tokens[pos + 1], "VER:INF:NON"))))
+            return 1;
+    }
+    return pos > 1 && pos + 1 < n && wr_single_ascii_letter(&tokens[pos]) &&
+           wr_single_ascii_letter(&tokens[pos - 2]) && wr_single_ascii_letter(&tokens[pos + 1]);
+}
+
 static int wr_ignore(const word_repeat_cfg *cfg, const ll_token *tokens, size_t n, size_t pos) {
     if (cfg->variant == WR_SPANISH) {
         if (pos > 0 && (tok_has_pos(&tokens[pos], "_allow_repeat") ||
@@ -1638,6 +1704,8 @@ static int wr_ignore(const word_repeat_cfg *cfg, const ll_token *tokens, size_t 
         if (r >= 0) return r;
     } else if (cfg->variant == WR_PORTUGUESE) {
         if (wr_portuguese_ignore(tokens, pos)) return 1;
+    } else if (cfg->variant == WR_GERMAN) {
+        if (wr_german_ignore(tokens, n, pos)) return 1;
     }
     static const char *const names[] = {"Phi", "Li", "Xiao", "Duran", "Wagga",
                                         "Abdullah", "Nwe", "Pago", "Cao"};
@@ -1652,9 +1720,17 @@ static int word_repeat_match(ll_language *lang, ll_rule *rule, ll_token *tokens,
     const word_repeat_cfg *cfg = (const word_repeat_cfg *)rule_data(lang, rule);
     if (!cfg || !tokens) return 0;
     const char *prev_token = "";
+    unsigned char *immune = NULL;
+    if (cfg->variant == WR_GERMAN) {
+        int repeated = 0; /* the antipatterns only matter if there is something to match */
+        for (size_t i = 2; i < n_tokens && !repeated; i++)
+            repeated = ll_utf8_equal_fold(tokens[i - 1].text, tokens[i].text);
+        if (!repeated) return 0;
+        immune = ll_german_immunized(lang, LL_DE_AP_WORD_REPEAT, tokens, n_tokens);
+    }
     for (size_t i = 1; i < n_tokens; i++) {
         const char *token = tokens[i].text ? tokens[i].text : "";
-        if (tokens[i].immunized) {
+        if (tokens[i].immunized || (immune && immune[i])) {
             prev_token = "";
             continue;
         }
@@ -1663,11 +1739,14 @@ static int word_repeat_match(ll_language *lang, ll_rule *rule, ll_token *tokens,
             const char *sugs[1] = {prev_token};
             if (ll_native_push_match(out, rule, tokens[i - 1].start, tokens[i].end,
                                      cfg->msgs->repetition, cfg->msgs->desc_repetition_short, sugs,
-                                     1) != 0)
+                                     1) != 0) {
+                free(immune);
                 return -1;
+            }
         }
         prev_token = token;
     }
+    free(immune);
     return 0;
 }
 
@@ -1680,7 +1759,8 @@ typedef enum {
     WRB_SPANISH,
     WRB_ENGLISH,
     WRB_ROMANIAN,
-    WRB_PORTUGUESE
+    WRB_PORTUGUESE,
+    WRB_GERMAN
 } wrb_variant;
 
 typedef struct {
@@ -1730,6 +1810,10 @@ static const char *const WRB_PT_ADVERBS[] = {
     "Só", "Sobremaneira", "Sobremodo", "Sobretudo", "Somente", "Sucessivamente", "Talvez",
     "Também", "Tampouco", "Tanto", "Tão", "Tarde", "Ultimamente", "Unicamente"};
 
+static const char *const WRB_DE_ADVERBS[] = {
+    "Auch", "Anschließend", "Außerdem", "Danach", "Ferner", "Nebenher", "Nebenbei", "Überdies",
+    "Weiterführend", "Zudem", "Zusätzlich"};
+
 static int wrb_is_exception(const wrb_cfg *cfg, const char *token) {
     if (!token) return 0;
     if (str_in(token, WRB_BASE_EXCEPTIONS,
@@ -1762,6 +1846,8 @@ static int wrb_is_adverb(const wrb_cfg *cfg, const ll_token *tok) {
     } else if (cfg->variant == WRB_PORTUGUESE) {
         return str_in(token, WRB_PT_ADVERBS,
                       sizeof(WRB_PT_ADVERBS) / sizeof(WRB_PT_ADVERBS[0]));
+    } else if (cfg->variant == WRB_GERMAN) {
+        return str_in(token, WRB_DE_ADVERBS, sizeof(WRB_DE_ADVERBS) / sizeof(WRB_DE_ADVERBS[0]));
     } else if (cfg->variant == WRB_ROMANIAN) {
         int is_adv = 0;
         for (size_t i = 0; i < tok->n_readings; i++) {
@@ -2297,38 +2383,18 @@ static int long_sentence_text_match(ll_language *lang, ll_rule *rule, const char
          * tokens.length >= 2*nt, approximate by checking the sentence text. */
         if ((int)nt < cfg->max_words) continue;
         if (has_quoted_sentence_end(text, s)) continue;
-        /* Build a simplified token list without whitespace; newlines inside
-         * the sentence break chunks (Java checks token equals "\n", etc.). */
-        int *chunk_breaks = NULL;
-        size_t nbreaks = 0;
-        if (text && s->end > s->start) {
-            for (size_t p = s->start; p < s->end;) {
-                if (text[p] == '\n' || text[p] == '\r') {
-                    nbreaks++;
-                    size_t q = p;
-                    while (q < s->end && (text[q] == '\n' || text[q] == '\r')) q++;
-                    p = q;
-                } else {
-                    p++;
-                }
-            }
-        }
-        (void)chunk_breaks;
         size_t i = 0;
         int index_of_quote = -1;
+        ll_token *from_tok = NULL; /* first word of the sentence, also for later parts */
         while (i < nt) {
             int num_words = 0;
-            ll_token *from_tok = NULL;
             while (i < nt) {
                 const char *tok = tokens[i].text ? tokens[i].text : "";
                 if (strcmp(tok, ":") == 0 || strcmp(tok, ";") == 0) break;
-                /* check newline in gap before token (or token itself) */
-                int nl = 0;
-                if (i > 0 && text && tokens[i - 1].end < tokens[i].start) {
-                    for (size_t p = tokens[i - 1].end; p < tokens[i].start; p++)
-                        if (text[p] == '\n' || text[p] == '\r') { nl = 1; break; }
-                }
-                if (nl) break;
+                /* A line break starts a new part. */
+                if (i > 0 && text && tokens[i - 1].end < tokens[i].start &&
+                    memchr(text + tokens[i - 1].end, '\n', tokens[i].start - tokens[i - 1].end))
+                    num_words = 0;
                 int opening = long_sentence_quote_index(tok, 1);
                 int closing = long_sentence_quote_index(tok, 0);
                 if (index_of_quote == -1 && opening >= 0) {
@@ -2368,7 +2434,6 @@ static int long_sentence_text_match(ll_language *lang, ll_rule *rule, const char
             }
             i++;
         }
-        (void)nbreaks;
     }
     free(msg);
     return 0;
@@ -2744,6 +2809,7 @@ static int para_repeat_match(ll_language *lang, ll_rule *rule, const char *text,
                              ll_sentence *sentences, size_t n_sentences, ll_rule_match_vec *out) {
     const extra_msgs *m = (const extra_msgs *)rule_data(lang, rule);
     if (!m || !sentences || n_sentences < 1) return 0;
+    const char *article = m == &EXTRA_DE ? "ART" : "DT";
     size_t last_sentence = 0;
     for (size_t n = 0; n + 1 < n_sentences; n++) {
         if (!extra_is_paragraph_end(text, sentences, n_sentences, n)) continue;
@@ -2758,7 +2824,10 @@ static int para_repeat_match(ll_language *lang, ll_rule *rule, const char *text,
             const char *ltok = lt[idx].text ? lt[idx].text : "";
             const char *ntok = nt[idx].text ? nt[idx].text : "";
             /* QUOTES_REGEX = [’'"„“”»«‚‘›‹()\[\]] */
-            int quote_match = ltok[0] && !ltok[1] && strchr("’'\"„“”»«‚‘›‹()[]", ltok[0]);
+            uint32_t quote = 0;
+            size_t quote_len = ltok[0] ? ll_utf8_decode(ltok, &quote) : 0;
+            int quote_match = quote_len > 0 && !ltok[quote_len] &&
+                              strstr("’'\"„“”»«‚‘›‹()[]", ltok) != NULL;
             if (quote_match && strcmp(ltok, ntok) == 0) {
                 if (lnt <= idx + 1 || nnt <= idx + 1) {
                     last_sentence = n + 1;
@@ -2769,7 +2838,7 @@ static int para_repeat_match(ll_language *lang, ll_rule *rule, const char *text,
                 ntok = nt[idx].text ? nt[idx].text : "";
             }
             if (str_first_is_letter(ltok)) {
-                if (lnt > idx + 1 && tok_has_pos_prefix(&lt[idx], "DT") &&
+                if (lnt > idx + 1 && tok_has_pos_prefix(&lt[idx], article) &&
                     strcmp(ltok, ntok) == 0) {
                     if (nnt <= idx + 1) {
                         last_sentence = n + 1;
@@ -2905,7 +2974,13 @@ static const wrb_cfg WRB_CFG_PT[2] = {{&EXTRA_PT_BR, WRB_PORTUGUESE},
 static const long_sentence_cfg LS_CFG_PT[2] = {{&EXTRA_PT_BR, 50}, {&EXTRA_PT_PT, 50}};
 static const long_paragraph_cfg LP_CFG_PT[2] = {{&EXTRA_PT_BR, 220}, {&EXTRA_PT_PT, 220}};
 
-static const quotes_cfg CFG_EN_QUOTES = {&EXTRA_EN};
+static const quotes_cfg CFG_EN_QUOTES = {&EXTRA_EN, EN_QUOTE_START, EN_QUOTE_END, 4, 1};
+static const quotes_cfg CFG_DE_QUOTES = {&EXTRA_DE, DE_QUOTE_START, DE_QUOTE_END, 8, 0};
+static const unpaired_cfg CFG_DE_BRACKETS = {EN_BRACKET_START, EN_BRACKET_END, 3, 0, &EXTRA_DE};
+static const word_repeat_cfg WR_CFG_DE = {&EXTRA_DE, WR_GERMAN};
+static const wrb_cfg WRB_CFG_DE = {&EXTRA_DE, WRB_GERMAN};
+static const long_sentence_cfg LS_CFG_DE = {&EXTRA_DE, 40};
+static const long_paragraph_cfg LP_CFG_DE = {&EXTRA_DE, 220};
 
 static const word_repeat_cfg WR_CFG_ES = {&EXTRA_ES, WR_SPANISH};
 static const word_repeat_cfg WR_CFG_IT = {&EXTRA_IT, WR_ITALIAN};
@@ -2962,6 +3037,48 @@ static int init_portuguese(ll_language *lang, const char *code, const extra_msgs
     return 0;
 }
 
+static int init_german(ll_language *lang, char *err, size_t errsz) {
+    static const char klammern[] = "https://languagetool.org/insights/de/beitrag/klammern/";
+    const extra_msgs *m = &EXTRA_DE;
+    const struct {
+        const char *id, *name, *cat_id, *cat_name, *type, *url;
+        int off, picky;
+        int (*match)(ll_language *, ll_rule *, ll_token *, size_t, const char *,
+                     ll_rule_match_vec *);
+        int (*text_match)(ll_language *, ll_rule *, const char *, ll_sentence *, size_t,
+                          ll_rule_match_vec *);
+        const void *data;
+    } rules[] = {
+        {"UNPAIRED_BRACKETS", m->desc_unpaired_brackets, "PUNCTUATION", "Zeichensetzung",
+         "typographical", klammern, 0, 0, NULL, unpaired_brackets_text_match, &CFG_DE_BRACKETS},
+        {"DE_UNPAIRED_QUOTES", m->desc_unpaired_quotes, "PUNCTUATION", "Zeichensetzung",
+         "typographical", klammern, 0, 0, NULL, unpaired_quotes_text_match, &CFG_DE_QUOTES},
+        {"WHITESPACE_PARAGRAPH", m->ws_para_desc, "STYLE", "Stil", "style", NULL, 1, 0, NULL,
+         whitespace_paragraph_text_match, m},
+        {"WHITESPACE_PARAGRAPH_BEGIN", m->ws_para_begin_desc, "STYLE", "Stil", "style", NULL, 1, 0,
+         whitespace_paragraph_begin_match, NULL, m},
+        {"EMPTY_LINE", m->empty_line_desc, "STYLE", "Stil", "style", NULL, 1, 0, NULL,
+         empty_line_text_match, m},
+        {"TOO_LONG_PARAGRAPH", m->long_paragraph_desc, "STYLE", "Stil", "style", NULL, 1, 1, NULL,
+         long_paragraph_text_match, &LP_CFG_DE},
+        {"GERMAN_WORD_REPEAT_RULE", m->desc_repetition, "REDUNDANCY", "Redundanz", "duplication",
+         NULL, 0, 0, word_repeat_match, NULL, &WR_CFG_DE},
+        {"GERMAN_WORD_REPEAT_BEGINNING_RULE", m->desc_rep_begin, "REPETITIONS_STYLE",
+         "Wiederholungen (Stil)", "style", NULL, 0, 0, NULL, wrb_text_match, &WRB_CFG_DE},
+        {"TOO_LONG_SENTENCE_DE", m->long_sentence_desc, "STYLE", "Stil", "style", NULL, 0, 1, NULL,
+         long_sentence_text_match, &LS_CFG_DE},
+        {"GERMAN_PARAGRAPH_REPEAT_BEGINNING_RULE", m->para_repeat_desc, "STYLE", "Stil", "style",
+         NULL, 1, 0, NULL, para_repeat_match, m},
+    };
+    for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); i++)
+        if (ll_native_add_rule(lang, rules[i].id, rules[i].name, rules[i].cat_id,
+                               rules[i].cat_name, rules[i].type, rules[i].url, rules[i].off,
+                               rules[i].picky, rules[i].match, rules[i].text_match,
+                               (void *)rules[i].data, NULL, err, errsz) != 0)
+            return -1;
+    return 0;
+}
+
 static int init_extra_rules(ll_language *lang, const char *lang_code,
                             const char *data_dir, char *err, size_t errsz) {
     (void)data_dir;
@@ -2969,6 +3086,7 @@ static int init_extra_rules(ll_language *lang, const char *lang_code,
     const extra_msgs *m = extra_msgs_for_code(lang_code);
     if (!m) return 0;
     if (ll_is_portuguese_code(lang_code)) return init_portuguese(lang, lang_code, m, err, errsz);
+    if (ll_is_german_code(lang_code)) return init_german(lang, err, errsz);
     int is_es = strcmp(lang_code, "es") == 0;
     int is_gl = strcmp(lang_code, "gl") == 0;
     int is_it = strcmp(lang_code, "it") == 0;

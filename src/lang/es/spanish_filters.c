@@ -1,3 +1,4 @@
+#include "core/filter_util.h"
 #include "core/internal.h"
 #include "core/utf8.h"
 
@@ -983,75 +984,6 @@ static int reading_list_matches(pcre2_code *re, const ll_reading *rs, size_t n) 
     return 0;
 }
 
-static uint32_t *filter_cps_from_utf8(const char *s, int *out_len) {
-    size_t len = strlen(s);
-    uint32_t *cps = (uint32_t *)malloc((len + 1) * sizeof(uint32_t));
-    if (!cps) return NULL;
-    size_t i = 0;
-    int n = 0;
-    while (i < len) {
-        uint32_t cp;
-        size_t k = ll_utf8_decode(s + i, &cp);
-        if (k == 0) break;
-        cps[n++] = cp;
-        i += k;
-    }
-    *out_len = n;
-    return cps;
-}
-
-static int damerau_compare(const char *base, const char *s2, int max_dist) {
-    if (!base) return s2 ? (int)strlen(s2) : 0;
-    if (!s2 || !*s2) return (int)strlen(base);
-    int n1 = 0, n2 = 0;
-    uint32_t *a = filter_cps_from_utf8(base, &n1);
-    uint32_t *b = filter_cps_from_utf8(s2, &n2);
-    if (!a || !b) {
-        free(a);
-        free(b);
-        return -1;
-    }
-    int cols = n2 + 2;
-    int *d = (int *)calloc((size_t)(n1 + 2) * (size_t)cols, sizeof(int));
-    if (!d) {
-        free(a);
-        free(b);
-        return -1;
-    }
-    int maxd = n1 + n2;
-    d[0] = maxd;
-    for (int i = 0; i <= n1; i++) {
-        d[(i + 1) * cols + 1] = i;
-        d[(i + 1) * cols + 0] = maxd;
-    }
-    for (int j = 0; j <= n2; j++) {
-        d[1 * cols + (j + 1)] = j;
-        d[0 * cols + (j + 1)] = maxd;
-    }
-    for (int i = 1; i <= n1; i++) {
-        int db = 0;
-        for (int j = 1; j <= n2; j++) {
-            int i1 = db;
-            int cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
-            if (cost == 0) db = j;
-            int v = d[i * cols + j] + cost;
-            int v1 = d[(i + 1) * cols + j] + 1;
-            int v2 = d[i * cols + (j + 1)] + 1;
-            int v3 = d[(i1) * cols + (db - 1)] + (i - i1 - 1) + 1 + (j - db - 1);
-            if (v1 < v) v = v1;
-            if (v2 < v) v = v2;
-            if (v3 < v) v = v3;
-            d[(i + 1) * cols + (j + 1)] = v;
-        }
-    }
-    int res = d[(n1 + 1) * cols + (n2 + 1)];
-    free(d);
-    free(a);
-    free(b);
-    if (max_dist >= 0 && res > max_dist) return -1;
-    return res;
-}
-
 typedef struct {
     char *s;
     int idx;
@@ -1328,7 +1260,7 @@ static int filter_find_suggestions(const ll_token *tokens, int n_tokens, const c
             sp_sort_item *items = (sp_sort_item *)calloc(replacements2.n, sizeof(sp_sort_item));
             if (items) {
                 for (size_t i = 0; i < replacements2.n; i++) {
-                    int d = damerau_compare(atr_word, replacements2.items[i], 4);
+                    int d = ll_filter_damerau(atr_word, replacements2.items[i], 4);
                     if (d < 0) d = 8;
                     items[i].s = replacements2.items[i];
                     items[i].idx = (int)i;
@@ -2210,7 +2142,7 @@ static int filter_multitoken_speller(const ll_token *tokens, int n_tokens, const
         return 0;
     }
     ll_strvec repl = {0};
-    ll_multitoken_get_suggestions(lang->multitoken, lang->speller, underlined, &repl);
+    ll_multitoken_suggest(lang->multitoken, lang, ll_speller_rejects, underlined, 0, &repl);
     if (repl.n == 0) {
         free(underlined);
         return 0;

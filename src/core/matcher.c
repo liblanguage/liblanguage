@@ -278,22 +278,22 @@ done:
     return result;
 }
 
-static int token_index_for_pattern_token(const int *positions, int first_match, int k) {
-    if (k < 0) return -1;
-    if (positions[k] == 0) return -1;
-    int rep = 0;
-    for (int l = 0; l <= k; l++) rep += positions[l];
-    return first_match + rep - 1;
+static void log_unify(ll_unify_log *log, const ll_pattern_token *t, int element, int token) {
+    if (!log || (!t->unify && !t->unify_neutral) || log->n == sizeof(log->items) / sizeof(log->items[0])) return;
+    log->items[log->n].element = element;
+    log->items[log->n++].token = token;
 }
 
 static int skip_max_tokens(ll_token *tokens, int n_tokens, const ll_pattern_token *elem,
                            const ll_pattern_token *prev_element, int first_match, int prev_skip_next,
-                           int m, int remaining, int *prev_matched, const ll_match_opts *opts) {
+                           int m, int remaining, int *prev_matched, const ll_match_opts *opts,
+                           ll_unify_log *log, int element) {
     int max_skip = 0;
     int max_occ = elem->max_occ == -1 ? n_tokens + 1 : elem->max_occ;
     for (int j = 1; j < max_occ && m + j < n_tokens - remaining; j++) {
         if (test_all_readings_n(tokens, n_tokens, elem, prev_element, m + j, first_match,
                                 prev_skip_next, prev_matched, opts)) {
+            log_unify(log, elem, element, m + j);
             max_skip++;
         } else {
             break;
@@ -304,145 +304,6 @@ static int skip_max_tokens(ll_token *tokens, int n_tokens, const ll_pattern_toke
         if (max_skip < 0) max_skip = 0;
     }
     return max_skip;
-}
-
-/* ------------------------------------------------------------------ */
-/* Unification                                                        */
-/* ------------------------------------------------------------------ */
-
-static int feature_def_find(const ll_unifier_config *u, const char *name) {
-    for (size_t i = 0; i < u->n_features; i++)
-        if (strcmp(u->features[i].name, name) == 0) return (int)i;
-    return -1;
-}
-
-int ll_feature_tuples(const ll_reading *r, char **features, size_t n_features,
-                      const ll_unifier_config *u, ll_strvec *out) {
-    if (!u || n_features == 0) return 0;
-    ll_strvec cur = {0};
-    if (ll_strvec_push(&cur, "") != 0) return -1;
-    for (size_t fi = 0; fi < n_features; fi++) {
-        int di = feature_def_find(u, features[fi]);
-        if (di < 0) {
-            ll_strvec_free(&cur);
-            return 0;
-        }
-        const ll_feature_def *fd = &u->features[di];
-        ll_strvec next = {0};
-        for (size_t e = 0; e < fd->n_eqs; e++) {
-            if (!pattern_token_is_matched(fd->eqs[e].tok, r, 0, 0)) continue;
-            for (size_t c = 0; c < cur.n; c++) {
-                size_t need = strlen(cur.items[c]) + 1 + strlen(features[fi]) + 1 + strlen(fd->eqs[e].type) + 1;
-                char *s = (char *)malloc(need + 4);
-                if (!s) {
-                    ll_strvec_free(&next);
-                    ll_strvec_free(&cur);
-                    return -1;
-                }
-                snprintf(s, need + 4, "%s\x1f%s=%s", cur.items[c], features[fi], fd->eqs[e].type);
-                ll_strvec_push_owned(&next, s);
-            }
-        }
-        ll_strvec_free(&cur);
-        if (next.n == 0) {
-            ll_strvec_free(&next);
-            return 0;
-        }
-        cur = next;
-    }
-    for (size_t i = 0; i < cur.n; i++) {
-        if (ll_strvec_push_owned(out, cur.items[i]) != 0) {
-            cur.items[i] = NULL;
-            ll_strvec_free(&cur);
-            return -1;
-        }
-        cur.items[i] = NULL;
-    }
-    ll_strvec_free(&cur);
-    return 0;
-}
-
-static int strvec_contains(const ll_strvec *v, const char *s) {
-    for (size_t i = 0; i < v->n; i++)
-        if (strcmp(v->items[i], s) == 0) return 1;
-    return 0;
-}
-
-static int check_unification(ll_pattern_token *const *pts, size_t n_pts, ll_token *tokens, int n_tokens,
-                             const int *positions, int first_match, const ll_unifier_config *u) {
-    if (!u) return 1;
-    ll_unify_block **blocks = NULL;
-    size_t n_blocks = 0, cap_blocks = 0;
-    for (size_t i = 0; i < n_pts; i++) {
-        ll_pattern_token *t = pts[i];
-        if (!t->unify || t->unify_neutral) continue;
-        int seen = 0;
-        for (size_t b = 0; b < n_blocks; b++)
-            if (blocks[b] == t->unify) {
-                seen = 1;
-                break;
-            }
-        if (!seen) {
-            if (n_blocks == cap_blocks) {
-                cap_blocks = cap_blocks ? cap_blocks * 2 : 4;
-                blocks = (ll_unify_block **)realloc(blocks, cap_blocks * sizeof(ll_unify_block *));
-            }
-            blocks[n_blocks++] = t->unify;
-        }
-    }
-    int ok = 1;
-    for (size_t b = 0; b < n_blocks && ok; b++) {
-        ll_unify_block *blk = blocks[b];
-        ll_strvec common = {0};
-        int have_any = 0;
-        for (size_t k = 0; k < n_pts; k++) {
-            ll_pattern_token *t = pts[k];
-            if (t->unify != blk || t->unify_neutral) continue;
-            int idx = token_index_for_pattern_token(positions, first_match, (int)k);
-            if (idx < 0 || idx >= n_tokens) continue;
-            ll_token *tok = &tokens[idx];
-            int no_real = ll_token_no_real_pos(tok);
-            ll_strvec set = {0};
-            for (size_t ri = 0; ri < tok->n_readings; ri++) {
-                if (!pattern_token_is_matched(t, &tok->readings[ri], tok->whitespace_before, no_real))
-                    continue;
-                ll_strvec tuples = {0};
-                if (ll_feature_tuples(&tok->readings[ri], blk->features, blk->n_features, u, &tuples) != 0) {
-                    ll_strvec_free(&tuples);
-                    continue;
-                }
-                for (size_t ti = 0; ti < tuples.n; ti++) {
-                    if (!strvec_contains(&set, tuples.items[ti])) ll_strvec_push(&set, tuples.items[ti]);
-                }
-                ll_strvec_free(&tuples);
-            }
-            if (!have_any) {
-                for (size_t si = 0; si < set.n; si++) ll_strvec_push(&common, set.items[si]);
-                have_any = 1;
-            } else {
-                size_t w = 0;
-                for (size_t ci = 0; ci < common.n; ci++) {
-                    if (strvec_contains(&set, common.items[ci])) {
-                        common.items[w++] = common.items[ci];
-                    } else {
-                        free(common.items[ci]);
-                    }
-                }
-                common.n = w;
-            }
-            ll_strvec_free(&set);
-        }
-        if (have_any) {
-            if (blk->negated) {
-                if (common.n > 0) ok = 0;
-            } else {
-                if (common.n == 0) ok = 0;
-            }
-        }
-        ll_strvec_free(&common);
-    }
-    free(blocks);
-    return ok;
 }
 
 /* ------------------------------------------------------------------ */
@@ -584,7 +445,8 @@ static ll_pattern_token *resolve_token_ref_n(ll_arena *scratch, const ll_pattern
 
 static int match_from_internal(const ll_pattern *p, int start, ll_token *tokens, int n_tokens,
                                const ll_match_opts *opts, int *token_positions, ll_raw_match *out,
-                               int min_occ_correction, int has_refs) {
+                               int min_occ_correction, int has_refs, ll_unify_log *log) {
+    if (log) log->n = 0;
     int pattern_size = (int)p->n_tokens;
     int skip_shift_total = 0;
     int matching_tokens = 0;
@@ -645,6 +507,7 @@ static int match_from_internal(const ll_pattern *p, int start, ll_token *tokens,
             if (m < 0 || m >= n_tokens) continue;
             int matched = test_all_readings_n(tokens, n_tokens, p_token, prev_matcher, m, first_match,
                                               prev_skip_next, &prev_matched, opts);
+            if (matched) log_unify(log, p_token, k, m);
             if (p_token->min_occ == 0) {
                 int found_next = 0;
                 for (int k2 = k + 1; k2 < pattern_size; k2++) {
@@ -653,6 +516,7 @@ static int match_from_internal(const ll_pattern *p, int start, ll_token *tokens,
                     int next_match = test_all_readings_n(tokens, n_tokens, next_el, p_token, m,
                                                          first_match, prev_skip_next, &prev_matched, opts);
                     if (next_match) {
+                        log_unify(log, next_el, k2, m);
                         all_elements_match = 1;
                         min_occur_skip++;
                         token_positions[matching_tokens++] = 0;
@@ -666,7 +530,8 @@ static int match_from_internal(const ll_pattern *p, int start, ll_token *tokens,
             }
             if (matched) {
                 int skip_for_max = skip_max_tokens(tokens, n_tokens, p_token, prev_matcher, first_match,
-                                                   prev_skip_next, m, pattern_size - k - 1, &prev_matched, opts);
+                                                   prev_skip_next, m, pattern_size - k - 1, &prev_matched, opts,
+                                                   log, k);
                 last_match = m + skip_for_max;
                 int skip_shift = last_match - next_pos;
                 token_positions[matching_tokens++] = skip_shift + 1;
@@ -689,8 +554,9 @@ static int match_from_internal(const ll_pattern *p, int start, ll_token *tokens,
             for (int i = 0; i < pattern_size; i++)
                 pts[i] = resolved[i] ? resolved[i] : p->tokens[i];
         }
-        if (!check_unification(pts, p->n_tokens, tokens, n_tokens, token_positions, first_match, opts->unifier))
-            return 0;
+        out->unified = NULL;
+        out->n_unified = 0;
+        if (log && !ll_unify(pts, p->n_tokens, tokens, log, opts->unifier, opts->scratch, out)) return 0;
         out->positions = (int *)ll_arena_alloc(opts->scratch, (size_t)pattern_size * sizeof(int));
         if (!out->positions) return 0;
         memcpy(out->positions, token_positions, (size_t)pattern_size * sizeof(int));
@@ -746,9 +612,12 @@ static int pattern_match_impl(const ll_pattern *p, ll_token *tokens, size_t n_to
         if (t0->pos && t0->pos->tag && strcmp(t0->pos->tag, "SENT_START") == 0 && !t0->pos->negation)
             limit = 1;
     }
-    int has_refs = 0;
-    for (int i = 0; i < pattern_size; i++)
+    int has_refs = 0, uses_unify = 0;
+    ll_unify_log log;
+    for (int i = 0; i < pattern_size; i++) {
         if (p->tokens[i]->ref_no >= 0) has_refs = 1;
+        if (p->tokens[i]->unify) uses_unify = 1;
+    }
     int positions_stack[64];
     int *positions = positions_stack;
     if (pattern_size > (int)(sizeof(positions_stack) / sizeof(positions_stack[0]))) {
@@ -802,7 +671,7 @@ static int pattern_match_impl(const ll_pattern *p, ll_token *tokens, size_t n_to
         ll_raw_match m;
         memset(&m, 0, sizeof(m));
         if (match_from_internal(p, start, tokens, (int)n_tokens, opts, positions, &m,
-                                min_occ_correction, has_refs)) {
+                                min_occ_correction, has_refs, uses_unify ? &log : NULL)) {
             if (raw_vec_push(out, &m) != 0) {
                 if (positions != positions_stack) free(positions);
                 return -1;
@@ -834,13 +703,15 @@ int ll_pattern_match_from(const ll_pattern *p, int start, ll_token *tokens, size
         if (!positions) return 0;
     }
     int min_occ_correction = 0;
-    int has_refs = 0;
+    int has_refs = 0, uses_unify = 0;
+    ll_unify_log log;
     for (size_t i = 0; i < p->n_tokens; i++) {
         if (p->tokens[i]->min_occ == 0) min_occ_correction++;
         if (p->tokens[i]->ref_no >= 0) has_refs = 1;
+        if (p->tokens[i]->unify) uses_unify = 1;
     }
     int ok = match_from_internal(p, start, tokens, (int)n_tokens, opts, positions, out,
-                                 min_occ_correction, has_refs);
+                                 min_occ_correction, has_refs, uses_unify ? &log : NULL);
     if (positions != positions_stack) free(positions);
     return ok;
 }

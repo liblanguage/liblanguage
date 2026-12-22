@@ -25,6 +25,9 @@ upstream resources; per-file sizes and SHA-256 checksums are recorded in each
 | Breton POS dictionary (Apertium) | GPL | `data/br/README.txt` |
 | Breton spelling dictionary (An Drouizig) | LGPL | `data/br/README.txt`, `data/br/hunspell/README.txt` |
 | Portuguese POS, synthesis and spelling dictionaries (`portuguese-pos-dict` 1.2.0) | LGPL-2.1 | Maven metadata (`org.languagetool:portuguese-pos-dict`), `data/pt/LICENSE-LanguageTool.txt` |
+| German POS and synthesis dictionaries (`german-pos-dict` 1.2.4, based on Morphy) | CC-BY-SA-4.0 | `data/de/README.txt` |
+| German Hunspell dictionaries (`de_DE`, `de_AT`, `de_CH`, frami) | GPL-2.0 / GPL-3.0 | `data/de/hunspell/COPYING_GPLv2.txt`, `COPYING_GPLv3.txt`, `de_*_frami_README.txt` |
+| German compound word lists (jWordSplitter 4.7) | Apache-2.0 | Maven metadata (`de.danielnaber:jwordsplitter`) |
 | `utf8proc` (vendored) | MIT | `third_party/utf8proc/LICENSE` |
 
 LanguageTool data was copied from LanguageTool 6.8 resources (including the

@@ -1,4 +1,5 @@
 #include "core/internal.h"
+#include "core/filter_util.h"
 #include "core/utf8.h"
 
 #include <ctype.h>
@@ -10,7 +11,8 @@
  * RO_COMPOUND, PT_COMPOUNDS_POST_REFORM, PT_COMPOUNDS_PRE_REFORM and
  * PT_COLOUR_HYPHENATION. */
 
-typedef enum { COMP_ES, COMP_EN, COMP_SK, COMP_RO, COMP_FR, COMP_PT, COMP_PT_POST } compound_kind;
+typedef enum { COMP_ES, COMP_EN, COMP_SK, COMP_RO, COMP_FR, COMP_PT, COMP_PT_POST, COMP_DE,
+               COMP_DE_SWISS } compound_kind;
 
 static int comp_tok_is_sent_start(const ll_token *t) {
     if (!t) return 0;
@@ -116,11 +118,19 @@ static int load_compound_file(compound_data *d, const char *data_dir, const char
             free(line);
             continue;
         }
-        if (add_joined) map_add(&d->joined, line);
-        if (add_dash) map_add(&d->dash, line);
-        if (add_joined_lower) map_add(&d->joined_lower, line);
-        if (strstr(line, "\\d")) d->has_digit_patterns = 1;
-        map_add(&d->incorrect, line);
+        /* Swiss texts may use either spelling. */
+        char *swiss = d->kind == COMP_DE_SWISS && strstr(line, "ß")
+                          ? ll_str_replace_all(line, "ß", "ss")
+                          : NULL;
+        const char *keys[2] = {line, swiss};
+        for (int k = 0; k < 2 && keys[k]; k++) {
+            if (add_joined) map_add(&d->joined, keys[k]);
+            if (add_dash) map_add(&d->dash, keys[k]);
+            if (add_joined_lower) map_add(&d->joined_lower, keys[k]);
+            if (strstr(keys[k], "\\d")) d->has_digit_patterns = 1;
+            map_add(&d->incorrect, keys[k]);
+        }
+        free(swiss);
         free(line);
     }
     free(content);
@@ -317,6 +327,7 @@ static int compound_is_correct_spell(ll_language *lang, compound_data *d, const 
         if (!lang->speller) return 1;
         return !ll_speller_is_misspelled(lang->speller, word);
     }
+    if (d->kind == COMP_DE || d->kind == COMP_DE_SWISS) return !ll_german_rejects(lang, word);
     if (d->kind == COMP_ES || d->kind == COMP_FR) {
         ll_reading *rs = NULL;
         size_t nr = 0;
@@ -350,8 +361,9 @@ static void compound_add_queue(const ll_token **queue, size_t *qhead, size_t *qc
     (*qcount)++;
 }
 
-static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t n_tokens,
-                          const char *text, ll_rule_match_vec *out) {
+static int compound_match_except(ll_language *lang, ll_rule *rule, ll_token *tokens,
+                                 size_t n_tokens, const char *text,
+                                 const unsigned char *immune, ll_rule_match_vec *out) {
     compound_data *d = (compound_data *)ll_native_rule_data(lang, rule);
     if (!d || !tokens || n_tokens < 2) return 0;
     const ll_token *queue[5];
@@ -370,7 +382,7 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
             compound_add_queue(queue, &qhead, &qcount, token);
             continue;
         }
-        if (token->immunized) continue;
+        if (token->immunized || (immune && i < n_tokens && immune[i])) continue;
         const ll_token *first_match_tok = queue[qhead];
         char *strings[5];
         char *origs[5];
@@ -575,13 +587,14 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
             size_t start_pos = first_match_tok ? first_match_tok->start : 0;
             size_t end_pos = atr ? atr->end : start_pos;
             char *rid = NULL;
-            int use_sub_ids = (d->kind != COMP_SK && d->kind != COMP_RO);
+            int use_sub_ids = (d->kind != COMP_SK && d->kind != COMP_RO &&
+                               d->kind != COMP_DE && d->kind != COMP_DE_SWISS);
             if (use_sub_ids) {
                 size_t rl = strlen(rule->id) + strlen(string_to_check) + 2;
                 char *tmp = (char *)malloc(rl);
                 if (tmp) {
                     snprintf(tmp, rl, "%s_%s", rule->id, string_to_check);
-                    rid = ll_native_to_id(tmp);
+                    rid = ll_native_to_id(lang, tmp);
                     free(tmp);
                 }
             }
@@ -631,6 +644,24 @@ static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, si
     return 0;
 }
 
+static int compound_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t n_tokens,
+                          const char *text, ll_rule_match_vec *out) {
+    const compound_data *d = (const compound_data *)ll_native_rule_data(lang, rule);
+    size_t before = out->n;
+    int rc = compound_match_except(lang, rule, tokens, n_tokens, text, NULL, out);
+    if (rc != 0 || !d || (d->kind != COMP_DE && d->kind != COMP_DE_SWISS) || out->n == before)
+        return rc;
+    /* There is something to match: apply the antipatterns. */
+    unsigned char *immune = ll_german_immunized(lang, LL_DE_AP_COMPOUND, tokens, n_tokens);
+    ll_rule_match_vec v = {0};
+    rc = immune ? compound_match_except(lang, rule, tokens, n_tokens, text, immune, &v) : -1;
+    free(immune);
+    ll_native_truncate(out, before);
+    for (size_t i = 0; i < v.n && rc == 0; i++) rc = ll_native_move_match(out, &v.items[i]);
+    ll_rule_match_vec_free(&v);
+    return rc;
+}
+
 static int add_compound(ll_language *lang, const char *data_dir, const char *id, const char *name,
                         const char *cat_id, const char *cat_name, const char *type,
                         const char *url, const char *file, compound_kind kind,
@@ -652,6 +683,12 @@ static int add_compound(ll_language *lang, const char *data_dir, const char *id,
     if (load_compound_file(d, data_dir, file) != 0) {
         compound_data_free(d);
         ll_set_error(err, errsz, "cannot load compound data %s", file);
+        return -1;
+    }
+    if ((kind == COMP_DE || kind == COMP_DE_SWISS) &&
+        load_compound_file(d, data_dir, "compound-cities.txt") != 0) {
+        compound_data_free(d);
+        ll_set_error(err, errsz, "cannot load compound-cities.txt");
         return -1;
     }
     if (ll_native_add_rule(lang, id, name, cat_id, cat_name, type, url, 0, 0, compound_match,
@@ -692,6 +729,19 @@ int ll_compound_native_rules_init(ll_language *lang, const char *lang_code, cons
     if (!lang || !lang_code || !data_dir) return 0;
     if (ll_is_portuguese_code(lang_code))
         return init_portuguese(lang, lang_code, data_dir, err, errsz);
+    if (ll_is_german_code(lang_code)) {
+        if (!lang_code[2]) return 0; /* only the country variants have the rule */
+        int swiss = strcmp(lang_code, "de-CH") == 0;
+        static const char *const name =
+            "Zusammenschreibung von Wörtern, z. B. 'CD-ROM' statt 'CD ROM'";
+        return add_compound(lang, data_dir, swiss ? "DE_CH_COMPOUNDS" : "DE_COMPOUNDS", name,
+                            "COMPOUNDING", "Getrennt- und Zusammenschreibung", "misspelling", NULL,
+                            "compounds.txt", swiss ? COMP_DE_SWISS : COMP_DE,
+                            "Dieses Wort wird mit Bindestrich geschrieben.",
+                            "Dieses Wort wird zusammengeschrieben.",
+                            "Diese Wörter werden zusammengeschrieben oder mit Bindestrich getrennt.",
+                            "Zusammenschreibung von Wörtern", name, err, errsz);
+    }
     if (strcmp(lang_code, "es") == 0) {
         return add_compound(lang, data_dir, "ES_COMPOUNDS", "Palabras compuestas con guion: $match",
                             "MISC", "Varios", "misspelling", NULL, "compounds.txt", COMP_ES,

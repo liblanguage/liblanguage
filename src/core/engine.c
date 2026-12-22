@@ -1,4 +1,5 @@
 #include "liblanguage/liblanguage.h"
+#include "core/filter_util.h"
 #include "core/internal.h"
 #include "core/utf8.h"
 
@@ -73,6 +74,8 @@ static void language_free(ll_language *lang) {
     lang->n_native_rules = 0;
     ll_disambiguator_free(&lang->disambig);
     ll_filters_free_language(lang);
+    if (lang->ops && lang->ops->free_state) lang->ops->free_state(lang);
+    lang->state = NULL;
     ll_spelling_free(lang);
     ll_hunspell_free(lang->hunspell);
     lang->hunspell = NULL;
@@ -192,6 +195,22 @@ static const ll_language_loader ll_language_loaders[] = {
      LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
          LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
      ll_portuguese_load_language_mz},
+    {"de", "German", "de-DE",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_german_load_language},
+    {"de-DE", "German (Germany)", "de-DE",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_german_load_language_de},
+    {"de-AT", "German (Austria)", "de-AT",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_german_load_language_at},
+    {"de-CH", "German (Swiss)", "de-CH",
+     LL_FEATURE_GRAMMAR | LL_FEATURE_DISAMBIGUATION | LL_FEATURE_SPELLING | LL_FEATURE_SRX |
+         LL_FEATURE_MULTITOKEN | LL_FEATURE_BINARY_PACKS | LL_FEATURE_BUNDLE_PACKS,
+     ll_german_load_language_ch},
     {"ast", "Asturian", "ast",
      LL_FEATURE_GRAMMAR | LL_FEATURE_SPELLING | LL_FEATURE_SRX | LL_FEATURE_BINARY_PACKS |
          LL_FEATURE_BUNDLE_PACKS,
@@ -322,7 +341,8 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
         ll_repeated_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_style_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_units_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_breton_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0)
+        ll_breton_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_german_native_rules_init(&lang, lang.data_dir, err, sizeof(err)) != 0)
         init_failed = 1;
     if (bundle) ll_vfs_pop();
     ll_bundle_free(bundle);
@@ -850,6 +870,7 @@ int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *t
             return -1;
         }
         ll_disambiguate_sentence(&lang->disambig, &s, &lang->tagger);
+        if (lang->ops && lang->ops->post_chunk_sentence) lang->ops->post_chunk_sentence(lang, &s);
         if (out->n == out->cap) {
             size_t nc = out->cap ? out->cap * 2 : 4;
             ll_sentence *ni = (ll_sentence *)realloc(out->items, nc * sizeof(ll_sentence));
@@ -908,6 +929,7 @@ int ll_analyze_single_sentence(ll_language *lang, const char *text, ll_sentence 
             return -1;
         }
         ll_disambiguate_sentence(&lang->disambig, out, &lang->tagger);
+        if (lang->ops && lang->ops->post_chunk_sentence) lang->ops->post_chunk_sentence(lang, out);
     }
     ll_raw_token_vec_free(&raw);
     return 0;
@@ -1071,7 +1093,8 @@ static int result_add_match(ll_result *res, const ll_language *lang, const ll_ru
     m->rule_name = ll_arena_strdup(&res->arena, rm->rule->name);
     m->category_id = ll_arena_strdup(&res->arena, rm->rule->category_id);
     m->category_name = ll_arena_strdup(&res->arena, rm->rule->category_name);
-    m->rule_url = rm->rule->url ? ll_arena_strdup(&res->arena, rm->rule->url) : NULL;
+    const char *url = rm->url ? rm->url : rm->rule->url;
+    m->rule_url = url ? ll_arena_strdup(&res->arena, url) : NULL;
     m->type = ll_arena_strdup(&res->arena, rm->rule->type);
     m->message = ll_arena_strdup(&res->arena, rm->message);
     m->short_message = ll_arena_strdup(&res->arena, rm->short_message);
@@ -1092,8 +1115,13 @@ static int result_add_match(ll_result *res, const ll_language *lang, const ll_ru
         if (n_sug > 0) {
             const char **sug = (const char **)ll_arena_alloc(&res->arena, n_sug * sizeof(char *));
             if (!sug) return -1;
-            for (size_t i = 0; i < n_sug; i++)
-                sug[i] = ll_arena_strdup(&res->arena, rm->suggestions[i]);
+            /* SwissGerman.filterRuleMatches() */
+            int swiss = lang && lang->code && strcmp(lang->code, "de-CH") == 0;
+            for (size_t i = 0; i < n_sug; i++) {
+                char *no_eszett = swiss ? ll_str_replace_all(rm->suggestions[i], "ß", "ss") : NULL;
+                sug[i] = ll_arena_strdup(&res->arena, no_eszett ? no_eszett : rm->suggestions[i]);
+                free(no_eszett);
+            }
             m->suggestions = sug;
             m->suggestion_count = n_sug;
         }

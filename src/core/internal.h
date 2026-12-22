@@ -451,7 +451,7 @@ typedef struct ll_disambiguator {
     int global_ignore_spelling_only; /* English spelling_global chunker only sets ignore_spelling */
     /* Full MultiWordChunker instances; when set they run, in this order,
      * instead of the multiwords/global_* maps above. */
-    ll_mw_chunker *chunkers[2];
+    ll_mw_chunker *chunkers[3];
 } ll_disambiguator;
 
 int ll_disambiguator_load(ll_disambiguator *d, ll_parse_ctx *ctx,
@@ -470,6 +470,11 @@ void ll_disambiguate_sentence(ll_disambiguator *d, ll_sentence *s, ll_tagger *ma
 /* Matcher                                                            */
 /* ------------------------------------------------------------------ */
 
+typedef struct ll_unified_token {
+    ll_reading *readings;
+    size_t n;
+} ll_unified_token;
+
 typedef struct ll_raw_match {
     int *positions; /* length n_positions */
     int n_positions;
@@ -477,7 +482,22 @@ typedef struct ll_raw_match {
     int last_match;
     int first_marker;
     int last_marker;
+    ll_unified_token *unified; /* result of a <unify> block, in the scratch arena */
+    int n_unified;
 } ll_raw_match;
+
+/* Every successful test of a pattern element with <unify> or <unify-ignore>,
+ * including the look-ahead after an optional element. */
+typedef struct ll_unify_log {
+    struct {
+        int element, token;
+    } items[256];
+    size_t n;
+} ll_unify_log;
+
+/* Returns 0 if the <unify> blocks of a pattern reject the match. */
+int ll_unify(ll_pattern_token *const *pts, size_t n_pts, const ll_token *tokens, const ll_unify_log *log,
+             const ll_unifier_config *u, ll_arena *arena, ll_raw_match *m);
 
 typedef struct ll_raw_match_vec {
     ll_raw_match *items;
@@ -506,8 +526,6 @@ void ll_token_add_reading(ll_token *tok, const char *token, const char *lemma, c
 void ll_token_add_marker(ll_token *tok, const char *pos);
 void ll_token_set_readings(ll_token *tok, ll_reading *readings, size_t n_readings);
 void ll_token_add_chunk(ll_token *tok, const char *tag);
-int ll_feature_tuples(const ll_reading *r, char **features, size_t n_features,
-                      const ll_unifier_config *u, ll_strvec *out);
 int ll_pos_token_matches(const ll_pos_token *p, const ll_reading *r, int tok_no_real_pos);
 int ll_pattern_token_matches(const ll_pattern_token *t, const ll_reading *r, int ws_before,
                              int tok_no_real_pos);
@@ -519,6 +537,7 @@ int ll_pattern_token_matches(const ll_pattern_token *t, const ll_reading *r, int
 typedef struct ll_rule_match {
     ll_rule *rule;
     char *rule_id; /* optional per-match rule id override (SpecificIdRule) */
+    char *url;     /* optional per-match URL */
     size_t from, to;
     char *message;
     char *short_message;
@@ -567,6 +586,11 @@ typedef struct ll_spelling_hooks {
     int (*adjust_match)(ll_language *lang, ll_rule_match *rm, const char *word);
     /* Runs on every match of the rule, including split/joined words; 0 drops it. */
     int (*review_match)(ll_language *lang, const ll_token *token, const char *word, ll_rule_match *rm);
+    /* Set together: a language pack with a spelling rule of its own (GermanSpellerRule). */
+    int (*match_sentence)(ll_language *lang, ll_token *tokens, size_t n_tokens, const char *text,
+                          ll_rule_match_vec *out);
+    int (*check_word)(ll_language *lang, const char *word);
+    int (*word_suggestions)(ll_language *lang, const char *word, ll_strvec *out);
     void (*free_state)(void *state);
 } ll_spelling_hooks;
 
@@ -599,13 +623,23 @@ typedef struct ll_language_ops {
     int (*prepare_token)(ll_language *lang, const char *word, const char *prev, const char *next,
                          char **out_lookup, int *out_typo_apostrophe);
     int (*tag_word)(ll_language *lang, const char *word, ll_reading **out, size_t *out_n);
+    /* Optional, instead of tag_word: tags all the tokens of a sentence. out[i]
+     * and out_n[i] are the readings of raw[i]. */
+    int (*tag_sentence)(ll_language *lang, const ll_raw_token *raw, size_t n_raw, const char *text,
+                        size_t text_start, size_t text_end, ll_reading **out, size_t *out_n);
     int normalize_token_to_lookup;
     int mark_apostrophes; /* LL_MARK_*: add containsTypewriter/TypographicApostrophe chunk tags */
     int (*chunk_sentence)(ll_language *lang, ll_sentence *s);
+    int (*post_chunk_sentence)(ll_language *lang, ll_sentence *s); /* after the disambiguator */
     void (*free_chunker)(ll_language *lang);
+    void (*free_state)(ll_language *lang);
     int (*is_abbreviation)(ll_language *lang, const char *word);
     char *(*prepare_multitoken_line)(ll_language *lang, const char *line);
+    /* Same, for lines that stand for several entries. */
+    void (*expand_multitoken_line)(ll_language *lang, const char *line, ll_strvec *out);
     char *(*prepare_spelling_line)(ll_language *lang, const char *line);
+    /* Optional, instead of prepare_spelling_line: a line that stands for several words. */
+    void (*expand_spelling_line)(ll_language *lang, const char *line, ll_strvec *out);
     int (*filter_is_supported)(const char *cls);
     int (*apply_filter)(ll_rule *rule, ll_token *tokens, size_t n_tokens, const char *text,
                         const ll_raw_match *m, ll_rule_match *rm, ll_language *lang);
@@ -627,6 +661,7 @@ struct ll_language {
     ll_disambiguator disambig;
     ll_strmap confusions; /* value: ll_confusion_entry* (ConfusionCheckFilter) */
     void *filter_state;
+    void *state; /* owned by the language pack, see ll_language_ops.free_state */
     ll_speller *speller;
     ll_hunspell *hunspell;
     ll_spelling_rule *spelling;
@@ -708,6 +743,7 @@ int ll_spelling_init(ll_language *lang, const ll_spelling_hooks *hooks,
                      const char *message, const char *short_message,
                      char *err, size_t errsz);
 void ll_spelling_free(ll_language *lang);
+int ll_spelling_is_url_or_email(const char *token);
 int ll_spelling_add_plain_file(ll_language *lang, const char *path, char *err, size_t errsz);
 int ll_spelling_add_ignore_file(ll_language *lang, const char *path, char *err, size_t errsz);
 int ll_spelling_add_prohibit_file(ll_language *lang, const char *path, char *err, size_t errsz);
@@ -743,10 +779,13 @@ int ll_srx_segment(const ll_srx *srx, const char *text, size_t **out_starts, siz
 ll_multitoken *ll_multitoken_new(const char **paths, size_t n_paths, ll_language *lang,
                                  char *err, size_t errsz);
 void ll_multitoken_free(ll_multitoken *mt);
-int ll_multitoken_get_suggestions(ll_multitoken *mt, ll_speller *speller, const char *original_in,
-                                  ll_strvec *out);
-int ll_multitoken_get_suggestions_ex(ll_multitoken *mt, ll_speller *speller, const char *original_in,
-                                     int are_tokens_accepted, ll_strvec *out);
+/* MultitokenSpeller.isException(); not set by default. */
+void ll_multitoken_set_exception(ll_multitoken *mt, int (*is_exception)(const char *original, const char *candidate));
+/* is_misspelled: usually ll_speller_rejects(). */
+int ll_multitoken_suggest(ll_multitoken *mt, ll_language *lang, int (*is_misspelled)(ll_language *lang, const char *word),
+                          const char *original, int are_tokens_accepted, ll_strvec *out);
+/* Asks lang->speller; 0 without one. */
+int ll_speller_rejects(ll_language *lang, const char *word);
 
 /* Rule filters: generic dispatch in src/core/filters.c. */
 int ll_filters_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
@@ -847,7 +886,33 @@ int ll_style_native_rules_init(ll_language *lang, const char *lang_code,
 int ll_units_native_rules_init(ll_language *lang, const char *lang_code,
                                const char *data_dir, char *err, size_t errsz);
 void *ll_native_rule_data(ll_language *lang, ll_rule *rule);
-char *ll_native_to_id(const char *input);
+/* Frees the matches from the n-th one on. */
+void ll_native_truncate(ll_rule_match_vec *v, size_t n);
+/* Appends *m to out and clears it. */
+int ll_native_move_match(ll_rule_match_vec *out, ll_rule_match *m);
+char *ll_native_to_id(const ll_language *lang, const char *input);
+/* Antipatterns of the German Java rules (src/lang/de/german_native.c). */
+typedef enum {
+    LL_DE_AP_WORD_REPEAT,
+    LL_DE_AP_COMPOUND,
+    LL_DE_AP_AGREEMENT,
+    LL_DE_AP_AGREEMENT2,
+    LL_DE_AP_CASE,
+    LL_DE_AP_COMPOUND_INFINITIVE,
+    LL_DE_AP_RELATIVE_CLAUSE,
+    LL_DE_AP_SUBJECT_VERB,
+    LL_DE_AP_VERB_AGREEMENT,
+    LL_DE_AP_COUNT
+} ll_de_antipatterns;
+/* One flag per token: immunized, or covered by an antipattern of the set. NULL if out of memory. */
+unsigned char *ll_german_immunized(ll_language *lang, ll_de_antipatterns set, ll_token *tokens,
+                                   size_t n_tokens);
+/* StringTools/AnalyzedTokenReadings helpers for text-level style rules (native_style.c). */
+int ll_native_is_nonword(const char *token);
+int ll_native_is_paragraph_end(const char *text, ll_sentence *sentences, size_t n, size_t idx);
+/* The word is unknown to the variant's speller; 0 if there is no speller. */
+int ll_german_rejects(ll_language *lang, const char *word);
+int ll_german_native_rules_init(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_english_spelling_init(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_english_spelling_init_variant(ll_language *lang, const char *data_dir, const char *rule_id,
                                      const char *spelling_file, int map_gb_to_us,
@@ -862,6 +927,10 @@ int ll_portuguese_load_language_pt(ll_language *lang, const char *data_dir, char
 int ll_portuguese_load_language_br(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_portuguese_load_language_ao(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_portuguese_load_language_mz(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_german_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_german_load_language_de(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_german_load_language_at(ll_language *lang, const char *data_dir, char *err, size_t errsz);
+int ll_german_load_language_ch(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_breton_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz);
 int ll_breton_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out);
 int ll_breton_tag_word(ll_language *lang, const char *word, ll_reading **out, size_t *out_n);
@@ -872,6 +941,8 @@ int ll_breton_date_check_filter(ll_rule *rule, ll_token *tokens, size_t n_tokens
 int ll_add_coherency_rule(ll_language *lang, const char *data_dir, const char *id,
                           const char *name, const char *cat_id, const char *cat_name,
                           const char *type, const char *msg_fmt, char *err, size_t errsz);
+/* de, de-DE, de-AT, de-CH */
+int ll_is_german_code(const char *code);
 /* pt, pt-PT, pt-BR, pt-AO, pt-MZ */
 int ll_is_portuguese_code(const char *code);
 /* MessagesBundle_pt_BR / _pt_PT category name (the latter also for pt, pt-AO

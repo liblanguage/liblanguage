@@ -67,6 +67,7 @@ int main(int argc, char **argv) {
     int verbose = 0;
     const char *data_dir = NULL;
     const char *lang_code = "es";
+    unsigned shard = 0, n_shards = 1; /* every n-th rule, to run the parts in parallel */
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--rule") == 0 && i + 1 < argc) rule_filter = argv[++i];
         else if (strcmp(argv[i], "--filtered") == 0) include_filtered = 1;
@@ -74,6 +75,11 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--verbose") == 0) verbose = 1;
         else if (strcmp(argv[i], "--data-dir") == 0 && i + 1 < argc) data_dir = argv[++i];
         else if (strcmp(argv[i], "--lang") == 0 && i + 1 < argc) lang_code = argv[++i];
+        else if (strcmp(argv[i], "--shard") == 0 && i + 1 < argc &&
+                 (sscanf(argv[++i], "%u/%u", &shard, &n_shards) != 2 || shard >= n_shards)) {
+            fprintf(stderr, "ll-conformance: --shard needs I/N with 0 <= I < N\n");
+            return 1;
+        }
     }
     if (verbose) max_fail = 0;
     ll_engine *engine = NULL;
@@ -89,6 +95,7 @@ int main(int argc, char **argv) {
     size_t fails_shown = 0;
     for (size_t ri = 0; ri < g->n_rules; ri++) {
         ll_rule *r = &g->rules[ri];
+        if (ri % n_shards != shard) continue;
         if (rule_filter && strcmp(r->id, rule_filter) != 0 && strcmp(r->full_id, rule_filter) != 0) continue;
         if (r->unsupported && *r->unsupported) {
             skipped_unsupp++;
@@ -276,5 +283,5 @@ int main(int argc, char **argv) {
     printf("Ejemplos triggers_error: %zu/%zu\n", trig_pass, trig);
     printf("Total ejemplos:     %zu/%zu (%.1f%%)\n", passed, examples, examples ? 100.0 * (double)passed / (double)examples : 0.0);
     ll_engine_free(engine);
-    return 0;
+    return pos_pass + neg_pass + trig_pass == examples ? 0 : 1;
 }

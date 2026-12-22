@@ -515,8 +515,39 @@ int ll_synth_lookup(const ll_synth_dict *d, const char *lemma, const char *tag, 
             out->n = w;
         }
     }
+    if (d->filter_lookup) d->filter_lookup(d, lemma, out, start_n);
     free(key);
     return 0;
+}
+
+/* Collects the labels up to the separator, depth first. */
+static int collect_tags(const ll_synth_dict *d, size_t node, char *buf, size_t len, size_t cap, ll_strvec *tags) {
+    const ll_fsa *f = &d->fsa;
+    for (size_t arc = ll_fsa_first_arc(f, node); arc != 0; arc = ll_fsa_next_arc(f, arc)) {
+        uint8_t label = ll_fsa_arc_label(f, arc);
+        if (label == (uint8_t)d->separator) {
+            buf[len] = '\0';
+            if (ll_strvec_push(tags, buf) != 0) return -1;
+        } else if (!ll_fsa_arc_terminal(f, arc) && len + 1 < cap) {
+            buf[len] = (char)label;
+            if (collect_tags(d, ll_fsa_end_node(f, arc), buf, len + 1, cap, tags) != 0) return -1;
+        }
+    }
+    return 0;
+}
+
+int ll_synth_lemma_tags(const ll_synth_dict *d, const char *lemma, ll_strvec *tags) {
+    char *enc = d->encoding_iso8859_15 ? utf8_to_iso8859_15(lemma) : strdup(lemma);
+    if (!enc) return 0;
+    size_t node = ll_fsa_root(&d->fsa);
+    size_t len = strlen(enc);
+    for (size_t i = 0; i <= len && node != 0; i++) {
+        size_t arc = ll_fsa_get_arc(&d->fsa, node, i < len ? (uint8_t)enc[i] : (uint8_t)'|');
+        node = arc != 0 && !ll_fsa_arc_terminal(&d->fsa, arc) ? ll_fsa_end_node(&d->fsa, arc) : 0;
+    }
+    free(enc);
+    char tag[256];
+    return node != 0 ? collect_tags(d, node, tag, 0, sizeof(tag), tags) : 0;
 }
 
 int ll_synth_lookup_regex(const ll_synth_dict *d, const char *lemma, const ll_regex *tag_re,

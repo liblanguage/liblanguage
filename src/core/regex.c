@@ -4,6 +4,7 @@
 #include "utf8proc.h"
 
 #include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <threads.h>
@@ -926,6 +927,16 @@ static char *normalize_java_regex(const char *pattern, int ascii_boundary) {
             }
             if (pattern[i + 1] == 'u' && i + 5 < len && is_hex4(pattern + i + 2)) {
                 if (o + 10 >= cap) { cap *= 2; out = (char *)realloc(out, cap); if (!out) return NULL; }
+                unsigned hi = 0, lo = 0;
+                sscanf(pattern + i + 2, "%4x", &hi);
+                if (hi >= 0xD800 && hi < 0xDC00 && i + 11 < len && pattern[i + 6] == '\\' &&
+                    pattern[i + 7] == 'u' && is_hex4(pattern + i + 8))
+                    sscanf(pattern + i + 8, "%4x", &lo);
+                if (lo >= 0xDC00 && lo < 0xE000) { /* a surrogate pair is one code point */
+                    o += (size_t)snprintf(out + o, 10, "\\x{%x}", 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00));
+                    i += 12;
+                    continue;
+                }
                 out[o++] = '\\';
                 out[o++] = 'x';
                 out[o++] = '{';

@@ -35,6 +35,10 @@ LT_LANG = {
     "fr": "fr",
     "ast": "ast",
     "br": "br",
+    "de": "de",
+    "de-DE": "de-DE",
+    "de-AT": "de-AT",
+    "de-CH": "de-CH",
     "pt": "pt",
     "pt-PT": "pt-PT",
     "pt-BR": "pt-BR",
@@ -50,7 +54,7 @@ LT_LANG = {
 }
 
 ALL_LANGS = ["es", "gl", "it", "da", "sk", "ro", "en", "en-GB", "fr", "ast", "br",
-             "pt-BR", "pt-PT"]
+             "pt-BR", "pt-PT", "de-DE", "de-CH"]
 
 
 def parse_json_stream(text: str):

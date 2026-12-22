@@ -46,7 +46,7 @@ both readability rules, the three data-driven French rules and the two
 `FRENCH_WHITESPACE` rules). All 14 are implemented natively; they are not part
 of the 108 count, which covers only es/gl/it/da/sk/en/ro.
 
-Asturian (`ast`), Breton (`br`) and Portuguese (`pt`) are also outside the 108 count. Their rules
+Asturian (`ast`), Breton (`br`), Portuguese (`pt`) and German (`de`) are also outside the 108 count. Their rules
 come from `getRelevantRules()` in LanguageTool 6.8 and are all implemented:
 
 - `ast`, **6** rules: `COMMA_PARENTHESIS_WHITESPACE`, `DOUBLE_PUNCTUATION`,
@@ -77,7 +77,32 @@ come from `getRelevantRules()` in LanguageTool 6.8 and are all implemented:
   and without `PT_AGREEMENT_REPLACE`. `pt-AO` and `pt-MZ` add
   `PT_COMPOUNDS_PRE_REFORM` and `PT_PREAO_DASH_RULE`. LanguageTool registers
   `PT_COMPOUNDS_POST_REFORM` twice for `pt-PT`/`pt-BR`; here it exists once.
-- Not implemented: `PortugueseConfusionProbabilityRule` (needs n-gram data).
+- `de`, **53** rules, inherited by every variant:
+  - generic: `COMMA_PARENTHESIS_WHITESPACE`, `UNPAIRED_BRACKETS`,
+    `UPPERCASE_SENTENCE_START`, `WHITESPACE_RULE`, `PUNCTUATION_PARAGRAPH_END`;
+    off by default — `WHITESPACE_PARAGRAPH`, `WHITESPACE_PARAGRAPH_BEGIN`,
+    `EMPTY_LINE`, `TOO_LONG_PARAGRAPH`;
+  - German: `DE_UNPAIRED_QUOTES`, `DE_SENTENCE_WHITESPACE`, `DE_DOUBLE_PUNCTUATION`,
+    `DE_SIMPLE_REPLACE`, `OLD_SPELLING_RULE`, `GERMAN_WORD_REPEAT_RULE`,
+    `GERMAN_WORD_REPEAT_BEGINNING_RULE`, `GERMAN_WRONG_WORD_IN_CONTEXT`,
+    `DE_AGREEMENT`, `DE_AGREEMENT2`, `DE_CASE`, `DE_DASH`, `DE_VERBAGREEMENT`,
+    `DE_SUBJECT_VERB_AGREEMENT`, `DE_WORD_COHERENCY`, `DE_WIEDER_VS_WIDER`,
+    `DE_COMPOUND_COHERENCY`, `TOO_LONG_SENTENCE_DE`, `DE_DU_UPPER_LOWER`,
+    `EINHEITEN_METRISCH`, `COMMA_IN_FRONT_RELATIVE_CLAUSE`,
+    `COMMA_BEHIND_RELATIVE_CLAUSE`, `COMPOUND_INFINITIV_RULE`, `DE_REPEATEDWORDS`,
+    `GERMAN_SPELLER_RULE`; off by default — `MISSING_VERB`, `DE_SIMILAR_NAMES`,
+    `STYLE_REPEATED_WORD_RULE_DE`, `FILLER_WORDS_DE`, `PASSIVE_SENTENCE_DE`,
+    `SENTENCE_WITH_MODAL_VERB_DE`, `SENTENCE_WITH_MAN_DE`,
+    `SENTENCE_BEGINNING_WITH_CONJUNCTION_DE`, `NON_SIGNIFICANT_VERB_DE`,
+    `UNNECESSARY_PHRASES_DE`, `GERMAN_PARAGRAPH_REPEAT_BEGINNING_RULE`,
+    `REDUNDANT_MODAL_VERB`, `READABILITY_RULE_SIMPLE_DE`,
+    `READABILITY_RULE_DIFFICULT_DE`, `STYLE_REPEATED_SHORT_SENTENCES`,
+    `STYLE_REPEATED_SENTENCE_BEGINNING`, `TOO_OFTEN_USED_VERB_DE`,
+    `TOO_OFTEN_USED_NOUN_DE`, `TOO_OFTEN_USED_ADJECTIVE_DE`.
+- `de-DE` and `de-AT` add `DE_COMPOUNDS`, `de-CH` adds `DE_CH_COMPOUNDS`; the
+  speller of `de-AT`/`de-CH` is `AUSTRIAN_`/`SWISS_GERMAN_SPELLER_RULE`.
+- Not implemented, because they need n-gram data: `PortugueseConfusionProbabilityRule`,
+  `GermanConfusionProbabilityRule`, `UpperCaseNgramRule`, `ProhibitedCompoundRule`.
 
 ## Implemented natively in C
 
@@ -88,12 +113,12 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 
 | Rule ID | Languages | Notes |
 |---|---|---|
-| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt | `CommaWhitespaceRule` |
-| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro, fr, ast, br, pt | `DoublePunctuationRule` |
-| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt | `MultipleWhitespaceRule` |
-| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro, fr, ast, br, pt | `UppercaseSentenceStartRule` |
-| `SENTENCE_WHITESPACE` | gl, en variants, fr, br, pt | `SentenceWhitespaceRule` |
-| `PUNCTUATION_PARAGRAPH_END` | gl, en variants, pt | `PunctuationMarkAtParagraphEnd` (picky) |
+| `COMMA_PARENTHESIS_WHITESPACE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de | `CommaWhitespaceRule` |
+| `DOUBLE_PUNCTUATION` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de (`DE_` prefix) | `DoublePunctuationRule` |
+| `WHITESPACE_RULE` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de | `MultipleWhitespaceRule` |
+| `UPPERCASE_SENTENCE_START` | es, gl, it, da, sk, en, ro, fr, ast, br, pt, de | `UppercaseSentenceStartRule` |
+| `SENTENCE_WHITESPACE` | gl, en variants, fr, br, pt, de (`DE_` prefix) | `SentenceWhitespaceRule` |
+| `PUNCTUATION_PARAGRAPH_END` | gl, en variants, pt, de | `PunctuationMarkAtParagraphEnd` (picky) |
 
 ### Additional native rule implementations
 
@@ -109,6 +134,8 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 | `src/lang/pt/portuguese_native.c` | `ACCENTUATION_CHECK_PT` (`PortugueseAccentuationCheckRule`), `PT_WORD_COHERENCY` |
 | `src/core/native_coherency.c` | shared `WordCoherencyRule` for `EN_WORD_COHERENCY` and `PT_WORD_COHERENCY` |
 | `init_portuguese()` in `src/core/native_{rules_extra,replace,compound,misc,style,units}.c` | the other Portuguese rules listed above |
+| `src/lang/de/german_{native,agreement,case,verb,comma,style}.c` | German-specific rules |
+| `init_german()` and `COMP_DE*` paths in `src/core/native_*.c` | the other German rules listed above |
 | `src/core/native_style.c` | `READABILITY_RULE_DIFFICULT`, `READABILITY_RULE_SIMPLE`, `TOO_OFTEN_USED_VERB_EN`, `TOO_OFTEN_USED_NOUN_EN`, `TOO_OFTEN_USED_ADJECTIVE_EN` |
 | `src/core/native_units.c` | `METRIC_UNITS_EN_US`, `METRIC_UNITS_EN_IMPERIAL` (unit families, naturalness sorting, number parsing/formatting, converted-in-text checks and anti-patterns) |
 

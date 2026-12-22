@@ -101,6 +101,15 @@ class TestLibLanguage(unittest.TestCase):
             self.assertEqual(len(matches), 1)
             self.assertEqual(matches[0].text, "juste")
 
+    def test_german_variants(self):
+        with Engine() as engine:
+            engine.load_language("de-DE").load_language("de-CH")
+            for lang, text, want in (("de-DE", "Das Straßen ist nass.", "Die Straßen"),
+                                     ("de-CH", "Das Strassen ist nass.", "Die Strasse")):
+                matches = engine.check(text, lang, CheckOptions(rules=["DE_AGREEMENT"]))
+                self.assertEqual(len(matches), 1)
+                self.assertIn(want, matches[0].suggestions)
+
     def test_portuguese_variants(self):
         with Engine() as engine:
             engine.load_language("pt-BR").load_language("pt-PT")
@@ -252,7 +261,8 @@ class TestLibLanguage(unittest.TestCase):
             [x.code for x in langs],
             ["es", "gl", "it", "da", "sk", "en",
              "en-US", "en-GB", "en-AU", "en-CA", "en-NZ", "en-ZA", "ro", "fr",
-             "pt", "pt-PT", "pt-BR", "pt-AO", "pt-MZ", "ast", "br"],
+             "pt", "pt-PT", "pt-BR", "pt-AO", "pt-MZ",
+             "de", "de-DE", "de-AT", "de-CH", "ast", "br"],
         )
         en = next(x for x in langs if x.code == "en")
         self.assertEqual(en.locale, "en-US")

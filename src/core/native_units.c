@@ -65,6 +65,17 @@ static const units_locale LOCALE_PT = {
     "Estas unidades de medida não são compatíveis.",
     "Unidade incompatível."};
 
+static const units_locale LOCALE_DE = {
+    ',', '.', "ca. ",
+    "Wollen Sie eine Umwandlung ins metrische System automatisch hinzufügen?",
+    "Metrisches Äquivalent hinzufügen?",
+    "Diese Umrechnung scheint falsch zu sein. Wollen Sie sie automatisch korrigieren lassen?",
+    "Falsche Umrechnung. Automatisch korrigieren?",
+    "Die in dieser Umrechnung verwendete Einheit wurde nicht erkannt.",
+    "Unbekannte Einheit.",
+    "Diese Einheiten sind nicht kompatibel.",
+    "Inkompatible Einheiten."};
+
 typedef struct {
     ll_regex_pool pool;
     unit_entry **units;
@@ -1149,16 +1160,70 @@ static int units_add_regex(units_data *d, const char *pattern, ll_regex **out) {
     return ll_regex_compile(&d->pool, pattern, 0, 0, out, err, sizeof(err));
 }
 
+typedef struct {
+    const char *pattern;
+    unit_dim dim;
+    double base, factor;
+    const char *symbol;
+    int metric;
+    int temp_kind;
+} unit_def;
+
+static int units_add_all(units_data *d, const unit_def *units, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (units_add(d, units[i].pattern, units[i].dim, units[i].base, units[i].factor,
+                      units[i].temp_kind, units[i].symbol, units[i].metric) != 0)
+            return -1;
+    return 0;
+}
+
+/* Order and symbols as in the German UnitConversionRule. */
+static int units_add_german(units_data *d) {
+    static const unit_def units[] = {
+        {"Kilo(gramm)?", DIM_MASS, KILOGRAM, 1, "Kilogramm", 1, 0},
+        {"Gramm", DIM_MASS, KILOGRAM, 1e-3, "Gramm", 1, 0},
+        {"Tonnen?", DIM_MASS, KILOGRAM, 1e3, "Tonnen", 1, 0},
+        {"Pfund", DIM_MASS, POUND, 1, "Pfund", 0, 0},
+        {"Meilen?", DIM_LENGTH, MILE, 1, "Meile", 0, 0},
+        {"Yard", DIM_LENGTH, YARD, 1, "Yard", 0, 0},
+        {"Fuß", DIM_LENGTH, FEET, 1, "Fuß", 0, 0},
+        {"Zoll", DIM_LENGTH, INCH, 1, "Zoll", 0, 0},
+        {"(Kilometer pro Stunde|Stundenkilometer)", DIM_SPEED, KILOMETRE_PER_HOUR, 1,
+         "Kilometer pro Stunde", 1, 0},
+        {"Meilen pro Stunde", DIM_SPEED, MILE_PER_HOUR, 1, "Meilen pro Stunde", 0, 0},
+        {"Meter", DIM_LENGTH, 1.0, 1, "Meter", 1, 0},
+        {"Kilometer", DIM_LENGTH, 1.0, 1e3, "Kilometer", 1, 0},
+        {"Zentimeter", DIM_LENGTH, 1.0, 1e-2, "Zentimeter", 1, 0},
+        {"Millimeter", DIM_LENGTH, 1.0, 1e-3, "Millimeter", 1, 0},
+        {"Mikrometer", DIM_LENGTH, 1.0, 1e-6, "Mikrometer", 1, 0},
+        {"Nanometer", DIM_LENGTH, 1.0, 1e-9, "Nanometer", 1, 0},
+        {"Pikometer", DIM_LENGTH, 1.0, 1e-12, "Pikometer", 1, 0},
+        {"Femtometer", DIM_LENGTH, 1.0, 1e-15, "Femtometer", 1, 0},
+        {"Quadratmeter", DIM_AREA, SQUARE_METRE, 1, "Quadratmeter", 1, 0},
+        {"Hektar", DIM_AREA, SQUARE_METRE, 1e4, "Hektar", 1, 0},
+        {"Ar", DIM_AREA, SQUARE_METRE, 1e2, "Ar", 1, 0},
+        {"Quadratkilometer", DIM_AREA, SQUARE_METRE, 1e6, "Quadratkilometer", 1, 0},
+        {"Quadratzentimeter", DIM_AREA, SQUARE_METRE, 1e-4, "Quadratzentimeter", 1, 0},
+        {"Quadratmillimeter", DIM_AREA, SQUARE_METRE, 1e-6, "Quadratmillimeter", 1, 0},
+        {"Quadratmikrometer", DIM_AREA, SQUARE_METRE, 1e-12, "Quadratmikrometer", 1, 0},
+        {"Quadratnanometer", DIM_AREA, SQUARE_METRE, 1e-18, "Quadratnanometer", 1, 0},
+        {"Kubikmeter", DIM_VOLUME, CUBIC_METRE, 1, "Kubikmeter", 1, 0},
+        {"Kubikkilometer", DIM_VOLUME, CUBIC_METRE, 1e9, "Kubikkilometer", 1, 0},
+        {"Kubikzentimeter", DIM_VOLUME, CUBIC_METRE, 1e-6, "Kubikzentimeter", 1, 0},
+        {"Kubikmillimeter", DIM_VOLUME, CUBIC_METRE, 1e-9, "Kubikmillimeter", 1, 0},
+        {"Kubikmikrometer", DIM_VOLUME, CUBIC_METRE, 1e-18, "Kubikmikrometer", 1, 0},
+        {"Kubiknanometer", DIM_VOLUME, CUBIC_METRE, 1e-27, "Kubiknanometer", 1, 0},
+        {"Liter", DIM_VOLUME, LITRE, 1, "Liter", 1, 0},
+        {"Milliliter", DIM_VOLUME, LITRE, 1e-3, "Milliliter", 1, 0},
+        {"(?:Grad)? Fahrenheit", DIM_TEMP, 0, 1, "Grad Fahrenheit", 0, 1},
+        {"(?:Grad)? Celsius", DIM_TEMP, 0, 1, "Grad Celsius", 1, 0},
+    };
+    return units_add_all(d, units, sizeof(units) / sizeof(units[0]));
+}
+
 /* Portuguese units; order and symbols as in PortugueseUnitConversionRule. */
 static int units_add_portuguese(units_data *d) {
-    static const struct {
-        const char *pattern;
-        unit_dim dim;
-        double base, factor;
-        const char *symbol;
-        int metric;
-        int temp_kind;
-    } units[] = {
+    static const unit_def units[] = {
         {"(qui|ki)lo(grama)?", DIM_MASS, KILOGRAM, 1, "quilogramas", 1, 0},
         {"grama", DIM_MASS, KILOGRAM, 1e-3, "gramas", 1, 0},
         {"toneladas?", DIM_MASS, KILOGRAM, 1e3, "toneladas", 1, 0},
@@ -1200,24 +1265,21 @@ static int units_add_portuguese(units_data *d) {
         {"(?:Graus)? Fahrenheit", DIM_TEMP, 0, 1, "graus Fahrenheit", 0, 1},
         {"(?:Graus)? (Celsi[ou]s|[cC]entígrados?)", DIM_TEMP, 0, 1, "graus Celsius", 1, 0},
     };
-    for (size_t i = 0; i < sizeof(units) / sizeof(units[0]); i++)
-        if (units_add(d, units[i].pattern, units[i].dim, units[i].base, units[i].factor,
-                      units[i].temp_kind, units[i].symbol, units[i].metric) != 0)
-            return -1;
-    return 0;
+    return units_add_all(d, units, sizeof(units) / sizeof(units[0]));
 }
 
-typedef enum { UNITS_US, UNITS_IMPERIAL, UNITS_PT } units_kind;
+typedef enum { UNITS_US, UNITS_IMPERIAL, UNITS_PT, UNITS_DE } units_kind;
 
 static int add_units_rule(ll_language *lang, const char *id, units_kind kind, const char *name,
                           const char *cat_name, const char *url, int picky, char *err,
                           size_t errsz) {
     units_data *d = (units_data *)calloc(1, sizeof(*d));
     if (!d) return -1;
-    d->locale = kind == UNITS_PT ? &LOCALE_PT : &LOCALE_EN;
+    d->locale = kind == UNITS_PT ? &LOCALE_PT : kind == UNITS_DE ? &LOCALE_DE : &LOCALE_EN;
     int rc = units_add_base(d);
     if (rc == 0 && kind == UNITS_PT) rc = units_add_portuguese(d);
-    if (rc == 0 && kind != UNITS_PT) rc = units_add_general(d);
+    if (rc == 0 && kind == UNITS_DE) rc = units_add_german(d);
+    if (rc == 0 && (kind == UNITS_US || kind == UNITS_IMPERIAL)) rc = units_add_general(d);
     if (rc == 0 && kind == UNITS_US) rc = units_add_us(d);
     if (rc == 0 && kind == UNITS_IMPERIAL) rc = units_add_imperial(d);
     if (rc != 0) {
@@ -1268,6 +1330,11 @@ int ll_units_native_rules_init(ll_language *lang, const char *lang_code, const c
         "Suggests or checks conversion of units to their metric equivalents.";
     static const char *const en_url =
         "https://languagetool.org/insights/post/imperial-metric-system/";
+    if (ll_is_german_code(lang_code))
+        return add_units_rule(lang, "EINHEITEN_METRISCH", UNITS_DE,
+                              "Schlägt vor oder überprüft Angaben des metrischen Äquivalentes bei "
+                              "bestimmten Maßeinheiten.",
+                              "Stil", NULL, 0, err, errsz);
     if (ll_is_portuguese_code(lang_code))
         return add_units_rule(lang, "UNIDADES_METRICAS", UNITS_PT,
                               "Sugere ou verifica informações equivalentes à métrica de unidades "

@@ -25,7 +25,10 @@ struct ll_multitoken {
     size_t n_entries, cap_entries;
     ll_strmap by_key;     /* key -> mt_entry* */
     ll_strmap by_nospace; /* no_spaces -> mt_list* */
+    int (*is_exception)(const char *original, const char *candidate);
 };
+
+typedef int (*mt_misspelled)(ll_language *lang, const char *word);
 
 static void mt_entry_free(void *p) {
     mt_entry *e = (mt_entry *)p;
@@ -447,10 +450,11 @@ static char *mt_title_case_iterating(const char *text) {
     return out;
 }
 
-static int mt_stop_searching(const mt_list *cands, const char *original) {
+static int mt_stop_searching(const ll_multitoken *mt, const mt_list *cands, const char *original) {
     for (size_t i = 0; i < cands->n; i++) {
         const char *cand = cands->items[i];
         if (strcmp(cand, original) == 0) return 1;
+        if (mt->is_exception && mt->is_exception(original, cand)) return 1;
     }
     for (size_t i = 0; i < cands->n; i++) {
         const char *cand = cands->items[i];
@@ -480,6 +484,46 @@ static mt_list *mt_get_or_create(ll_multitoken *mt, ll_strmap *map, const char *
     return l;
 }
 
+static void mt_add_line(ll_multitoken *mt, const char *prepared) {
+    if (!strpbrk(prepared, " -")) return; /* single words are left to the spelling rule */
+    char *norm = mt_normalize_key(prepared);
+    if (!norm) {
+        return;
+    }
+    if (!strchr(norm, ' ')) {
+        free(norm);
+        return;
+    }
+    mt_entry *entry = (mt_entry *)ll_strmap_get(&mt->by_key, norm);
+    if (!entry) {
+        entry = (mt_entry *)calloc(1, sizeof(mt_entry));
+        if (!entry) {
+            free(norm);
+            return;
+        }
+        entry->key = strdup(norm);
+        entry->no_spaces = mt_remove_spaces(norm);
+        if (ll_strmap_put(&mt->by_key, entry->key, entry, mt_entry_free) != 0) {
+            mt_entry_free(entry);
+            free(norm);
+            return;
+        }
+        if (mt->n_entries == mt->cap_entries) {
+            size_t nc = mt->cap_entries ? mt->cap_entries * 2 : 256;
+            mt_entry **ni = (mt_entry **)realloc(mt->entries, nc * sizeof(mt_entry *));
+            if (ni) {
+                mt->entries = ni;
+                mt->cap_entries = nc;
+            }
+        }
+        if (mt->n_entries < mt->cap_entries) mt->entries[mt->n_entries++] = entry;
+    }
+    mt_list_add(&entry->cands, prepared);
+    mt_list *byns = mt_get_or_create(mt, &mt->by_nospace, entry->no_spaces);
+    if (byns) mt_list_add(byns, prepared);
+    free(norm);
+}
+
 static int mt_load_file(ll_multitoken *mt, const char *path, ll_language *lang,
                         char *err, size_t errsz) {
     char *content = NULL;
@@ -497,58 +541,66 @@ static int mt_load_file(ll_multitoken *mt, const char *path, ll_language *lang,
         size_t pl = strlen(p);
         while (pl > 0 && isspace((unsigned char)p[pl - 1])) p[--pl] = '\0';
         if (!*p) continue;
-        char *prepared = (lang && lang->ops && lang->ops->prepare_multitoken_line)
-                             ? lang->ops->prepare_multitoken_line(lang, p)
-                             : strdup(p);
-        if (!prepared) continue;
-        if (!*prepared) {
-            free(prepared);
-            continue;
-        }
-        char *norm = mt_normalize_key(prepared);
-        if (!norm) {
-            free(prepared);
-            continue;
-        }
-        if (!strchr(norm, ' ')) {
-            free(norm);
-            free(prepared);
-            continue;
-        }
-        mt_entry *entry = (mt_entry *)ll_strmap_get(&mt->by_key, norm);
-        if (!entry) {
-            entry = (mt_entry *)calloc(1, sizeof(mt_entry));
-            if (!entry) {
-                free(norm);
-                free(prepared);
-                continue;
-            }
-            entry->key = strdup(norm);
-            entry->no_spaces = mt_remove_spaces(norm);
-            if (ll_strmap_put(&mt->by_key, entry->key, entry, mt_entry_free) != 0) {
-                mt_entry_free(entry);
-                free(norm);
-                free(prepared);
-                continue;
-            }
-            if (mt->n_entries == mt->cap_entries) {
-                size_t nc = mt->cap_entries ? mt->cap_entries * 2 : 256;
-                mt_entry **ni = (mt_entry **)realloc(mt->entries, nc * sizeof(mt_entry *));
-                if (ni) {
-                    mt->entries = ni;
-                    mt->cap_entries = nc;
-                }
-            }
-            if (mt->n_entries < mt->cap_entries) mt->entries[mt->n_entries++] = entry;
-        }
-        mt_list_add(&entry->cands, prepared);
-        mt_list *byns = mt_get_or_create(mt, &mt->by_nospace, entry->no_spaces);
-        if (byns) mt_list_add(byns, prepared);
-        free(norm);
-        free(prepared);
+        ll_strvec lines = {0};
+        const ll_language_ops *ops = lang ? lang->ops : NULL;
+        if (ops && ops->expand_multitoken_line)
+            ops->expand_multitoken_line(lang, p, &lines);
+        else if (ops && ops->prepare_multitoken_line)
+            ll_strvec_push_owned(&lines, ops->prepare_multitoken_line(lang, p));
+        else
+            ll_strvec_push(&lines, p);
+        for (size_t i = 0; i < lines.n; i++)
+            if (lines.items[i]) mt_add_line(mt, lines.items[i]);
+        ll_strvec_free(&lines);
     }
     free(content);
     return 0;
+}
+
+/* The order in which Java's HashMap iterates: the candidates of equal weight are
+ * suggested in that order. */
+static uint32_t mt_java_hash(const char *s) {
+    uint32_t h = 0, cp;
+    for (size_t n; *s && (n = ll_utf8_decode(s, &cp)); s += n) {
+        if (cp >= 0x10000) {
+            h = 31 * h + (0xD800 + ((cp - 0x10000) >> 10));
+            cp = 0xDC00 + ((cp - 0x10000) & 0x3FF);
+        }
+        h = 31 * h + cp;
+    }
+    return h ^ (h >> 16);
+}
+
+typedef struct {
+    mt_entry *entry;
+    uint32_t first, hash;
+    size_t order;
+} mt_slot;
+
+static int mt_cmp_slot(const void *pa, const void *pb) {
+    const mt_slot *a = (const mt_slot *)pa, *b = (const mt_slot *)pb;
+    if (a->first != b->first) return a->first < b->first ? -1 : 1;
+    if (a->hash != b->hash) return a->hash < b->hash ? -1 : 1;
+    return a->order < b->order ? -1 : 1;
+}
+
+/* There is one map per first letter. */
+static void mt_sort_entries(ll_multitoken *mt) {
+    size_t n = mt->n_entries;
+    mt_slot *slots = (mt_slot *)calloc(n ? n : 1, sizeof(*slots));
+    if (!slots) return;
+    for (size_t i = 0; i < n; i++)
+        slots[i] = (mt_slot){mt->entries[i], mt_first_cp(mt->entries[i]->key), 0, i};
+    qsort(slots, n, sizeof(*slots), mt_cmp_slot);
+    for (size_t i = 0, end; i < n; i = end) {
+        for (end = i; end < n && slots[end].first == slots[i].first;) end++;
+        uint32_t cap = 16;
+        while ((end - i) * 4 > (size_t)cap * 3) cap *= 2;
+        for (size_t k = i; k < end; k++) slots[k].hash = mt_java_hash(slots[k].entry->key) & (cap - 1);
+    }
+    qsort(slots, n, sizeof(*slots), mt_cmp_slot);
+    for (size_t i = 0; i < n; i++) mt->entries[i] = slots[i].entry;
+    free(slots);
 }
 
 ll_multitoken *ll_multitoken_new(const char **paths, size_t n_paths, ll_language *lang,
@@ -566,6 +618,7 @@ ll_multitoken *ll_multitoken_new(const char **paths, size_t n_paths, ll_language
             return NULL;
         }
     }
+    mt_sort_entries(mt);
     return mt;
 }
 
@@ -577,7 +630,7 @@ void ll_multitoken_free(ll_multitoken *mt) {
     free(mt);
 }
 
-static int mt_discard_run_on_words(ll_speller *speller, const char *word) {
+static int mt_discard_run_on_words(ll_language *lang, mt_misspelled misspelled, const char *word) {
     size_t n = 0;
     char **parts = mt_split_spaces(word, &n);
     int discard = 0;
@@ -600,8 +653,8 @@ static int mt_discard_run_on_words(ll_speller *speller, const char *word) {
                     memcpy(s1b, lastbuf, lk);
                     memcpy(s1b + lk, parts[1], p1l + 1);
                 }
-                int miss1a = speller ? ll_speller_is_misspelled(speller, s1a ? s1a : "") : 0;
-                int miss1b = speller ? ll_speller_is_misspelled(speller, s1b ? s1b : "") : 0;
+                int miss1a = misspelled(lang, s1a ? s1a : "");
+                int miss1b = misspelled(lang, s1b ? s1b : "");
                 if (!miss1a && !miss1b) discard = 1;
                 free(s1a);
                 free(s1b);
@@ -621,8 +674,8 @@ static int mt_discard_run_on_words(ll_speller *speller, const char *word) {
                         s2a[p0l + fk] = '\0';
                     }
                     char *s2b = mt_cps_to_utf8(p1cps + 1, p1len - 1);
-                    int miss2a = speller ? ll_speller_is_misspelled(speller, s2a ? s2a : "") : 0;
-                    int miss2b = speller ? ll_speller_is_misspelled(speller, s2b ? s2b : "") : 0;
+                    int miss2a = misspelled(lang, s2a ? s2a : "");
+                    int miss2b = misspelled(lang, s2b ? s2b : "");
                     discard = (!miss2a && !miss2b) ? 1 : 0;
                     free(s2a);
                     free(s2b);
@@ -645,8 +698,6 @@ static int mt_cmp_weighted(const void *pa, const void *pb) {
     const mt_weighted *a = (const mt_weighted *)pa;
     const mt_weighted *b = (const mt_weighted *)pb;
     if (a->weight != b->weight) return a->weight < b->weight ? -1 : 1;
-    int c = strcmp(a->word, b->word);
-    if (c != 0) return c;
     return a->order < b->order ? -1 : (a->order > b->order ? 1 : 0);
 }
 
@@ -685,8 +736,12 @@ static char *mt_normalize_zs_spaces(const char *s) {
     return out;
 }
 
-int ll_multitoken_get_suggestions_ex(ll_multitoken *mt, ll_speller *speller, const char *original_in,
-                                     int are_tokens_accepted, ll_strvec *out) {
+void ll_multitoken_set_exception(ll_multitoken *mt, int (*is_exception)(const char *original, const char *candidate)) {
+    mt->is_exception = is_exception;
+}
+
+int ll_multitoken_suggest(ll_multitoken *mt, ll_language *lang, int (*misspelled)(ll_language *lang, const char *word),
+                          const char *original_in, int are_tokens_accepted, ll_strvec *out) {
     if (!mt || !original_in || !out) return 0;
     char *original = mt_normalize_zs_spaces(original_in);
     if (!original) return 0;
@@ -697,7 +752,7 @@ int ll_multitoken_get_suggestions_ex(ll_multitoken *mt, ll_speller *speller, con
         free(original);
         return 0;
     }
-    if (mt_discard_run_on_words(speller, word)) {
+    if (mt_discard_run_on_words(lang, misspelled, word)) {
         free(original);
         free(word);
         return 0;
@@ -715,7 +770,7 @@ int ll_multitoken_get_suggestions_ex(ll_multitoken *mt, ll_speller *speller, con
     if (no_spaces) {
         mt_list *cl = (mt_list *)ll_strmap_get(&mt->by_nospace, no_spaces);
         if (cl) {
-            if (mt_stop_searching(cl, original)) {
+            if (mt_stop_searching(mt, cl, original)) {
                 free(no_spaces);
                 free(normalized);
                 free(word);
@@ -740,7 +795,7 @@ int ll_multitoken_get_suggestions_ex(ll_multitoken *mt, ll_speller *speller, con
             int cand_len = mt_cp_len(e->key);
             if (cand_len < min_len || cand_len > max_len) continue;
             mt_list *cl = &e->cands;
-            if (mt_stop_searching(cl, original)) {
+            if (mt_stop_searching(mt, cl, original)) {
                 mt_free_split(word_parts, n_word_parts);
                 goto done_empty;
             }
@@ -796,7 +851,6 @@ done_empty:
     return 0;
 }
 
-int ll_multitoken_get_suggestions(ll_multitoken *mt, ll_speller *speller, const char *original_in,
-                                  ll_strvec *out) {
-    return ll_multitoken_get_suggestions_ex(mt, speller, original_in, 0, out);
+int ll_speller_rejects(ll_language *lang, const char *word) {
+    return lang->speller ? ll_speller_is_misspelled(lang->speller, word) : 0;
 }

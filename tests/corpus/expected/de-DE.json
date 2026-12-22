@@ -1,0 +1,222 @@
+{
+  "language": "de-DE",
+  "corpus": "de-DE.txt",
+  "matches": [
+    {
+      "rule": "DE_SUBJECT_VERB_AGREEMENT",
+      "from": 11,
+      "to": 14,
+      "text": "ist",
+      "suggestions": [
+        "sind"
+      ],
+      "message": "Bitte prüfen, ob hier 'sind' stehen sollte.",
+      "short": ""
+    },
+    {
+      "rule": "RELATIVPRONOMEN_STATT_DASS[1]",
+      "from": 33,
+      "to": 36,
+      "text": "das",
+      "suggestions": [
+        "dass"
+      ],
+      "message": "Meinten Sie dass (Konjunktion)?",
+      "short": ""
+    },
+    {
+      "rule": "ZUFRIEDENGEBEN[1]",
+      "from": 73,
+      "to": 90,
+      "text": "zufrieden gegeben",
+      "suggestions": [
+        "zufriedengegeben"
+      ],
+      "message": "Falls Sie eine Form des Verbs 'zufriedengeben' (=begnügen) meinten, muss das Leerzeichen entfernt werden.",
+      "short": "Bitte prüfen Sie die Getrenntschreibung."
+    },
+    {
+      "rule": "DE_WIEDER_VS_WIDER",
+      "from": 119,
+      "to": 125,
+      "text": "wieder",
+      "suggestions": [
+        "wider"
+      ],
+      "message": "'wider' in 'widerspiegeln' wird mit 'i' statt mit 'ie' geschrieben, z.B. 'Das spiegelt die Situation gut wider.'",
+      "short": "'wider' in 'widerspiegeln' wird mit 'i' geschrieben"
+    },
+    {
+      "rule": "DE_WORD_COHERENCY",
+      "from": 174,
+      "to": 180,
+      "text": "Delfin",
+      "suggestions": [
+        "Delphin"
+      ],
+      "message": "'Delfin' und 'Delphin' sollten nicht gleichzeitig benutzt werden.",
+      "short": ""
+    },
+    {
+      "rule": "DE_AGREEMENT",
+      "from": 182,
+      "to": 195,
+      "text": "Eine Gebäude",
+      "suggestions": [
+        "Ein Gebäude",
+        "Einem Gebäude"
+      ],
+      "message": "Möglicherweise passen das Nomen und die Wörter, die das Nomen beschreiben, grammatisch nicht zusammen.",
+      "short": "Evtl. passen Wörter grammatisch nicht zusammen."
+    },
+    {
+      "rule": "DE_AGREEMENT",
+      "from": 253,
+      "to": 265,
+      "text": "meine Bruder",
+      "suggestions": [
+        "mein Bruder",
+        "meinen Bruder",
+        "meinem Bruder",
+        "meine Brüder"
+      ],
+      "message": "Möglicherweise passen das Nomen und die Wörter, die das Nomen beschreiben, grammatisch nicht zusammen.",
+      "short": "Evtl. passen Wörter grammatisch nicht zusammen."
+    },
+    {
+      "rule": "EMAIL[1]",
+      "from": 271,
+      "to": 276,
+      "text": "Email",
+      "suggestions": [
+        "E-Mail"
+      ],
+      "message": "Meinten Sie E-Mail (elektronische Post) statt 'Email' (Schmelzüberzug)?",
+      "short": "Möglicher Tippfehler"
+    },
+    {
+      "rule": "DE_COMPOUND_COHERENCY",
+      "from": 294,
+      "to": 300,
+      "text": "E-Mail",
+      "suggestions": [
+        "Email"
+      ],
+      "message": "Uneinheitliche Verwendung von Bindestrichen. Der Text enthält sowohl 'E-Mail' als auch 'Email'.",
+      "short": ""
+    },
+    {
+      "rule": "EINHEITEN_METRISCH",
+      "from": 322,
+      "to": 331,
+      "text": "10 Meilen",
+      "suggestions": [
+        "10 Meilen (ca. 16 km)",
+        "10 Meilen (16,09 km)",
+        "10 Meilen (ca. 16 Kilometer)",
+        "10 Meilen (16,09 Kilometer)",
+        "10 Meilen (ca. 16.093 m)",
+        "10 Meilen (16.093,44 m)"
+      ],
+      "message": "Wollen Sie eine Umwandlung ins metrische System automatisch hinzufügen?",
+      "short": "Metrisches Äquivalent hinzufügen?"
+    },
+    {
+      "rule": "GERMAN_WORD_REPEAT_RULE",
+      "from": 347,
+      "to": 354,
+      "text": "ein ein",
+      "suggestions": [
+        "ein"
+      ],
+      "message": "Möglicher Tippfehler: ein Wort wird wiederholt",
+      "short": "Wortwiederholung"
+    },
+    {
+      "rule": "GERMAN_WORD_REPEAT_BEGINNING_RULE",
+      "from": 361,
+      "to": 364,
+      "text": "Das",
+      "suggestions": [],
+      "message": "Drei aufeinanderfolgende Sätze beginnen mit dem gleichen Wort. Evtl. können Sie den Satz umformulieren, zum Beispiel, indem Sie ein Synonym nutzen.",
+      "short": "Drei aufeinanderfolgende Sätze beginnen mit dem gleichen Wort."
+    },
+    {
+      "rule": "SAGT_RUFT[1]",
+      "from": 391,
+      "to": 402,
+      "text": "steht parkt",
+      "suggestions": [
+        "steht, parkt",
+        "steht",
+        "parkt"
+      ],
+      "message": "Möglicherweise ist hier ein Wort zu viel oder es fehlt ein Komma.",
+      "short": "Möglicherweise ist hier ein Wort zu viel oder es fehlt ein Komma"
+    },
+    {
+      "rule": "COMMA_PARENTHESIS_WHITESPACE",
+      "from": 479,
+      "to": 481,
+      "text": " ,",
+      "suggestions": [
+        ","
+      ],
+      "message": "Nur hinter einem Komma steht ein Leerzeichen, aber nicht davor.",
+      "short": ""
+    },
+    {
+      "rule": "UPPERCASE_SENTENCE_START",
+      "from": 515,
+      "to": 519,
+      "text": "hier",
+      "suggestions": [
+        "Hier"
+      ],
+      "message": "Dieser Satz fängt nicht mit einem großgeschriebenen Wort an.",
+      "short": "Groß-/Kleinschreibung"
+    },
+    {
+      "rule": "UNPAIRED_BRACKETS",
+      "from": 689,
+      "to": 690,
+      "text": "(",
+      "suggestions": [],
+      "message": "Zeichen ohne sein Gegenstück: ')' scheint zu fehlen",
+      "short": ""
+    },
+    {
+      "rule": "GERMAN_WORD_REPEAT_BEGINNING_RULE",
+      "from": 759,
+      "to": 762,
+      "text": "Ich",
+      "suggestions": [],
+      "message": "Drei aufeinanderfolgende Sätze beginnen mit dem gleichen Wort. Evtl. können Sie den Satz umformulieren, zum Beispiel, indem Sie ein Synonym nutzen.",
+      "short": "Drei aufeinanderfolgende Sätze beginnen mit dem gleichen Wort."
+    },
+    {
+      "rule": "DE_DOUBLE_PUNCTUATION",
+      "from": 839,
+      "to": 841,
+      "text": "..",
+      "suggestions": [
+        ".",
+        "…"
+      ],
+      "message": "Zwei aufeinander folgende Punkte. Auch wenn ein Satz mit einer Abkürzung endet, endet er nur mit einem Punkt (§103 Regelwerk).",
+      "short": "Zwei aufeinanderfolgende Punkte"
+    },
+    {
+      "rule": "DE_DATE_WEEKDAY[2]",
+      "from": 865,
+      "to": 878,
+      "text": "Montag, dem 7",
+      "suggestions": [
+        "Dienstag, dem 7",
+        "Montag, dem 6"
+      ],
+      "message": "Das Datum 7. Oktober 2014 fällt nicht auf einen Montag, sondern auf einen Dienstag.",
+      "short": ""
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "language": "de-CH",
+  "corpus": "de-CH.txt",
+  "matches": [
+    {
+      "rule": "DE_SUBJECT_VERB_AGREEMENT",
+      "from": 13,
+      "to": 16,
+      "text": "ist",
+      "suggestions": [
+        "sind"
+      ],
+      "message": "Bitte prüfen, ob hier 'sind' stehen sollte.",
+      "short": ""
+    },
+    {
+      "rule": "DE_AGREEMENT",
+      "from": 43,
+      "to": 55,
+      "text": "Das Strassen",
+      "suggestions": [
+        "Die Strassen",
+        "Den Strassen",
+        "Der Strassen",
+        "Die Strasse",
+        "Der Strasse"
+      ],
+      "message": "Möglicherweise passen das Nomen und die Wörter, die das Nomen beschreiben, grammatisch nicht zusammen.",
+      "short": "Evtl. passen Wörter grammatisch nicht zusammen."
+    },
+    {
+      "rule": "DE_AGREEMENT",
+      "from": 105,
+      "to": 117,
+      "text": "meine Bruder",
+      "suggestions": [
+        "mein Bruder",
+        "meinen Bruder",
+        "meinem Bruder",
+        "meine Brüder"
+      ],
+      "message": "Möglicherweise passen das Nomen und die Wörter, die das Nomen beschreiben, grammatisch nicht zusammen.",
+      "short": "Evtl. passen Wörter grammatisch nicht zusammen."
+    },
+    {
+      "rule": "GERMAN_WORD_REPEAT_RULE",
+      "from": 166,
+      "to": 173,
+      "text": "ein ein",
+      "suggestions": [
+        "ein"
+      ],
+      "message": "Möglicher Tippfehler: ein Wort wird wiederholt",
+      "short": "Wortwiederholung"
+    }
+  ]
+}

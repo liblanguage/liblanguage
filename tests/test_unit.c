@@ -760,6 +760,70 @@ static void test_breton_pack(void) {
     ll_result_free(res);
 }
 
+/* Expected matches (and one suggestion) from LanguageTool's German JUnit tests. */
+static void test_german_pack(void) {
+    static const struct {
+        const char *lang, *rule, *text;
+        size_t n;
+        const char *suggestion;
+    } cases[] = {
+        {"de-DE", "DE_AGREEMENT", "Es sind die Haus.", 1, "das Haus"},
+        {"de-DE", "DE_AGREEMENT", "Das Haus meines Vaters.", 0, NULL},
+        {"de-DE", "DE_AGREEMENT", "Eine Gebäude in der Innenstadt.", 1, "Ein Gebäude"},
+        {"de-CH", "DE_AGREEMENT", "Das Strassen ist nass.", 1, "Die Strasse"},
+        {"de-DE", "DE_CASE", "Das laufen fällt mir leicht.", 1, "Laufen"},
+        {"de-DE", "DE_CASE", "Das Laufen fällt mir leicht.", 0, NULL},
+        {"de-DE", "DE_VERBAGREEMENT", "Du bist in dem Moment angekommen, als ich gegangen bin.", 0, NULL},
+        {"de-DE", "DE_VERBAGREEMENT", "Ich bist gestern da.", 1, "Ich bin"},
+        {"de-DE", "DE_SUBJECT_VERB_AGREEMENT", "Die Katzen ist schön.", 1, "sind"},
+        {"de-DE", "DE_SUBJECT_VERB_AGREEMENT", "Die Katzen sind schön.", 0, NULL},
+        {"de-DE", "COMMA_BEHIND_RELATIVE_CLAUSE",
+         "Das Auto, das am Straßenrand steht parkt im Halteverbot.", 1, NULL},
+        {"de-DE", "COMMA_IN_FRONT_RELATIVE_CLAUSE",
+         "Das Auto das am Straßenrand steht, parkt im Halteverbot.", 1, NULL},
+        {"de-DE", "OLD_SPELLING_RULE", "Ich glaube daß es regnet.", 1, "dass"},
+        {"de-DE", "DE_WIEDER_VS_WIDER", "Das spiegelt die Situation wieder.", 1, "wider"},
+        {"de-DE", "DE_WORD_COHERENCY", "Ein Delphin. Noch ein Delfin.", 1, "Delphin"},
+        {"de-DE", "DE_COMPOUND_COHERENCY", "Der Jugendfoto. Das Jugend-Foto.", 1, "Jugendfoto"},
+        {"de-DE", "GERMAN_WORD_REPEAT_RULE", "Das ist ein ein Test.", 1, "ein"},
+        {"de-DE", "EINHEITEN_METRISCH", "Das sind 10 Meilen.", 1, "10 Meilen (ca. 16 km)"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ll_result *res = check_rules_lang(cases[i].lang, cases[i].text, cases[i].rule);
+        CHECK(res && ll_result_count(res) == cases[i].n &&
+              (!cases[i].suggestion || result_has_suggestion(res, "", cases[i].suggestion)),
+              cases[i].text);
+        ll_result_free(res);
+    }
+
+    /* A long part after a colon is reported from the start of the sentence. */
+    char words[41 * 5 + 1] = "", text[300];
+    for (int i = 0; i < 41; i++) strcat(words, " eins");
+    size_t from = 1, to = 0;
+    snprintf(text, sizeof(text), "Ich zähle:%s.", words);
+    CHECK(rule_matches("de-DE", text, "TOO_LONG_SENTENCE_DE", &from, &to) == 1 && from == 0 &&
+          to == strlen(text), "long sentence after a colon");
+    /* The first word after a line break counts. */
+    snprintf(text, sizeof(text), "Ich zähle\n%s.", words + 1);
+    CHECK(rule_matches("de-DE", text, "TOO_LONG_SENTENCE_DE", &from, &to) == 1 && from == 0,
+          "long sentence after a line break");
+
+    /* The speller needs libhunspell. */
+    ll_language *de = NULL;
+    for (size_t i = 0; i < g_engine->n_langs; i++)
+        if (strcmp(g_engine->langs[i].code, "de-DE") == 0) de = &g_engine->langs[i];
+    CHECK(de != NULL, "German loaded");
+    if (!de || !de->hunspell) return;
+    CHECK(rule_matches("de-DE", "Das ist die Donaudampfschifffahrt.", "GERMAN_SPELLER_RULE", NULL, NULL) == 0,
+          "de compound accepted");
+    ll_result *res = check_rules_lang("de-DE", "Der Schiffahrtskapitän.", "GERMAN_SPELLER_RULE");
+    CHECK(res && ll_result_count(res) == 1 && result_has_suggestion(res, "", "Schifffahrtskapitän"),
+          "de speller suggestion");
+    ll_result_free(res);
+    CHECK(rule_matches("de-DE", "Die Strasse.", "GERMAN_SPELLER_RULE", NULL, NULL) == 1, "de-DE Strasse");
+    CHECK(rule_matches("de-CH", "Die Strasse.", "SWISS_GERMAN_SPELLER_RULE", NULL, NULL) == 0, "de-CH Strasse");
+}
+
 /* Truncated or damaged CFSA v1 dictionaries must never read out of bounds. */
 static void test_portuguese_pack(void) {
     ll_language *pt = NULL;
@@ -2028,7 +2092,7 @@ static void test_api_v2(void) {
           "strict UTF-8 validator");
 
     /* Supported and loaded language introspection. */
-    CHECK(ll_supported_language_count() == 21, "supported language count");
+    CHECK(ll_supported_language_count() == 25, "supported language count");
     int saw_en = 0, saw_es = 0, saw_gl = 0, saw_it = 0, saw_da = 0, saw_sk = 0, saw_ro = 0,
         saw_fr = 0;
     int saw_variants = 0;
@@ -2064,7 +2128,7 @@ static void test_api_v2(void) {
           "supported language index bounds");
 
     size_t nlangs = 0;
-    CHECK(ll_engine_language_count(g_engine, &nlangs) == LL_OK && nlangs == 13,
+    CHECK(ll_engine_language_count(g_engine, &nlangs) == LL_OK && nlangs == 15,
           "engine language count");
     int found_es = 0;
     for (size_t i = 0; i < nlangs; i++) {
@@ -4107,7 +4171,9 @@ int main(void) {
     CHECK(ll_engine_load_language(g_engine, "pt-BR", NULL) == 0, "load_language pt-BR");
     CHECK(ll_engine_load_language(g_engine, "pt-PT", NULL) == 0, "load_language pt-PT");
     CHECK(ll_engine_load_language(g_engine, "pt-MZ", NULL) == 0, "load_language pt-MZ");
-    if (g_engine->n_langs < 13) return 1;
+    CHECK(ll_engine_load_language(g_engine, "de-DE", NULL) == 0, "load_language de-DE");
+    CHECK(ll_engine_load_language(g_engine, "de-CH", NULL) == 0, "load_language de-CH");
+    if (g_engine->n_langs < 15) return 1;
     g_lang = &g_engine->langs[0];
     g_gl = &g_engine->langs[1];
     g_it = &g_engine->langs[2];
@@ -4135,6 +4201,7 @@ int main(void) {
     test_asturian_pack();
     test_breton_pack();
     test_portuguese_pack();
+    test_german_pack();
     test_cfsa_corruption();
     test_spanish_spelling();
     test_english_spelling();

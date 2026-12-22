@@ -1,3 +1,4 @@
+#include "core/filter_util.h"
 #include "core/internal.h"
 #include "core/utf8.h"
 
@@ -532,7 +533,7 @@ static int filter_multitoken_speller(const ll_token *tokens, int n_tokens, const
         return 0;
     }
     ll_strvec repl = {0};
-    ll_multitoken_get_suggestions_ex(lang->multitoken, lang->speller, underlined, 0, &repl);
+    ll_multitoken_suggest(lang->multitoken, lang, ll_speller_rejects, underlined, 0, &repl);
     if (repl.n == 0) {
         free(underlined);
         return 0;
@@ -1273,55 +1274,6 @@ static void fr_spelling_suggestions_for_word(ll_language *lang, const char *atr_
 }
 
 /* Damerau edit distance comparator (StringComparator) */
-static uint32_t *fr_filter_cps_from_utf8(const char *s, int *out_len) {
-    size_t len = strlen(s);
-    uint32_t *cps = (uint32_t *)malloc((len + 1) * sizeof(uint32_t));
-    if (!cps) return NULL;
-    size_t i = 0;
-    int n = 0;
-    while (i < len) {
-        uint32_t cp;
-        size_t k = ll_utf8_decode(s + i, &cp);
-        if (k == 0) break;
-        cps[n++] = cp;
-        i += k;
-    }
-    *out_len = n;
-    return cps;
-}
-
-static int fr_damerau_compare(const char *base, const char *s2, int max_dist) {
-    if (!base) base = "";
-    if (!s2) s2 = "";
-    int n1 = 0, n2 = 0;
-    uint32_t *a = fr_filter_cps_from_utf8(base, &n1);
-    uint32_t *b = fr_filter_cps_from_utf8(s2, &n2);
-    if (!a || !b) { free(a); free(b); return -1; }
-    int cols = n2 + 1;
-    int *d = (int *)calloc((size_t)(n1 + 1) * (size_t)cols, sizeof(int));
-    if (!d) { free(a); free(b); return -1; }
-    for (int i = 0; i <= n1; i++) d[i * cols] = i;
-    for (int j = 0; j <= n2; j++) d[j] = j;
-    for (int i = 1; i <= n1; i++) {
-        for (int j = 1; j <= n2; j++) {
-            int cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
-            int v = d[(i - 1) * cols + j] + 1;
-            int v2 = d[i * cols + j - 1] + 1;
-            if (v2 < v) v = v2;
-            v2 = d[(i - 1) * cols + j - 1] + cost;
-            if (v2 < v) v = v2;
-            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
-                v2 = d[(i - 2) * cols + j - 2] + 1;
-                if (v2 < v) v = v2;
-            }
-            d[i * cols + j] = v;
-        }
-    }
-    int res = d[n1 * cols + n2];
-    free(d); free(a); free(b);
-    if (max_dist >= 0 && res > max_dist) return -1;
-    return res;
-}
 typedef struct {
     const char *s;
     int dist;
@@ -1563,7 +1515,7 @@ static int filter_find_suggestions(const ll_token *tokens, int n_tokens, const c
                                                                sizeof(fr_sp_sort_item));
             if (items) {
                 for (size_t i = 0; i < replacements2.n; i++) {
-                    int d = fr_damerau_compare(atr_word, replacements2.items[i], 4);
+                    int d = ll_filter_damerau(atr_word, replacements2.items[i], 4);
                     if (d < 0) d = 8;
                     items[i].s = replacements2.items[i];
                     items[i].idx = (int)i;

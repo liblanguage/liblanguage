@@ -570,7 +570,7 @@ static int asr1_match_generic(ll_language *lang, ll_rule *rule, ll_token *tokens
                     char *tmp = (char *)malloc(rl);
                     if (tmp) {
                         snprintf(tmp, rl, "%s_%s", rule->id, original);
-                        rid = ll_native_to_id(tmp);
+                        rid = ll_native_to_id(lang, tmp);
                         free(tmp);
                     }
                 }
@@ -816,7 +816,7 @@ static int asr1_match_verbs(ll_language *lang, ll_rule *rule, ll_token *tokens, 
                 char *tmp = (char *)malloc(rl);
                 if (tmp) {
                     snprintf(tmp, rl, "%s_%s", rule->id, infinitive);
-                    rid = ll_native_to_id(tmp);
+                    rid = ll_native_to_id(lang, tmp);
                     free(tmp);
                 }
             }
@@ -878,7 +878,7 @@ static int token_ws_before(const ll_token *tokens, size_t i) {
     return 0;
 }
 
-static int asr2_create_match(replace_data *d, ll_rule *rule, ll_rule_match_vec *out,
+static int asr2_create_match(const ll_language *lang, replace_data *d, ll_rule *rule, ll_rule_match_vec *out,
                              const sr2_entry *e, size_t start_index, size_t end_index,
                              const char *original_str, const ll_token *tokens, size_t nt,
                              size_t sent_start) {
@@ -998,7 +998,7 @@ static int asr2_create_match(replace_data *d, ll_rule *rule, ll_rule_match_vec *
         char *tmp = (char *)malloc(rl);
         if (tmp) {
             snprintf(tmp, rl, "%s_%s", rule->id, original_str);
-            rid = ll_native_to_id(tmp);
+            rid = ll_native_to_id(lang, tmp);
             free(tmp);
         }
     }
@@ -1108,7 +1108,7 @@ static int asr2_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
                     }
                     sr2_entry *e = (sr2_entry *)ll_strmap_get(&d->full_space, key_str);
                     free(key_str);
-                    if (asr2_create_match(d, rule, out, e, start, end, original_str, tokens,
+                    if (asr2_create_match(lang, d, rule, out, e, start, end, original_str, tokens,
                                           n_tokens, sent_start) != 0) {
                         free(key_builder);
                         free(tok_key);
@@ -1156,7 +1156,7 @@ static int asr2_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
                 }
                 sr2_entry *e = (sr2_entry *)ll_strmap_get(&d->full_nospace, key_str);
                 free(key_str);
-                if (asr2_create_match(d, rule, out, e, start, end, key_builder, tokens,
+                if (asr2_create_match(lang, d, rule, out, e, start, end, key_builder, tokens,
                                       n_tokens, sent_start) != 0) {
                     free(key_builder);
                     free(tok_key);
@@ -1401,6 +1401,14 @@ int ll_replace_native_rules_init(ll_language *lang, const char *lang_code,
     if (!lang || !lang_code || !data_dir) return 0;
     if (ll_is_portuguese_code(lang_code))
         return init_portuguese(lang, lang_code, data_dir, err, errsz);
+    if (ll_is_german_code(lang_code)) {
+        static const char *const files[] = {"replace.txt", "replace_custom.txt"};
+        static const char *const name = "Prüft auf bestimmte falsche Wörter/Phrasen: $match";
+        return add_asr2(lang, data_dir, "DE_SIMPLE_REPLACE", name, "MISC", "Sonstiges",
+                        "uncategorized", NULL, 0, 0, name, "Falsches Wort",
+                        "Meinten Sie vielleicht $suggestions?", ", ", 0, 1, 1, files, 2, err,
+                        errsz);
+    }
     int is_es = strcmp(lang_code, "es") == 0;
     int is_gl = strcmp(lang_code, "gl") == 0;
     int is_ro = strcmp(lang_code, "ro") == 0;

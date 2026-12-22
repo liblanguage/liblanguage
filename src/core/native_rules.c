@@ -1,4 +1,5 @@
 #include "core/internal.h"
+#include "core/filter_util.h"
 #include "core/utf8.h"
 
 #include <ctype.h>
@@ -39,6 +40,8 @@ typedef struct {
     const char *upper_url;
     const char *sent_ws_msg;  /* NULL when the rule is not enabled */
     const char *sent_ws_desc;
+    const char *sent_ws_number_msg; /* after a sentence that ends with a number */
+    const char *comma_url;
     int comma_quotes_off; /* French constructs CommaWhitespaceRule with false */
 } generic_msgs;
 
@@ -342,6 +345,42 @@ static const generic_msgs MSGS_PT_PT = {
     .sent_ws_desc = "Falta um espaço entre as frases",
 };
 
+static const generic_msgs MSGS_DE = {
+    .comma_desc = "Leerzeichen vor/hinter Kommas und Klammern",
+    .comma_space_before = "Nur hinter einem Komma steht ein Leerzeichen, aber nicht davor.",
+    .comma_missing_space = "Hinter einem Komma sollte ein Leerzeichen stehen.",
+    .comma_after_open = "Hinter einer öffnenden Klammer wird kein Leerzeichen eingefügt.",
+    .comma_before_close = "Vor einer schließenden Klammer wird kein Leerzeichen eingefügt.",
+    .comma_before_dot = "Vor dem Punkt sollte kein Leerzeichen stehen.",
+    .comma_quotes =
+        "Ein Leerzeichen sollte nicht auf beiden Seiten eines Anführungszeichens stehen.",
+    .comma_url = "https://languagetool.org/insights/de/beitrag/grammatik-leerzeichen/"
+                 "#fehler-1-leerzeichen-vor-und-nach-satzzeichen",
+    .punct_para_desc = "Kein Satzzeichen am Ende des Absatzes",
+    .punct_para_msg = "Bitte ein Satzzeichen am Ende des Absatzes einfügen.",
+    .punct_cat = "Zeichensetzung",
+    .dp_desc = "Zwei aufeinanderfolgende Kommas oder Punkte",
+    .dp_dot = "Zwei aufeinander folgende Punkte. Auch wenn ein Satz mit einer Abkürzung endet, "
+              "endet er nur mit einem Punkt (§103 Regelwerk).",
+    .dp_dot_short = "Zwei aufeinanderfolgende Punkte",
+    .dp_comma = "Zwei aufeinanderfolgende Kommas",
+    .dp_comma_short = "Zwei aufeinanderfolgende Kommas",
+    .dp_url = "https://dict.leo.org/grammatik/deutsch/Rechtschreibung/Amtlich/Interpunktion/"
+              "pgf101-105.html#grammarpgf103",
+    .typography_cat = "Typografie",
+    .ws_msg = "Möglicher Tippfehler: mehr als ein Leerzeichen hintereinander",
+    .ws_desc = "Wiederholung von Leerzeichen",
+    .casing_cat = "Groß-/Kleinschreibung",
+    .upper_msg = "Dieser Satz fängt nicht mit einem großgeschriebenen Wort an.",
+    .upper_short = "Groß-/Kleinschreibung",
+    .upper_desc = "Großschreibung am Satzanfang",
+    .upper_url = "https://languagetool.org/insights/de/beitrag/gross-klein-schreibung-"
+                 "rechtschreibung/#1-satzanf%C3%A4nge-schreiben-wir-gro%C3%9F",
+    .sent_ws_msg = "Fügen Sie zwischen Sätzen ein Leerzeichen ein.",
+    .sent_ws_number_msg = "Fügen Sie nach Ordnungszahlen (1., 2. usw.) ein Leerzeichen ein.",
+    .sent_ws_desc = "Fehlendes Leerzeichen zwischen Sätzen oder nach Ordnungszahlen",
+};
+
 static const generic_msgs *msgs_for_code(const char *code) {
     if (!code) return NULL;
     if (strcmp(code, "es") == 0) return &MSGS_ES;
@@ -353,6 +392,7 @@ static const generic_msgs *msgs_for_code(const char *code) {
     if (strcmp(code, "fr") == 0) return &MSGS_FR;
     if (strcmp(code, "ast") == 0) return &MSGS_AST;
     if (strcmp(code, "br") == 0) return &MSGS_BR;
+    if (ll_is_german_code(code)) return &MSGS_DE;
     if (strcmp(code, "pt-BR") == 0) return &MSGS_PT_BR;
     if (ll_is_portuguese_code(code)) return &MSGS_PT_PT;
     if (strncmp(code, "en", 2) == 0 && (code[2] == '\0' || code[2] == '-')) return &MSGS_EN;
@@ -417,6 +457,24 @@ int ll_native_push_match(ll_rule_match_vec *out, ll_rule *rule, size_t from, siz
         return -1;
     }
     out->n++;
+    return 0;
+}
+
+void ll_native_truncate(ll_rule_match_vec *v, size_t n) {
+    for (size_t i = n; i < v->n; i++) ll_rule_match_free_one(&v->items[i]);
+    if (v->n > n) v->n = n;
+}
+
+int ll_native_move_match(ll_rule_match_vec *out, ll_rule_match *m) {
+    if (out->n == out->cap) {
+        size_t nc = out->cap ? out->cap * 2 : 4;
+        ll_rule_match *ni = (ll_rule_match *)realloc(out->items, nc * sizeof(ll_rule_match));
+        if (!ni) return -1;
+        out->items = ni;
+        out->cap = nc;
+    }
+    out->items[out->n++] = *m;
+    memset(m, 0, sizeof(*m));
     return 0;
 }
 
@@ -972,6 +1030,21 @@ static int sentence_ends_with_whitespace(const char *text, const ll_sentence *s)
     return is_ws_cp(last_cp) || is_nonbreaking_ws(last_cp);
 }
 
+/* "Am 1.": a number right before the last token. */
+static int sentence_ends_with_number(const ll_sentence *s) {
+    size_t n = s->n_tokens;
+    if (n < 3 || s->tokens[n - 2].end != s->tokens[n - 1].start) return 0;
+    const char *p = s->tokens[n - 2].text;
+    if (!p || !*p) return 0;
+    while (*p) {
+        uint32_t cp = 0;
+        size_t k = ll_utf8_decode(p, &cp);
+        if (k == 0 || !ll_utf8_is_digit(cp)) return 0;
+        p += k;
+    }
+    return 1;
+}
+
 static int sentence_whitespace_match(ll_language *lang, ll_rule *rule, const char *text,
                                      ll_sentence *sentences, size_t n_sentences,
                                      ll_rule_match_vec *out) {
@@ -979,6 +1052,7 @@ static int sentence_whitespace_match(ll_language *lang, ll_rule *rule, const cha
     if (!m || !m->sent_ws_msg || !sentences) return 0;
     int first = 1;
     int no_space = 0;
+    int after_number = 0;
     for (size_t si = 0; si < n_sentences; si++) {
         ll_sentence *s = &sentences[si];
         if (first) {
@@ -991,12 +1065,14 @@ static int sentence_whitespace_match(ll_language *lang, ll_rule *rule, const cha
             if (sug) {
                 snprintf(sug, sl, " %s", ttext);
                 const char *sugs[1] = {sug};
-                int rc = ll_native_push_match(out, rule, tok->start, tok->end, m->sent_ws_msg, "", sugs, 1);
+                const char *msg = after_number ? m->sent_ws_number_msg : m->sent_ws_msg;
+                int rc = ll_native_push_match(out, rule, tok->start, tok->end, msg, "", sugs, 1);
                 free(sug);
                 if (rc != 0) return -1;
             }
         }
         no_space = sentence_ends_with_whitespace(text, s);
+        after_number = m->sent_ws_number_msg && sentence_ends_with_number(s);
     }
     return 0;
 }
@@ -1199,6 +1275,16 @@ static int build_sentence_ctoks(const ll_sentence *s, const char *text, ctok_vec
     return 0;
 }
 
+/* GermanCommaWhitespaceRule: [a-z]{2,10}-Domains? */
+static int ctok_is_german_domain_word(const ctok *t) {
+    size_t n = 0;
+    while (n < t->len && t->s[n] >= 'a' && t->s[n] <= 'z') n++;
+    if (n < 2 || n > 10) return 0;
+    size_t rest = t->len - n;
+    return (rest == 7 && memcmp(t->s + n, "-Domain", 7) == 0) ||
+           (rest == 8 && memcmp(t->s + n, "-Domains", 8) == 0);
+}
+
 static int comma_whitespace_text_match(ll_language *lang, ll_rule *rule, const char *text,
                                        ll_sentence *sentences, size_t n_sentences,
                                        ll_rule_match_vec *out) {
@@ -1280,6 +1366,15 @@ static int comma_whitespace_text_match(ll_language *lang, ll_rule *rule, const c
                     }
                 }
             }
+            /* "- [ ]" syntax, e.g. on GitHub */
+            if (msg && ((msg == m->comma_after_open && ctok_eq(prev, "[") && ctok_eq(tok, " ") &&
+                         i + 1 < toks.n && ctok_eq(&toks.items[i + 1], "]")) ||
+                        (msg == m->comma_before_close && ctok_eq(tok, "]") && ctok_eq(prev, " ") &&
+                         ctok_eq(prev_prev, "["))))
+                msg = NULL;
+            if (msg && m == &MSGS_DE && ctok_eq(tok, ".") && i + 2 < toks.n &&
+                ctok_is_german_domain_word(&toks.items[i + 1]))
+                msg = NULL;
             if (msg && !tok->immunized) {
                 size_t from = prev ? prev->start : tok->start;
                 if (two && i >= 2) from = toks.items[i - 2].start;
@@ -1487,7 +1582,7 @@ void *ll_native_rule_data(ll_language *lang, ll_rule *rule) {
 
 /* StringTools.toId: uppercase, trim, spaces -> '_', apostrophes -> "_Q_",
  * characters outside [A-Z\u00c0-\u00d6\u00d8-\u00de] -> '_'. */
-char *ll_native_to_id(const char *input) {
+static char *to_id(const char *input) {
     if (!input) return strdup("");
     char *upper = ll_utf8_toupper(input);
     if (!upper) return NULL;
@@ -1521,6 +1616,21 @@ char *ll_native_to_id(const char *input) {
     out[o] = '\0';
     free(upper);
     return out;
+}
+
+char *ll_native_to_id(const ll_language *lang, const char *input) {
+    if (!input || !lang || !ll_is_german_code(lang->code)) return to_id(input);
+    static const char *const umlauts[] = {"ä", "ae", "ö", "oe", "ü", "ue",
+                                          "Ä", "AE", "Ö", "OE", "Ü", "UE", "ß", "ss"};
+    char *s = strdup(input);
+    for (size_t i = 0; s && i < sizeof(umlauts) / sizeof(umlauts[0]); i += 2) {
+        char *t = ll_str_replace_all(s, umlauts[i], umlauts[i + 1]);
+        free(s);
+        s = t;
+    }
+    char *id = s ? to_id(s) : NULL;
+    free(s);
+    return id;
 }
 
 int ll_native_add_rule(ll_language *lang, const char *id, const char *name,
@@ -1574,11 +1684,12 @@ int ll_generic_native_rules_init(ll_language *lang, const char *lang_code, char 
     if (!lang) return 0;
     const generic_msgs *m = msgs_for_code(lang_code);
     if (!m) return 0;
+    int de = m == &MSGS_DE;
     if (add_rule(lang, m, "COMMA_PARENTHESIS_WHITESPACE", m->comma_desc, "TYPOGRAPHY",
-                 m->typography_cat, "whitespace", NULL, 0, NULL, comma_whitespace_text_match, err,
+                 m->typography_cat, "whitespace", m->comma_url, 0, NULL, comma_whitespace_text_match, err,
                  errsz) != 0)
         return -1;
-    if (add_rule(lang, m, "DOUBLE_PUNCTUATION", m->dp_desc, "PUNCTUATION", m->punct_cat,
+    if (add_rule(lang, m, de ? "DE_DOUBLE_PUNCTUATION" : "DOUBLE_PUNCTUATION", m->dp_desc, "PUNCTUATION", m->punct_cat,
                  "typographical", m->dp_url, 0, double_punct_match, NULL, err, errsz) != 0)
         return -1;
     if (add_rule(lang, m, "UPPERCASE_SENTENCE_START", m->upper_desc, "CASING", m->casing_cat,
@@ -1589,8 +1700,9 @@ int ll_generic_native_rules_init(ll_language *lang, const char *lang_code, char 
                  "whitespace", NULL, 0, NULL, whitespace_rule_match, err, errsz) != 0)
         return -1;
     if (m->sent_ws_msg) {
-        if (add_rule(lang, m, "SENTENCE_WHITESPACE", m->sent_ws_desc, "TYPOGRAPHY",
-                     m->typography_cat, "whitespace", NULL, 0, NULL, sentence_whitespace_match,
+        if (add_rule(lang, m, de ? "DE_SENTENCE_WHITESPACE" : "SENTENCE_WHITESPACE",
+                     m->sent_ws_desc, de ? "MISC" : "TYPOGRAPHY",
+                     de ? "Sonstiges" : m->typography_cat, "whitespace", m->comma_url, 0, NULL, sentence_whitespace_match,
                      err, errsz) != 0)
             return -1;
     }

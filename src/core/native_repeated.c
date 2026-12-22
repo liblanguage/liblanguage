@@ -17,6 +17,7 @@ typedef struct {
 typedef struct {
     int spanish;
     int french;
+    int german;
     const char *rule_id;
     const char *message;
     const char *short_message;
@@ -342,6 +343,7 @@ static int rep_is_exception(const repeated_data *d, const ll_token *tok, int sen
     if (d->spanish)
         return rep_tok_has_pos_prefix(tok, "NP") || rep_tok_has_pos(tok, "_english_ignore_");
     if (d->french) return rep_tok_has_pos_prefix(tok, "Z");
+    if (d->german) return rep_tok_has_pos_prefix(tok, "EIG:");
     return rep_tok_has_pos_prefix(tok, "NNP");
 }
 
@@ -575,7 +577,7 @@ static int repeated_text_match(ll_language *lang, ll_rule *rule, const char *tex
             rc = -1;
             break;
         }
-        repeated_immunize(d->spanish, tokens, nt, immunized);
+        if (!d->german) repeated_immunize(d->spanish, tokens, nt, immunized);
         for (size_t ti = 0; ti < nt && rc == 0; ti++) {
             ll_token *tok = &tokens[ti];
             if (tok->immunized || immunized[ti]) continue;
@@ -613,7 +615,10 @@ static int repeated_text_match(ll_language *lang, ll_rule *rule, const char *tex
                                    : d->french ? adjust_postag_fr(pos ? pos : "")
                                                : strdup(pos ? pos : "");
                         ll_strvec forms = {0};
-                        synth_regex_add(lang, repl_lemma, pat, d->spanish, &forms);
+                        if (d->german)
+                            ll_synth_forms(&lang->synth, repl_lemma, pat, 1, &forms);
+                        else
+                            synth_regex_add(lang, repl_lemma, pat, d->spanish, &forms);
                         free(pat);
                         if (forms.n == 0) ll_strvec_push(&forms, repl_lemma);
                         for (size_t fi = 0; fi < forms.n; fi++) {
@@ -640,7 +645,7 @@ static int repeated_text_match(ll_language *lang, ll_rule *rule, const char *tex
                         char *tmp = (char *)malloc(rl);
                         if (tmp) {
                             snprintf(tmp, rl, "%s_%s", d->rule_id, lemma);
-                            rid = ll_native_to_id(tmp);
+                            rid = ll_native_to_id(lang, tmp);
                             free(tmp);
                         }
                     }
@@ -688,6 +693,7 @@ static int add_repeated(ll_language *lang, const char *lang_code, const char *da
     if (!d) return -1;
     d->spanish = spanish;
     d->french = french;
+    d->german = ll_is_german_code(lang_code);
     d->rule_id = id;
     d->message = message;
     d->short_message = short_msg;
@@ -700,13 +706,19 @@ static int add_repeated(ll_language *lang, const char *lang_code, const char *da
     if (ll_native_add_rule(lang, id, name, cat_id, cat_name, "style", NULL, 0, picky, NULL,
                            repeated_text_match, d, repeated_data_free, err, errsz) != 0)
         return -1;
-    (void)lang_code;
     return 0;
 }
 
 int ll_repeated_native_rules_init(ll_language *lang, const char *lang_code, const char *data_dir,
                                   char *err, size_t errsz) {
     if (!lang || !lang_code || !data_dir) return 0;
+    if (ll_is_german_code(lang_code)) {
+        return add_repeated(
+            lang, lang_code, data_dir, "DE_REPEATEDWORDS", "Synonyme für wiederholte Wörter.",
+            "REPETITIONS_STYLE", "Wiederholungen (Stil)", "synonyms.txt", 0, 0, 0,
+            "Dieses Wort kommt in einem nahe gelegenen vorherigen Satz bereits vor. Verwenden Sie ein Synonym, um Ihren Text abwechslungsreicher zu gestalten, außer die Wiederholung ist beabsichtigt.",
+            "Stil: Wortwiederholung", err, errsz);
+    }
     if (strcmp(lang_code, "es") == 0) {
         return add_repeated(
             lang, lang_code, data_dir, "ES_REPEATEDWORDS", "Sinónimos para palabras repetidas.",

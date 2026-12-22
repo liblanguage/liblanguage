@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Readability (English, Portuguese), overused-word (English) and filler-word
- * (Portuguese) style rules. */
+/* Readability (English, Portuguese, German), overused-word (English, German) and
+ * filler-word (Portuguese) style rules. */
 
 static int style_tok_is_sent_start(const ll_token *t) {
     if (!t) return 0;
@@ -16,7 +16,7 @@ static int style_tok_is_sent_start(const ll_token *t) {
     return 0;
 }
 
-static int style_str_is_nonword(const char *s) {
+int ll_native_is_nonword(const char *s) {
     if (!s || !*s) return 0;
     uint32_t cp = 0;
     size_t k = ll_utf8_decode(s, &cp);
@@ -60,8 +60,7 @@ static const char *style_lemma_for_prefix(const ll_token *t, const char *prefix)
     return NULL;
 }
 
-static int style_is_paragraph_end(const char *text, ll_sentence *sentences, size_t n,
-                                  size_t idx) {
+int ll_native_is_paragraph_end(const char *text, ll_sentence *sentences, size_t n, size_t idx) {
     if (idx >= n - 1) return 1;
     const ll_sentence *s = &sentences[idx];
     const char *sufs[3] = {"\n\n", "\n\r\n\r", "\r\n\r\n"};
@@ -80,7 +79,7 @@ static int style_is_paragraph_end(const char *text, ll_sentence *sentences, size
 /* ReadabilityRule                                                    */
 /* ------------------------------------------------------------------ */
 
-typedef enum { READABILITY_EN, READABILITY_PT } readability_lang;
+typedef enum { READABILITY_EN, READABILITY_PT, READABILITY_DE } readability_lang;
 
 typedef struct {
     int too_easy;
@@ -199,6 +198,34 @@ static int syllables_count_pt(const char *word) {
     return syllables == 0 ? 1 : syllables;
 }
 
+/* GermanReadabilityRule.simpleSyllablesCount */
+static int syllables_count_de(const char *word) {
+    int syllables = 0, last_double = 0;
+    uint32_t prev = 0;
+    for (const char *p = word; *p;) {
+        uint32_t c = 0;
+        size_t k = ll_utf8_decode(p, &c);
+        if (k == 0) break;
+        int vowel = is_vowel_cp(c) || c == 0xE4 || c == 0xF6 || c == 0xFC || c == 0xC4 ||
+                    c == 0xD6 || c == 0xDC;
+        uint32_t l = prev >= 'A' && prev <= 'Z' ? prev + ('a' - 'A') : prev;
+        if (!vowel) {
+            last_double = 0;
+        } else if (p != word && !last_double &&
+                   (((c == 'i' || c == 'y') && (l == 'a' || l == 'e')) ||
+                    (c == 'u' && (l == 'a' || l == 'e' || l == 'o')) ||
+                    (c == 'e' && (l == 'e' || l == 'i')) || (c == 'a' && l == 'a'))) {
+            last_double = 1;
+        } else {
+            syllables++;
+            last_double = 0;
+        }
+        prev = c;
+        p += k;
+    }
+    return syllables == 0 && *word ? 1 : syllables;
+}
+
 static int readability_level(double fre) {
     if (fre < 30) return 0;
     if (fre < 50) return 1;
@@ -250,8 +277,22 @@ static char *readability_message_pt(int too_easy, int level, double fre, double 
     return msg;
 }
 
+static char *readability_message_de(int too_easy, int level) {
+    static const char *const names[] = {"Sehr schwer", "Schwer", "Mittelschwer", "Mittel",
+                                        "Mittelleicht", "Leicht", "Sehr leicht"};
+    const char *few = too_easy ? "wenige" : "viele";
+    char *msg = (char *)malloc(256);
+    if (!msg) return NULL;
+    snprintf(msg, 256,
+             "Lesbarkeit: Der Text dieses Absatzes ist zu %s {Grad %d: %s}. Zu %s Wörter pro Satz "
+             "und zu %s Silben pro Wort.",
+             too_easy ? "einfach" : "schwierig", level, names[level], few, few);
+    return msg;
+}
+
 static double flesch_reading_ease(readability_lang lang, double asl, double asw) {
     if (lang == READABILITY_PT) return 206.84 - (1.02 * asl) - (60.0 * asw);
+    if (lang == READABILITY_DE) return 180 - asl - (58.5 * asw);
     return 206.835 - (1.015 * asl) - (84.6 * asw);
 }
 
@@ -276,13 +317,14 @@ static int readability_text_match(ll_language *lang, ll_rule *rule, const char *
         for (size_t ti = 0; ti < nt; ti++) {
             ll_token *tok = &tokens[ti];
             if (style_tok_is_sent_start(tok)) continue;
-            if (style_str_is_nonword(tok->text)) continue;
+            if (ll_native_is_nonword(tok->text)) continue;
             n_words++;
             const char *word = tok->text ? tok->text : "";
-            n_syllables += cfg->lang == READABILITY_PT ? syllables_count_pt(word)
-                                                       : simple_syllables_count(word);
+            n_syllables += cfg->lang == READABILITY_PT   ? syllables_count_pt(word)
+                           : cfg->lang == READABILITY_DE ? syllables_count_de(word)
+                                                         : simple_syllables_count(word);
         }
-        if (style_is_paragraph_end(text, sentences, nsent, n)) {
+        if (ll_native_is_paragraph_end(text, sentences, nsent, n)) {
             if (n_words >= 10) {
                 double asl = (double)n_words / (double)para_sentences;
                 double asw = (double)n_syllables / (double)n_words;
@@ -293,6 +335,8 @@ static int readability_text_match(ll_language *lang, ll_rule *rule, const char *
                     char *msg =
                         cfg->lang == READABILITY_PT
                             ? readability_message_pt(cfg->too_easy, rlevel, fre, asl, asw)
+                        : cfg->lang == READABILITY_DE
+                            ? readability_message_de(cfg->too_easy, rlevel)
                             : readability_message(cfg->too_easy, rlevel);
                     if (!msg) {
                         rc = -1;
@@ -344,15 +388,36 @@ typedef struct {
     style_kind kind;
     int min_percent;
     const char *message;
+    int german;
 } style_cfg;
 
+static const char *style_prefix_de(style_kind kind) {
+    return kind == STYLE_VERB ? "VER:" : kind == STYLE_NOUN ? "SUB:" : "ADJ:";
+}
+
+/* tok is followed by the rest of its sentence, up to end. */
+static int style_is_exception_de(style_kind kind, const ll_token *tok, const ll_token *end) {
+    const char *t = tok->text ? tok->text : "";
+    if (kind == STYLE_VERB)
+        return style_tok_has_pos_prefix(tok, "VER:MOD") || style_tok_has_pos_prefix(tok, "VER:AUX") ||
+               style_tok_has_pos_prefix(tok, "ART") || style_tok_has_pos_prefix(tok, "ADJ");
+    if (style_tok_has_pos_prefix(tok, "PRO:")) return 1;
+    if (kind == STYLE_ADJ)
+        return style_tok_has_pos_prefix(tok, "ADV:") || style_tok_has_pos_prefix(tok, "ZUS");
+    if (strcmp(t, "Ich") == 0 || strcmp(t, "Aber") == 0 || strcmp(t, "Ja") == 0) return 1;
+    return (strcmp(t, "Frau") == 0 || strcmp(t, "Herr") == 0) && tok + 1 < end &&
+           (style_tok_has_pos_prefix(tok + 1, "EIG:") || ll_token_no_real_pos(tok + 1));
+}
+
 static int style_is_counted(const style_cfg *cfg, const ll_token *tok) {
+    if (cfg->german) return style_tok_has_pos_prefix(tok, style_prefix_de(cfg->kind));
     if (cfg->kind == STYLE_VERB) return style_tok_has_pos_prefix(tok, "VB");
     if (cfg->kind == STYLE_NOUN) return style_tok_has_pos_prefix(tok, "NN");
     return style_tok_has_pos_prefix(tok, "JJ");
 }
 
-static int style_is_exception(const style_cfg *cfg, const ll_token *tok) {
+static int style_is_exception(const style_cfg *cfg, const ll_token *tok, const ll_token *end) {
+    if (cfg->german) return style_is_exception_de(cfg->kind, tok, end);
     if (cfg->kind == STYLE_VERB) {
         return style_tok_has_lemma(tok, "be") || style_tok_has_lemma(tok, "have") ||
                style_tok_has_lemma(tok, "do") || style_tok_has_pos_prefix(tok, "IN") ||
@@ -369,15 +434,17 @@ static int style_is_exception(const style_cfg *cfg, const ll_token *tok) {
 }
 
 static const char *style_added_lemma(const style_cfg *cfg, const ll_token *tok) {
+    if (cfg->german) return style_lemma_for_prefix(tok, style_prefix_de(cfg->kind));
     if (cfg->kind == STYLE_VERB) return style_lemma_for_prefix(tok, "VB");
     if (cfg->kind == STYLE_NOUN) return style_lemma_for_prefix(tok, "NN");
     return style_lemma_for_prefix(tok, "JJ");
 }
 
-static int style_count_token(const style_cfg *cfg, const ll_token *tok, const char **out_lemma) {
+static int style_count_token(const style_cfg *cfg, const ll_token *tok, const ll_token *end,
+                             const char **out_lemma) {
     if (style_tok_is_sent_start(tok)) return 0;
-    if (style_str_is_nonword(tok->text)) return 0;
-    if (!style_is_counted(cfg, tok) || style_is_exception(cfg, tok)) return 0;
+    if (ll_native_is_nonword(tok->text)) return 0;
+    if (!style_is_counted(cfg, tok) || style_is_exception(cfg, tok, end)) return 0;
     const char *lemma = style_added_lemma(cfg, tok);
     if (!lemma) return 0;
     if (out_lemma) *out_lemma = lemma;
@@ -396,7 +463,7 @@ static int style_too_often_text_match(ll_language *lang, ll_rule *rule, const ch
         ll_sentence *s = &sentences[si];
         for (size_t ti = 1; ti < s->n_tokens; ti++) {
             const char *lemma = NULL;
-            if (!style_count_token(cfg, &s->tokens[ti], &lemma)) continue;
+            if (!style_count_token(cfg, &s->tokens[ti], s->tokens + s->n_tokens, &lemma)) continue;
             long old = (long)(intptr_t)ll_strmap_get(&counts, lemma);
             if (ll_strmap_put(&counts, lemma, (void *)(intptr_t)(old + 1), NULL) != 0) {
                 ll_strmap_free(&counts, NULL);
@@ -427,7 +494,7 @@ static int style_too_often_text_match(ll_language *lang, ll_rule *rule, const ch
             ll_sentence *s = &sentences[si];
             for (size_t ti = 1; ti < s->n_tokens && rc == 0; ti++) {
                 const char *lemma = NULL;
-                if (!style_count_token(cfg, &s->tokens[ti], &lemma)) continue;
+                if (!style_count_token(cfg, &s->tokens[ti], s->tokens + s->n_tokens, &lemma)) continue;
                 if (!ll_strmap_get(&too_often, lemma)) continue;
                 if (ll_native_push_match(out, rule, s->tokens[ti].start, s->tokens[ti].end,
                                          cfg->message, "", NULL, 0) != 0)
@@ -571,7 +638,7 @@ static int filler_text_match(ll_language *lang, ll_rule *rule, const char *text,
             } else if (direct_speech && i > 1 && is_one_of(tok, ending) &&
                        !tokens[i].whitespace_before) {
                 direct_speech = 0;
-            } else if (!direct_speech && !style_str_is_nonword(tok)) {
+            } else if (!direct_speech && !ll_native_is_nonword(tok)) {
                 words++;
                 if (bsearch(tok, cfg->words, cfg->n_words, sizeof(cfg->words[0]), cmp_word) &&
                     !(cfg->is_exception && cfg->is_exception(tokens, i)) &&
@@ -625,10 +692,48 @@ static int init_portuguese(ll_language *lang, const char *code, char *err, size_
     return 0;
 }
 
+static int init_german(ll_language *lang, char *err, size_t errsz) {
+    static const char *const cat = "Stiltipps für kreatives Schreiben";
+    static const readability_cfg easy = {1, 3, READABILITY_DE};
+    static const readability_cfg difficult = {0, 3, READABILITY_DE};
+    static const struct {
+        const char *id, *name;
+        style_cfg cfg;
+    } too_often[] = {
+        {"TOO_OFTEN_USED_VERB_DE", "Statistische Stilanalyse: Zu häufig genutztes Verb",
+         {STYLE_VERB, 5,
+          "Das Verb wird häufiger verwendet als 5% aller Verben. Möglicherweise ist es besser es "
+          "durch ein Synonym zu ersetzen.", 1}},
+        {"TOO_OFTEN_USED_NOUN_DE", "Statistische Stilanalyse: Zu häufig genutztes Substantiv",
+         {STYLE_NOUN, 5,
+          "Das Substantiv wird häufiger verwendet als 5% aller Substantive. Möglicherweise ist es "
+          "besser es durch ein Synonym zu ersetzen.", 1}},
+        {"TOO_OFTEN_USED_ADJECTIVE_DE", "Statistische Stilanalyse: Zu häufig genutztes Adjektiv",
+         {STYLE_ADJ, 5,
+          "Das Adjektiv wird häufiger verwendet als 5% aller Adjektive . Möglicherweise ist es "
+          "besser es durch ein Synonym zu ersetzen.", 1}},
+    };
+    if (ll_native_add_rule(lang, "READABILITY_RULE_SIMPLE_DE", "Lesbarkeit: Zu einfacher Text",
+                           "CREATIVE_WRITING", cat, "style", NULL, 1, 0, NULL,
+                           readability_text_match, (void *)&easy, NULL, err, errsz) != 0 ||
+        ll_native_add_rule(lang, "READABILITY_RULE_DIFFICULT_DE",
+                           "Lesbarkeit: Zu schwieriger Text", "CREATIVE_WRITING", cat, "style",
+                           NULL, 1, 0, NULL, readability_text_match, (void *)&difficult, NULL, err,
+                           errsz) != 0)
+        return -1;
+    for (size_t i = 0; i < sizeof(too_often) / sizeof(too_often[0]); i++)
+        if (ll_native_add_rule(lang, too_often[i].id, too_often[i].name, "CREATIVE_WRITING", cat,
+                               "style", NULL, 1, 0, NULL, style_too_often_text_match,
+                               (void *)&too_often[i].cfg, NULL, err, errsz) != 0)
+            return -1;
+    return 0;
+}
+
 int ll_style_native_rules_init(ll_language *lang, const char *lang_code, const char *data_dir,
                                char *err, size_t errsz) {
     (void)data_dir;
     if (!lang || !lang_code) return 0;
+    if (ll_is_german_code(lang_code)) return init_german(lang, err, errsz);
     if (ll_is_portuguese_code(lang_code)) return init_portuguese(lang, lang_code, err, errsz);
     if (strncmp(lang_code, "en", 2) == 0 && (lang_code[2] == '\0' || lang_code[2] == '-'))
         return add_style_rules(lang, err, errsz);

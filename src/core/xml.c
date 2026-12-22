@@ -49,6 +49,8 @@ static const char *entity_find(const entity_map *m, const char *name, size_t nle
 }
 
 /* Decode numeric char refs and basic XML entities inside an entity value. */
+/* Only character references are replaced here; "&lt;" and the like stay escaped
+ * until the document itself is parsed. */
 static char *decode_entity_value(const char *s, size_t len) {
     size_t cap = len * 4 + 8;
     char *out = (char *)malloc(cap);
@@ -99,26 +101,6 @@ static char *decode_entity_value(const char *s, size_t len) {
                             i = semi + 1;
                             continue;
                         }
-                    } else if (strcmp(ref, "lt") == 0) {
-                        out[o++] = '<';
-                        i = semi + 1;
-                        continue;
-                    } else if (strcmp(ref, "gt") == 0) {
-                        out[o++] = '>';
-                        i = semi + 1;
-                        continue;
-                    } else if (strcmp(ref, "quot") == 0) {
-                        out[o++] = '"';
-                        i = semi + 1;
-                        continue;
-                    } else if (strcmp(ref, "apos") == 0) {
-                        out[o++] = '\'';
-                        i = semi + 1;
-                        continue;
-                    } else if (strcmp(ref, "amp") == 0) {
-                        out[o++] = '&';
-                        i = semi + 1;
-                        continue;
                     }
                 }
             }

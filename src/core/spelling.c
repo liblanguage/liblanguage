@@ -112,6 +112,10 @@ static int spelling_is_email(const char *s) {
     return 1;
 }
 
+int ll_spelling_is_url_or_email(const char *token) {
+    return spelling_is_url(token) || spelling_is_email(token);
+}
+
 static int spelling_token_tagged(const ll_token *tok) {
     for (size_t i = 0; i < tok->n_readings; i++) {
         const char *p = tok->readings[i].pos;
@@ -845,6 +849,8 @@ int ll_spelling_match_sentence(ll_language *lang, ll_token *tokens, size_t n_tok
                                const char *text, ll_rule_match_vec *out) {
     memset(out, 0, sizeof(*out));
     if (!lang || !lang->spelling || !tokens) return 0;
+    if (lang->spelling->hooks->match_sentence)
+        return lang->spelling->hooks->match_sentence(lang, tokens, n_tokens, text, out);
     if (lang->hunspell)
         return ll_hunspell_match_sentence(lang, tokens, n_tokens, text, out);
     ll_spelling_rule *sr = lang->spelling;
@@ -970,6 +976,7 @@ ll_rule *ll_spelling_rule_get(ll_language *lang) {
 
 int ll_spelling_check_word(ll_language *lang, const char *word) {
     if (!lang || !word || !*word) return 0;
+    if (lang->spelling && lang->spelling->hooks->check_word) return lang->spelling->hooks->check_word(lang, word);
     if (lang->hunspell) return ll_hunspell_check_word(lang, word);
     if (!lang->speller) return 0;
     ll_spelling_rule *sr = lang->spelling;
@@ -988,6 +995,8 @@ int ll_spelling_check_word(ll_language *lang, const char *word) {
 
 int ll_spelling_suggestions(ll_language *lang, const char *word, ll_strvec *out) {
     if (!lang || !word || !out) return 0;
+    if (lang->spelling && lang->spelling->hooks->word_suggestions)
+        return lang->spelling->hooks->word_suggestions(lang, word, out);
     if (lang->hunspell) {
         ll_hunspell_suggest(lang->hunspell, word, out);
         return 0;

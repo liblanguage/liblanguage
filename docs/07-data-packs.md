@@ -86,7 +86,7 @@ $ ./build/ll-data compile data/es --out /tmp/packonly-es
 $ ./build/ll-conformance --data-dir /tmp/packonly-es
 ```
 
-All eleven language packs give the same conformance results when loaded from packs:
+All twelve language packs give the same conformance results when loaded from packs:
 
 | Language | Rules | Examples | Result |
 |---|---:|---:|---|
@@ -104,6 +104,9 @@ All eleven language packs give the same conformance results when loaded from pac
 | Portuguese (`pt-PT`) | 3393 | 8350 | 8350/8350 (100%) |
 | Portuguese (`pt-BR`) | 3147 | 7658 | 7657/7658 (one upstream example expects pt-PT spelling) |
 | Portuguese (`pt-AO`, `pt-MZ`) | 2996 | 7440 | 7440/7440 (100%) |
+| German (`de`; includes `style.xml`) | 5228 | 11505 | 11503/11505 (two known upstream examples) |
+| German (`de-DE`, `de-AT`) | 5265 | 11569 | 11567/11569 (same two) |
+| German (`de-CH`) | 5273 | 11570 | 11568/11570 (same two) |
 
 The unit test suite also builds a tiny grammar/disambiguation pack, round-trips it, checks corruption rejection, and loads a pack-only Galician data directory through the public API.
 

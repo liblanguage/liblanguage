@@ -1312,8 +1312,7 @@ static int filter_multitoken_speller(const ll_token *tokens, int n_tokens, const
     if (ulen > 50 || letters < 2) { free(underlined); return 0; }
     int are_tokens_accepted = !filter_text_is_misspelled(lang, underlined);
     ll_strvec repl = {0};
-    ll_multitoken_get_suggestions_ex(lang->multitoken, lang->speller, underlined,
-                                     are_tokens_accepted, &repl);
+    ll_multitoken_suggest(lang->multitoken, lang, ll_speller_rejects, underlined, are_tokens_accepted, &repl);
     if (repl.n == 0) { free(underlined); return 0; }
     if (ulen > 4 && ll_is_all_uppercase(underlined)) {
         ll_strvec filtered = {0};

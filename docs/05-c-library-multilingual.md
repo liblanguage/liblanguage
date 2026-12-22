@@ -159,4 +159,4 @@ See [PLAN.md](PLAN.md) for the concrete plan and progress log.
 - **Data format**: original XML remains the source of truth; `ll-data` compiled packs (version 3) are preferred automatically when present, with XML fallback. Packs cover grammar/style/disambiguation XML; dictionaries and text resources remain native files.
 - **Licenses**: LGPL on data and code; static linking obligations should be reviewed before offering static-link distributions.
 - **Performance**: matcher is O(positions × tokens × readings); profile long texts and consider indexes by first token/tag (as LanguageTool does with token hints/anchors) and per-thread buffers.
-- **Sentence splitting**: SRX is implemented and used for all ten packs; the heuristic fallback is only for packs without SRX data.
+- **Sentence splitting**: SRX is implemented and used for all twelve packs; the heuristic fallback is only for packs without SRX data.

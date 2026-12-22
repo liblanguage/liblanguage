@@ -406,6 +406,20 @@ int ll_build_sentence(ll_language *lang, const ll_raw_token *raw, size_t n_raw,
     ll_token_add_reading(&start_tok, "", NULL, "SENT_START");
     sentence_push_token(out, &start_tok);
 
+    ll_reading **tagged = NULL;
+    size_t *n_tagged = NULL;
+    if (lang && lang->ops && lang->ops->tag_sentence) {
+        tagged = (ll_reading **)calloc(n_raw, sizeof(*tagged));
+        n_tagged = (size_t *)calloc(n_raw, sizeof(*n_tagged));
+        if (!tagged || !n_tagged ||
+            lang->ops->tag_sentence(lang, raw, n_raw, text, text_start, text_end, tagged, n_tagged) != 0) {
+            free(tagged);
+            free(n_tagged);
+            ll_sentence_free(out);
+            return -1;
+        }
+    }
+
     for (size_t i = 0; i < n_raw; i++) {
         const char *word = raw[i].text;
         const char *prev = i > 0 ? raw[i - 1].text : "";
@@ -417,7 +431,10 @@ int ll_build_sentence(ll_language *lang, const ll_raw_token *raw, size_t n_raw,
         const char *use = lookup ? lookup : word;
         ll_reading *rs = NULL;
         size_t nr = 0;
-        if (lang && lang->ops && lang->ops->tag_word)
+        if (tagged) {
+            rs = tagged[i];
+            nr = n_tagged[i];
+        } else if (lang && lang->ops && lang->ops->tag_word)
             lang->ops->tag_word(lang, use, &rs, &nr);
         else
             ll_tagger_tag_word(tagger, use, &rs, &nr);
@@ -446,6 +463,8 @@ int ll_build_sentence(ll_language *lang, const ll_raw_token *raw, size_t n_raw,
         free(lookup);
         sentence_push_token(out, &tok);
     }
+    free(tagged);
+    free(n_tagged);
     ll_token *last = &out->tokens[out->n_tokens - 1];
     last->sent_end = 1;
     ll_token_add_marker(last, "SENT_END");

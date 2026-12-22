@@ -461,7 +461,7 @@ static int wwic_match(ll_language *lang, ll_rule *rule, ll_token *tokens, size_t
             char *rid = NULL;
             if (tmp) {
                 sprintf(tmp, "%s_%s_%s", rule->id, matched_token, repl);
-                rid = ll_native_to_id(tmp);
+                rid = ll_native_to_id(lang, tmp);
                 free(tmp);
             }
             const char *sugs[1] = {repl};
@@ -797,6 +797,24 @@ int ll_misc_native_rules_init(ll_language *lang, const char *lang_code, const ch
     if (!lang || !lang_code || !data_dir) return 0;
     if (ll_is_portuguese_code(lang_code))
         return init_portuguese(lang, lang_code, data_dir, err, errsz);
+    if (ll_is_german_code(lang_code)) {
+        wwic_data *d = (wwic_data *)calloc(1, sizeof(*d));
+        if (!d) return -1;
+        d->message = "Mögliche Wortverwechslung: Meinten Sie <suggestion>$SUGGESTION</suggestion> "
+                     "anstatt '$WRONGWORD'?";
+        d->long_message = "Mögliche Wortverwechslung: Meinten Sie "
+                          "<suggestion>$SUGGESTION</suggestion> (= $EXPLANATION_SUGGESTION) "
+                          "anstatt '$WRONGWORD' (= $EXPLANATION_WRONGWORD)?";
+        d->short_message = "Mögliche Wortverwechslung";
+        if (wwic_load(d, data_dir, "wrongWordInContext.txt", err, errsz) != 0) {
+            wwic_free(d);
+            return -1;
+        }
+        return ll_native_add_rule(lang, "GERMAN_WRONG_WORD_IN_CONTEXT",
+                                  "Mögliche Wortverwechslungen: $match", "CONFUSED_WORDS",
+                                  "Leicht zu verwechselnde Wörter", "misspelling", NULL, 0, 0,
+                                  wwic_match, NULL, d, wwic_free, err, errsz);
+    }
     if (strcmp(lang_code, "es") == 0) {
         wwic_data *d = (wwic_data *)calloc(1, sizeof(*d));
         if (!d) return -1;

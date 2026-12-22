@@ -51,6 +51,8 @@ static const char *default_text(const char *lang) {
         return "Pe implijit an frazenn-mañ gant meur a fazioù yezhadurel enni.";
     if (strncmp(lang, "pt", 2) == 0)
         return "Isto é uma características sua, e os os textos tem erros de ortografía.";
+    if (strncmp(lang, "de", 2) == 0)
+        return "Eine Gebäude in der Innenstadt wurde verkauft, und die Bäume ist noch grün.";
     return "La semana pasada no vino nadie a la reunión, pero los participantes que asistieron "
            "estaban muy contentos con los resultados obtenidos y decidieron continuar con el proyecto.";
 }
