@@ -391,9 +391,9 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
 }
 
 /* Append an optional public extension rules file from data_dir.
- * grammar-extension.xml is liblanguage's published extension and is merged
- * into grammar.pack by ll-data compile, so loose XML loading skips it when a
- * pack is present. grammar_custom.xml is the LanguageTool-compatible user or
+ * grammar-extension.xml (new rules) and grammar-fixes.xml (changes to rules of
+ * LanguageTool) are published by liblanguage and merged into grammar.pack by
+ * ll-data compile, so loose XML loading skips them when a pack is present. grammar_custom.xml is the LanguageTool-compatible user or
  * distribution custom file and is always loaded when present. */
 static int load_optional_grammar_file(ll_language *lang, const char *data_dir, const char *name,
                                       int skip_if_pack, char *err, size_t errsz) {
@@ -470,6 +470,7 @@ static int load_language_from(ll_engine *engine, const ll_language_loader *loade
     }
     err[0] = '\0';
     if (load_optional_grammar_file(&lang, data_dir, "grammar-extension.xml", 1, err, sizeof(err)) != 0 ||
+        load_optional_grammar_file(&lang, data_dir, "grammar-fixes.xml", 1, err, sizeof(err)) != 0 ||
         load_optional_grammar_file(&lang, data_dir, "grammar_custom.xml", 0, err, sizeof(err)) != 0) {
         if (bundle) ll_vfs_pop();
         ll_bundle_free(bundle);

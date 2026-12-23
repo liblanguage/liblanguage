@@ -225,6 +225,52 @@ static int goal_specific(xmlNodePtr n, int inherited) {
     return ll_xml_has_attr(n, "is_goal_specific") ? ll_xml_attr_is(n, "is_goal_specific", "true") : inherited;
 }
 
+/* Adds the <antipattern> children of n to the rule. Returns -1 if one of them is not understood. */
+static int add_antipatterns(ll_parse_ctx *ctx, xmlNodePtr n, ll_rule *r) {
+    int rc = 0;
+    for (xmlNodePtr ac = n->children; ac; ac = ac->next) {
+        if (!ll_xml_is(ac, "antipattern")) continue;
+        ll_pattern **apats = NULL;
+        size_t nap = 0;
+        if (ll_parse_pattern_node(ctx, ac, ll_xml_attr_is(ac, "case_sensitive", "yes"), &apats, &nap) != 0) {
+            ctx->failed = 0;
+            rc = -1;
+            continue;
+        }
+        if (nap == 0) continue;
+        r->anti_patterns = (ll_pattern **)ll_arena_grow(ctx->arena, r->anti_patterns,
+                                                        r->n_anti * sizeof(ll_pattern *),
+                                                        (r->n_anti + nap) * sizeof(ll_pattern *));
+        memcpy(r->anti_patterns + r->n_anti, apats, nap * sizeof(ll_pattern *));
+        r->n_anti += nap;
+    }
+    return rc;
+}
+
+/* Adds the <example> children of n to the rule. */
+static void add_examples(ll_parse_ctx *ctx, xmlNodePtr n, ll_rule *r) {
+    size_t cap_e = r->n_examples;
+    for (xmlNodePtr en = n->children; en; en = en->next) {
+        if (!ll_xml_is(en, "example")) continue;
+        sbuf raw = {0};
+        render_mixed(&raw, en);
+        ll_example ex;
+        memset(&ex, 0, sizeof(ex));
+        ex.raw = raw.data ? ll_arena_strdup(ctx->arena, raw.data) : ll_arena_strdup(ctx->arena, "");
+        free(raw.data);
+        ex.correction = arena_attr(ctx, en, "correction");
+        ex.has_correction = ll_xml_has_attr(en, "correction");
+        ex.type = arena_attr(ctx, en, "type");
+        if (r->n_examples == cap_e) {
+            cap_e = cap_e ? cap_e * 2 : 8;
+            r->examples = (ll_example *)ll_arena_grow(ctx->arena, r->examples,
+                                                      r->n_examples * sizeof(ll_example),
+                                                      cap_e * sizeof(ll_example));
+        }
+        r->examples[r->n_examples++] = ex;
+    }
+}
+
 static int parse_rule(ll_parse_ctx *ctx, xmlNodePtr n, group_ctx *grp, const ll_grammar_category *cat,
                       int sub_id, int counter, ll_pattern **group_antis, size_t n_group_antis,
                       ll_rule *r) {
@@ -406,47 +452,9 @@ static int parse_rule(ll_parse_ctx *ctx, xmlNodePtr n, group_ctx *grp, const ll_
         }
         r->anti_patterns[r->n_anti++] = group_antis[i];
     }
-    for (xmlNodePtr ac = n->children; ac; ac = ac->next) {
-        if (!ll_xml_is(ac, "antipattern")) continue;
-        int acs = ll_xml_attr_is(ac, "case_sensitive", "yes");
-        ll_pattern **apats = NULL;
-        size_t nap = 0;
-        if (ll_parse_pattern_node(ctx, ac, acs, &apats, &nap) != 0) {
-            if (!r->unsupported) r->unsupported = ll_arena_strdup(ctx->arena, "antipattern parse error");
-            ctx->failed = 0;
-            continue;
-        }
-        for (size_t i = 0; i < nap; i++) {
-            if (r->n_anti == cap_a) {
-                cap_a = cap_a ? cap_a * 2 : 8;
-                r->anti_patterns = (ll_pattern **)ll_arena_grow(ctx->arena, r->anti_patterns,
-                                                                r->n_anti * sizeof(ll_pattern *),
-                                                                cap_a * sizeof(ll_pattern *));
-            }
-            r->anti_patterns[r->n_anti++] = apats[i];
-        }
-    }
-    /* examples */
-    size_t cap_e = 0;
-    for (xmlNodePtr en = n->children; en; en = en->next) {
-        if (!ll_xml_is(en, "example")) continue;
-        sbuf raw = {0};
-        render_mixed(&raw, en);
-        ll_example ex;
-        memset(&ex, 0, sizeof(ex));
-        ex.raw = raw.data ? ll_arena_strdup(ctx->arena, raw.data) : ll_arena_strdup(ctx->arena, "");
-        free(raw.data);
-        ex.correction = arena_attr(ctx, en, "correction");
-        ex.has_correction = ll_xml_has_attr(en, "correction");
-        ex.type = arena_attr(ctx, en, "type");
-        if (r->n_examples == cap_e) {
-            cap_e = cap_e ? cap_e * 2 : 8;
-            r->examples = (ll_example *)ll_arena_grow(ctx->arena, r->examples,
-                                                      r->n_examples * sizeof(ll_example),
-                                                      cap_e * sizeof(ll_example));
-        }
-        r->examples[r->n_examples++] = ex;
-    }
+    if (add_antipatterns(ctx, n, r) != 0 && !r->unsupported)
+        r->unsupported = ll_arena_strdup(ctx->arena, "antipattern parse error");
+    add_examples(ctx, n, r);
     return 0;
 }
 
@@ -461,6 +469,26 @@ static int grammar_add_rule(ll_grammar *g, const ll_rule *r) {
     }
     g->rules[g->n_rules++] = *r;
     return 0;
+}
+
+/* <fix rule="ID"> or <fix rule="ID[n]"> adds antipatterns and examples to rules that are already
+ * loaded, so that the files of LanguageTool stay as they are. */
+static int apply_fix(ll_grammar *g, ll_parse_ctx *ctx, xmlNodePtr n) {
+    const char *target = arena_attr(ctx, n, "rule");
+    int found = 0;
+    for (size_t i = 0; target && i < g->n_rules; i++) {
+        ll_rule *r = &g->rules[i];
+        if ((!r->id || strcmp(r->id, target) != 0) && (!r->full_id || strcmp(r->full_id, target) != 0))
+            continue;
+        if (add_antipatterns(ctx, n, r) != 0) {
+            ll_set_error(ctx->err, ctx->errsz, "fix for %s: antipattern parse error", target);
+            return -1;
+        }
+        if (!found) add_examples(ctx, n, r);
+        found = 1;
+    }
+    if (!found) ll_set_error(ctx->err, ctx->errsz, "fix for unknown rule %s", target ? target : "(none)");
+    return found ? 0 : -1;
 }
 
 static int grammar_load_file(ll_grammar *g, ll_parse_ctx *ctx, const char *grammar_path,
@@ -486,6 +514,13 @@ static int grammar_load_file(ll_grammar *g, ll_parse_ctx *ctx, const char *gramm
     }
     int rule_counter = (int)g->n_rules;
     for (xmlNodePtr cat = root->children; cat; cat = cat->next) {
+        if (ll_xml_is(cat, "fix")) {
+            if (apply_fix(g, ctx, cat) != 0) {
+                xmlFreeDoc(doc);
+                return -1;
+            }
+            continue;
+        }
         if (!ll_xml_is(cat, "category")) continue;
         ll_grammar_category ci;
         memset(&ci, 0, sizeof(ci));

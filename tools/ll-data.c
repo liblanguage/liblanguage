@@ -199,6 +199,7 @@ static int cmd_compile(int argc, char **argv) {
     char *p_grammar = join_path(dir, "grammar.xml");
     char *p_extra = join_path(dir, "grammar-typography.xml");
     char *p_extension = join_path(dir, "grammar-extension.xml");
+    char *p_fixes = join_path(dir, "grammar-fixes.xml");
     char *p_style = join_path(dir, "style.xml");
     char *p_entities = join_path(dir, "entities.ent");
     char *p_disambig = join_path(dir, "disambiguation.xml");
@@ -207,7 +208,7 @@ static int cmd_compile(int argc, char **argv) {
     char *o_style = join_path(out_dir, "style.pack");
     char *o_disambig = join_path(out_dir, "disambiguation.pack");
     int rc = 1;
-    if (!p_grammar || !p_extra || !p_extension || !p_style || !p_entities || !p_disambig || !p_global ||
+    if (!p_grammar || !p_extra || !p_extension || !p_fixes || !p_style || !p_entities || !p_disambig || !p_global ||
         !o_grammar || !o_style || !o_disambig) {
         fprintf(stderr, "ll-data: out of memory\n");
         goto done;
@@ -218,7 +219,7 @@ static int cmd_compile(int argc, char **argv) {
     }
     {
         int g_argc = 0;
-        char *g_argv[12];
+        char *g_argv[14];
         g_argv[g_argc++] = p_grammar;
         g_argv[g_argc++] = o_grammar;
         if (file_exists(p_entities)) {
@@ -232,6 +233,10 @@ static int cmd_compile(int argc, char **argv) {
         if (file_exists(p_extension)) {
             g_argv[g_argc++] = (char *)"--extra";
             g_argv[g_argc++] = p_extension;
+        }
+        if (file_exists(p_fixes)) {
+            g_argv[g_argc++] = (char *)"--extra";
+            g_argv[g_argc++] = p_fixes;
         }
         if (cmd_grammar(g_argc, g_argv) != 0) goto done;
     }
@@ -309,6 +314,7 @@ done:
     free(p_grammar);
     free(p_extra);
     free(p_extension);
+    free(p_fixes);
     free(p_style);
     free(p_entities);
     free(p_disambig);
@@ -539,6 +545,7 @@ static int make_pack_bytes(const char *data_dir, int grammar_kind,
     char *p_grammar = join_path(data_dir, "grammar.xml");
     char *p_extra = join_path(data_dir, "grammar-typography.xml");
     char *p_extension = join_path(data_dir, "grammar-extension.xml");
+    char *p_fixes = join_path(data_dir, "grammar-fixes.xml");
     char *p_entities = join_path(data_dir, "entities.ent");
     char *p_disambig = join_path(data_dir, "disambiguation.xml");
     char *p_global = join_path(data_dir, "disambiguation-global.xml");
@@ -561,10 +568,11 @@ static int make_pack_bytes(const char *data_dir, int grammar_kind,
             fprintf(stderr, "ll-data: %s\n", err[0] ? err : "grammar load failed");
             goto done;
         }
-        const char *extras[2];
+        const char *extras[3];
         int n_extras = 0;
         if (file_exists(p_extra)) extras[n_extras++] = p_extra;
         if (file_exists(p_extension)) extras[n_extras++] = p_extension;
+        if (file_exists(p_fixes)) extras[n_extras++] = p_fixes;
         for (int i = 0; i < n_extras; i++) {
             if (ll_grammar_load_extra(&g, &ctx, extras[i], entities) != 0) {
                 fprintf(stderr, "ll-data: %s\n", err[0] ? err : "extra grammar load failed");
@@ -602,6 +610,7 @@ done:
     free(p_grammar);
     free(p_extra);
     free(p_extension);
+    free(p_fixes);
     free(p_entities);
     free(p_disambig);
     free(p_global);
@@ -708,6 +717,7 @@ static int cmd_bundle(int argc, char **argv) {
             bundle_remove(items, &n, "grammar.xml");
             bundle_remove(items, &n, "grammar-typography.xml");
             bundle_remove(items, &n, "grammar-extension.xml");
+            bundle_remove(items, &n, "grammar-fixes.xml");
             bundle_remove(items, &n, "entities.ent");
         }
         if (have_dp) {

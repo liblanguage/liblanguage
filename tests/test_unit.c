@@ -2895,6 +2895,16 @@ static void test_generic_native_rules(void) {
 
 
 
+/* grammar-fixes.xml */
+static void test_spanish_fixes(void) {
+    ll_result *res = check_rules("Halle una función tal que esta sea continua.", "CONTINUA");
+    CHECK(res && ll_result_count(res) == 0, "sea continua");
+    ll_result_free(res);
+    res = check_rules("Otro periódico que continua esa misma nota.", "CONTINUA");
+    CHECK(res && ll_result_count(res) == 1, "que continua");
+    ll_result_free(res);
+}
+
 static void test_spanish_agreement(void) {
     static const struct { const char *text, *suggestion; } bad[] = {
         {"Los niños que viven aquí juega en el parque.", "juegan"},
@@ -2917,6 +2927,14 @@ static void test_spanish_agreement(void) {
         {"Los niños que viven y trabajan aquí juega en el parque.", "juegan"},
         {"Unos niños juega en el parque.", "juegan"},
         {"Cada niño juegan en el parque.", "juega"},
+        {"Esto significa que la función son continua en el origen.", "es"},
+        {"Demuestre que la curva son una recta.", "es"},
+        {"Es un cuerpo cuya temperatura son constante.", "es"},
+        {"La intersección de la superficie con el plano son una recta.", "es"},
+        {"Es el punto donde la curva cortan al eje.", "corta"},
+        {"Ya que los vecinos sabe la verdad, hablemos.", "saben"},
+        {"b) La ecuación diferencial tienen una solución.", "tiene"},
+        {"18) Los puntos pertenece al plano.", "pertenecen"},
     };
     static const char *const good[] = {
         "Los niños que viven aquí juegan en el parque.",
@@ -2955,6 +2973,20 @@ static void test_spanish_agreement(void) {
         "Creo que el 68% de los vecinos creen que no.",
         "Es cierto que el informe van Velzen es claro.",
         "Hoy las políticas interna e internacional importan.",
+        "Creo que el problema son los precios.",
+        "Creo que los hijos es lo mejor.",
+        "Creo que el resto son una mezcla.",
+        "Dijo que la entrada son gratis.",
+        "Es un cuerpo cuyas caras son planas.",
+        "Es una ley cuyo uso recomiendan los médicos.",
+        "Hay jueces en cuyas manos está su extradición.",
+        "Son tribus cuyo territorio estaban penetrando.",
+        "Es un lugar donde cada brisa y cada hoja significaba algo.",
+        "b) Los puntos pertenecen al plano.",
+        "b)",
+        "Es un cuerpo cuya",
+        "La intersección de la superficie con",
+        "La intersección del",
         "Los niños que",
         "Juan y",
         "Ayer",
@@ -4571,6 +4603,33 @@ static void test_extension_and_custom_rules(void) {
         ll_result_free(res);
         ll_engine_free(e);
     }
+    /* <fix> changes a rule that is already loaded */
+    e = NULL;
+    CHECK(write_text_file(custom, "<rules lang=\"es\"><fix rule=\"PUNTUACION_REPETIDA\"><example>x</example></fix>"
+                                  "<fix rule=\"INTERROGACION_PUNTO\"><antipattern><token>zzyzx</token><token>?</token>"
+                                  "<token>.</token></antipattern></fix></rules>") == 0 &&
+              ll_engine_new(&e) == 0 && ll_engine_load_language(e, "es", es_dir) == 0, "load a fix");
+    if (e) {
+        ll_check_options opts;
+        ll_check_options_init(&opts);
+        const char *rules[1] = {"INTERROGACION_PUNTO"};
+        opts.rules = rules;
+        opts.rule_count = 1;
+        ll_result *res = NULL;
+        CHECK(ll_check(e, "es", "¿Es zzyzx?.", &opts, &res) == LL_OK && ll_result_count(res) == 0,
+              "the antipattern of a fix applies");
+        ll_result_free(res);
+        res = NULL;
+        CHECK(ll_check(e, "es", "¿Es verde?.", &opts, &res) == LL_OK && ll_result_count(res) == 1,
+              "the rule still works after a fix");
+        ll_result_free(res);
+        ll_engine_free(e);
+    }
+    e = NULL;
+    CHECK(write_text_file(custom, "<rules lang=\"es\"><fix rule=\"NO_SUCH_RULE\"/></rules>") == 0 &&
+              ll_engine_new(&e) == 0 && ll_engine_load_language(e, "es", es_dir) == LL_ERROR_LOAD_FAILED &&
+              strstr(ll_last_error(), "NO_SUCH_RULE"), "a fix for an unknown rule fails");
+    ll_engine_free(e);
     free(custom);
     remove_flat_dir(es_dir);
     free(es_dir);
@@ -4816,6 +4875,7 @@ int main(void) {
     test_user_rules();
     test_generic_native_rules();
     test_spanish_agreement();
+    test_spanish_fixes();
     test_french_native_rules();
     test_english_curated_suggestions();
     test_english_suggestion_filter();

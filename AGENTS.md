@@ -51,7 +51,7 @@ Dependencies: PCRE2 10.43 or newer (`libpcre2-8`), for the lookbehinds of variab
 
 | `--lang` | Examples | Rules |
 |---|---:|---:|
-| `es` | 7044/7044 | 1735 |
+| `es` | 7046/7046 | 1735 |
 | `gl` | 702/702 | 308 |
 | `it` | 275/275 | 141 |
 | `da` | 233/233 | 78 |
@@ -124,7 +124,7 @@ Also: no ASan errors or leaks, and `tests/corpus/expected/` only changes when La
 
 ## Conventions
 
-- Raw data belongs to the companion repository `liblanguage/liblanguage-data` (pinned tag `data-2026.12.5-lt68`). `data/` is a git-ignored copy: do not edit it by hand. Do not commit `data/`, build directories, `dist/`, `.llpack`, `crash-*` or `__pycache__`.
+- Raw data belongs to the companion repository `liblanguage/liblanguage-data` (pinned tag `data-2026.12.6-lt68`). `data/` is a git-ignored copy: do not edit it by hand. Never change `grammar.xml` to fix a LanguageTool rule: add a `<fix>` to `grammar-fixes.xml`. Do not commit `data/`, build directories, `dist/`, `.llpack`, `crash-*` or `__pycache__`.
 - The version is in `CMakeLists.txt`, `liblanguage.h`, `liblanguage.py` and `pyproject.toml`; the release workflow checks it against the tag. A `v*` tag publishes a release.
 - Public structs start with `struct_size` and `abi_version`: add fields only at the end, and accept older sizes.
 - A change to the serialized rules needs a new pack version (`src/core/pack.c`), unless old packs still read correctly.
