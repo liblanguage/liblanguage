@@ -302,10 +302,10 @@ class TestLibLanguage(unittest.TestCase):
             loaded = engine.languages()
             self.assertEqual(len(loaded), 1)
             self.assertEqual(loaded[0].code, "es")
-            self.assertEqual(loaded[0].rule_count, 1742)
+            self.assertEqual(loaded[0].rule_count, 1745)
             self.assertGreater(loaded[0].category_count, 0)
             rules = engine.rules("es")
-            self.assertEqual(len(rules), 1742)
+            self.assertEqual(len(rules), 1745)
             spelling = engine.rule("es", "MORFOLOGIK_RULE_ES")
             self.assertIsNotNone(spelling)
             self.assertTrue(spelling.is_spelling)
@@ -338,10 +338,10 @@ class TestLibLanguage(unittest.TestCase):
             self.assertEqual(engine.check("¿Qué tal?!", "es", CheckOptions(rules=["PUNTUACION_REPETIDA"])), [])
             matches = engine.check("¡Hola!!!", "es", CheckOptions(rules=["PUNTUACION_REPETIDA"]))
             self.assertEqual([m.suggestions for m in matches], [("!",)])
-            matches = engine.check("Tú estaba cansado.", "es",
+            matches = engine.check("Tú lo sabe.", "es",
                                    CheckOptions(rules=["TU_CONCORDANCIA[1]"]))
             self.assertEqual([(m.rule_id, m.suggestions) for m in matches],
-                             [("TU_CONCORDANCIA[1]", ("estabas",))])
+                             [("TU_CONCORDANCIA[1]", ("sabes",))])
             matches = engine.check("El jugo de sabia es útil.", "es",
                                    CheckOptions(rules=["SABIA_SAVIA"]))
             self.assertEqual([(m.rule_id, m.suggestions) for m in matches],

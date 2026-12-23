@@ -51,7 +51,7 @@ Dependencies: PCRE2 10.43 or newer (`libpcre2-8`), for the lookbehinds of variab
 
 | `--lang` | Examples | Rules |
 |---|---:|---:|
-| `es` | 7010/7010 | 1725 |
+| `es` | 7007/7007 | 1728 |
 | `gl` | 702/702 | 308 |
 | `it` | 275/275 | 141 |
 | `da` | 233/233 | 78 |

@@ -189,12 +189,12 @@ static void test_filters(void) {
     res = check_rules("Un hombre de sabia decisión.", "SABIA_SAVIA");
     CHECK(res && ll_result_count(res) == 0, "SABIA_SAVIA adjective excluded");
     ll_result_free(res);
-    res = check_rules("Tú estaba cansado.", "TU_CONCORDANCIA[1]");
-    CHECK(res && result_has_suggestion(res, "TU_CONCORDANCIA[1]", "estabas"),
+    res = check_rules("Tú lo sabe.", "TU_CONCORDANCIA[1]");
+    CHECK(res && result_has_suggestion(res, "TU_CONCORDANCIA[1]", "sabes"),
           "TU_CONCORDANCIA suggestion");
     ll_result_free(res);
-    res = check_rules("Tú canta bien.", "TU_CONCORDANCIA[1]");
-    CHECK(res && ll_result_count(res) == 0, "TU_CONCORDANCIA imperative excluded");
+    res = check_rules("Tú me diste la llave.", "TU_CONCORDANCIA[1]");
+    CHECK(res && ll_result_count(res) == 0, "TU_CONCORDANCIA second person excluded");
     ll_result_free(res);
     res = check_rules("Trabaja cómo profesor.", "COMO_NO_TILDE[2]");
     CHECK(res && result_has_suggestion(res, "COMO_NO_TILDE[2]", "como"), "COMO_NO_TILDE suggestion");
@@ -2323,7 +2323,7 @@ static void test_api_v2(void) {
         if (strcmp(info.code, "es") == 0) {
             found_es = 1;
             CHECK(info.data_dir != NULL && (info.features & LL_FEATURE_SPELLING) &&
-                  info.rule_count == 1742 && info.category_count > 0,
+                  info.rule_count == 1745 && info.category_count > 0,
                   "engine es language info");
         }
     }
@@ -2331,7 +2331,7 @@ static void test_api_v2(void) {
 
     /* Rule/category introspection. */
     size_t nrules = 0, ncats = 0;
-    CHECK(ll_engine_rule_count(g_engine, "es", &nrules) == LL_OK && nrules == 1742,
+    CHECK(ll_engine_rule_count(g_engine, "es", &nrules) == LL_OK && nrules == 1745,
           "es rule count includes spelling");
     ll_rule_info spell = LL_RULE_INFO_INIT;
     CHECK(ll_engine_find_rule(g_engine, "es", "MORFOLOGIK_RULE_ES", &spell) == LL_OK &&
@@ -4459,7 +4459,7 @@ static void test_extension_and_custom_rules(void) {
         CHECK(ll_engine_load_language(e, "es", es_dir) == 0,
               "load es with grammar-extension.xml and grammar_custom.xml");
         size_t nrules = 0;
-        CHECK(ll_engine_rule_count(e, "es", &nrules) == LL_OK && nrules == 1743,
+        CHECK(ll_engine_rule_count(e, "es", &nrules) == LL_OK && nrules == 1746,
               "extension and custom rule counts");
         ll_check_options opts;
         ll_check_options_init(&opts);
