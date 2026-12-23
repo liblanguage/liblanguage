@@ -84,7 +84,8 @@ static const char *const COLLECTIVE[] = {"mayoría", "minoría", "mitad", "parte
     "par", "serie", "conjunto", "número", "cantidad", "totalidad", "multitud", "infinidad",
     "docena", "decena", "centenar", "millar", "tercio", "cuarto", "porcentaje", "puñado",
     "montón", "sinfín", "equipo", "pareja", "familia", "gente", "matrimonio", "tipo", "clase",
-    "especie", "total", "masa", "muchedumbre", "variedad", "media", "sinnúmero", "millón", "generación", NULL};
+    "especie", "total", "masa", "muchedumbre", "variedad", "media", "sinnúmero", "millón",
+    "generación", "porción", "fracción", "sección", NULL};
 static const char *const CLITIC[] = {"me", "te", "se", "nos", "os", NULL};
 static const char *const OBJECT_CLITIC[] = {"lo", "la", "los", "las", "le", "les", NULL};
 static const char *const ADVERB[] = {"siempre", "nunca", "jamás", "también", "tampoco", "ya",
@@ -107,6 +108,7 @@ static const char *const QUE[] = {"que", NULL};
 static const char *const CLAUSE[] = {"que", "como", "cuando", "donde", "si", "quien", "quienes", "cual",
     "cuales", "cuyo", "cuya", "cuyos", "cuyas", NULL};
 static const char *const NO[] = {"no", NULL};
+static const char *const NOT_VERB[] = {"estrella", NULL}; /* noun missing its NC reading */
 /* Impersonal, or agreeing with what follows: "El problema que tenemos son los precios". */
 static const char *const SKIP_VERB[] = {"ser", "parecer", "hacer", "suponer", "tratar",
     "bastar", "faltar", "convenir", "caber", "existir", "quedar", NULL};
@@ -192,7 +194,7 @@ static int is_only_verb(const ll_token *t) {
 /* The reading of a verb that can only be a third person with that number. */
 static const ll_reading *third_person(const ll_token *t, int num) {
     const ll_reading *found = NULL;
-    if (is_capitalized(t)) return NULL;
+    if (is_capitalized(t) || is_word(t, NOT_VERB)) return NULL;
     for (size_t i = 0; i < t->n_readings; i++) {
         const char *p = real_pos(&t->readings[i]);
         if (!p) continue;
@@ -252,6 +254,26 @@ static int has_object_enclitic(const ll_token *t) {
     return 0;
 }
 
+/* A fronted object can be followed by the real subject: "Una imagen similar
+ * presentan los nuevos programas", "algo que escribe Mohammed". */
+static int has_postverbal_subject(const ll_token *t, size_t n, size_t i, int vnum) {
+    if (i + 1 >= n) return 0;
+    size_t j = i + 1;
+    int num2 = NUM_NONE;
+    size_t head2 = 0;
+    if (read_np(t, n, j, &num2, &head2) != 0 && num2 == vnum && num2 == NUM_PL) return 1;
+    if (is_person(&t[j])) return 1;
+    if (is_capitalized(&t[j])) {
+        int known = 0;
+        for (size_t r = 0; r < t[j].n_readings; r++) {
+            const char *p = real_pos(&t[j].readings[r]);
+            if (p && *p != '_') known = 1;
+        }
+        if (!known) return 1; /* unknown proper name, e.g. Mohammed */
+    }
+    return 0;
+}
+
 /* The subject has the number num: does the verb group at i have the other one? */
 static int check_verb(ll_language *lang, ll_rule *rule, const ll_token *t, size_t n, size_t i,
                       int num, ll_rule_match_vec *out) {
@@ -261,8 +283,12 @@ static int check_verb(ll_language *lang, ll_rule *rule, const ll_token *t, size_
     }
     for (int c = 0; c < 2 && i < n && is_word(&t[i], CLITIC); c++) i++;
     if (i >= n || is_word(&t[i], OBJECT_CLITIC)) return 0; /* "Los precios los fija ella" */
-    const ll_reading *r = third_person(&t[i], num == NUM_SG ? NUM_PL : NUM_SG);
+    int target_num = num == NUM_SG ? NUM_PL : NUM_SG;
+    const ll_reading *r = third_person(&t[i], target_num);
     if (!r || !r->lemma || has_lemma(&t[i], SKIP_VERB)) return 0;
+    if (has_postverbal_subject(t, n, i, target_num)) return 0;
+    /* "que si alguna falencia tenían, ya..." (fronted object, omitted subject) */
+    if (target_num == NUM_PL && i + 1 < n && strcmp(t[i + 1].text, ",") == 0) return 0;
     int se = is_word(&t[i - 1], SE);
     if (se && has_lemma(&t[i], SABER)) return 0;
     if (i + 1 < n) {
