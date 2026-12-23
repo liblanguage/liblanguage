@@ -44,6 +44,9 @@ __all__ = [
     "LanguageInfo",
     "Match",
     "RuleInfo",
+    "SPAN_HIDDEN",
+    "SPAN_OBJECT",
+    "Span",
     "Speller",
     "TokenReading",
     "Diagnostic",
@@ -91,6 +94,15 @@ class _LlMatch(ctypes.Structure):
     ]
 
 
+class _LlSpan(ctypes.Structure):
+    _fields_ = [
+        ("from_pos", ctypes.c_size_t),
+        ("to_pos", ctypes.c_size_t),
+        ("role", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32),
+    ]
+
+
 class _LlCheckOptions(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_size_t),
@@ -114,6 +126,9 @@ class _LlCheckOptions(ctypes.Structure):
         ("cancel_user_data", ctypes.c_void_p),
         ("include_picky", ctypes.c_int),
         ("keep_overlapping_matches", ctypes.c_int),
+        ("spans", ctypes.POINTER(_LlSpan)),
+        ("span_count", ctypes.c_size_t),
+        ("span_size", ctypes.c_size_t),
     ]
 
 
@@ -233,6 +248,22 @@ FEATURE_MULTITOKEN = 1 << 5
 FEATURE_BINARY_PACKS = 1 << 6
 
 
+SPAN_OBJECT = 1  # it has a place in the sentence: a formula, code, an image
+SPAN_HIDDEN = 2  # the sentence reads as if it were not there: a footnote mark
+
+
+@dataclass(frozen=True)
+class Span:
+    """A part of the text that is not prose.
+
+    ``start`` and ``end`` are UTF-8 byte offsets, like those of :class:`Match`.
+    """
+
+    start: int
+    end: int
+    role: int = SPAN_OBJECT
+
+
 @dataclass(frozen=True)
 class CheckOptions:
     """Options passed to :meth:`Engine.check` and :meth:`Engine.check_sentence`.
@@ -247,7 +278,9 @@ class CheckOptions:
     ``CleanOverlappingFilter``). ``include_spelling`` controls the synthetic spelling rule (default True). ``max_suggestions`` limits the
     suggestions returned per match (0 = unlimited); ``max_text_bytes`` rejects
     larger inputs. ``include_filtered`` and ``only_rule_full_id`` are kept for
-    debugging/compatibility.
+    debugging/compatibility. ``spans`` are the parts of the text that are not
+    prose, sorted and without overlaps: they are not analyzed and no match
+    overlaps them.
     """
 
     rules: Sequence[str] | None = None
@@ -262,6 +295,7 @@ class CheckOptions:
     max_suggestions: int = 0
     max_text_bytes: int = 0
     only_rule_full_id: str | None = None
+    spans: Sequence[Span] | None = None
 
 
 @dataclass(frozen=True)
@@ -1064,6 +1098,18 @@ class Engine:
                 opts_struct.only_rule_full_id = only_full_id
             else:
                 opts_struct.only_rule_full_id = None
+            if options.spans:
+                if not hasattr(self._lib, "ll_check_options_init_sized"):
+                    raise LanguageError("this version of liblanguage does not support spans")
+                for s in options.spans:
+                    if s.start < 0 or s.end < 0 or s.role < 0:
+                        raise ValueError(f"invalid span: {s}")
+                spans = (_LlSpan * len(options.spans))(
+                    *(_LlSpan(s.start, s.end, s.role, 0) for s in options.spans))
+                keepalive.append(spans)
+                opts_struct.spans = spans
+                opts_struct.span_count = len(spans)
+                opts_struct.span_size = ctypes.sizeof(_LlSpan)
             opts_ptr = ctypes.byref(opts_struct)
 
         result = ctypes.c_void_p()

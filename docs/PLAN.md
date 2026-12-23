@@ -497,3 +497,9 @@ Acceptance criteria:
 
 - **2026-12-23 — Use after free in the German speller.**
   - Removing an ignored word (`ll_speller_remove_ignore_word()`) freed the words that the sorted list of the German speller pointed to. The list has its own copies now.
+
+- **2026-12-23 — Spans for what is not prose.**
+  - `ll_check_options.spans` marks formulas, code and the like (`LL_SPAN_OBJECT`) and footnote marks (`LL_SPAN_HIDDEN`). `src/core/spans.c` makes a copy of the text for the check, with one U+FFFC for each object and nothing for each hidden span, and takes the matches back to the text; no language or rule knows about it. Python has `CheckOptions(spans=[Span(...)])`. Without spans nothing changes.
+  - `ll_check_options_init()` cleared as many bytes as the structure has in the library, so any new field would have been written past the structure of a program compiled before. It is now a macro over `ll_check_options_init_sized()`, and the old symbol keeps to the 0.4 structure.
+  - Next: agreement across an object (`La matriz $A$ es cuadrado`), labels that rules can use, and spans in `ll_analyze()`.
+  - Known, from before: after U+2011, the Spanish spelling match starts inside of the character (`bien‑herror`).

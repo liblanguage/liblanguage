@@ -54,8 +54,9 @@ Module-level `supported_languages()` lists the compiled-in language codes
 `en-GB`, `en-AU`, `en-CA`, `en-NZ`, `en-ZA`), locales and feature flags.
 `CheckOptions` supports `rules`, `exclude_rules`, `categories`,
 `exclude_categories`, `include_disabled`, `include_picky`,
-`keep_overlapping_matches`, `include_spelling`, `max_suggestions` and
-`max_text_bytes`; `Engine.check_sentence()` checks a single sentence without
+`keep_overlapping_matches`, `include_spelling`, `max_suggestions`,
+`max_text_bytes` and `spans` (`Span(start, end, role)` in UTF-8 bytes, for
+formulas or code, and with `SPAN_HIDDEN` for footnote marks); `Engine.check_sentence()` checks a single sentence without
 splitting. `Speller` exposes `check`, `suggest`, `add_word`/`remove_word`
 (personal dictionary) and ignore/prohibit list mutations (Morfologik
 languages: `es`, English variants, `it`, `sk`, `ro`, `fr`).

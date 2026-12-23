@@ -78,6 +78,19 @@ typedef struct ll_match {
     size_t suggestion_count;
 } ll_match;
 
+/* What a span of the text is to the sentence. */
+#define LL_SPAN_OBJECT 1u /* it has a place in the sentence: a formula, code, an image */
+#define LL_SPAN_HIDDEN 2u /* the sentence reads as if it were not there: a footnote mark */
+
+/* A part of the text that is not prose. It is never analyzed, and no match
+ * overlaps it. */
+typedef struct ll_span {
+    size_t from;               /* UTF-8 byte offset in the input text */
+    size_t to;                 /* UTF-8 byte offset (exclusive) */
+    uint32_t role;             /* LL_SPAN_*; an unknown one is an error */
+    uint32_t reserved;         /* must be 0 */
+} ll_span;
+
 /* Returns non-zero to cancel an in-progress check. */
 typedef int (*ll_cancel_fn)(void *user_data);
 
@@ -110,6 +123,11 @@ typedef struct ll_check_options {
     void *cancel_user_data;
     int include_picky;         /* include rules tagged "picky" (default 0) */
     int keep_overlapping_matches; /* disable LanguageTool CleanOverlappingFilter (default 0) */
+    /* Sorted, not empty and not overlapping. Set span_size to sizeof(ll_span)
+     * along with them. Version 0.4.0 and older ignore these fields. */
+    const ll_span *spans;
+    size_t span_count;
+    size_t span_size;
 } ll_check_options;
 
 #define LL_CHECK_OPTIONS_INIT \
@@ -310,6 +328,11 @@ LL_API int ll_engine_category_info(const ll_engine *engine, const char *lang_cod
 /* Initializes check options with defaults (ABI fields set, include_spelling=1,
  * all other options off/unlimited). Passing NULL is a no-op. */
 LL_API void ll_check_options_init(ll_check_options *opts);
+/* Same, for a structure of struct_size bytes. The macro passes the size that the
+ * caller was compiled with. The plain function, for callers that do not use this
+ * header, only fills the fields up to keep_overlapping_matches. */
+LL_API void ll_check_options_init_sized(ll_check_options *opts, size_t struct_size);
+#define ll_check_options_init(opts) ll_check_options_init_sized((opts), sizeof(ll_check_options))
 
 /* Checks a NUL-terminated UTF-8 text with a loaded language. text must not
  * contain embedded NUL bytes. opts may be NULL for default options. On

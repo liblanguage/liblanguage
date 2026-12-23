@@ -94,9 +94,37 @@ Initialize with `ll_check_options_init(&opts)` or `LL_CHECK_OPTIONS_INIT`. All f
 | `include_spelling` | Run the synthetic spelling rule when present (default: 1). Setting 0 avoids speller cost entirely. |
 | `max_suggestions` | Limit suggestions per match (0 = unlimited). |
 | `max_text_bytes` | Reject longer inputs with `LL_ERROR_TEXT_TOO_LARGE` (0 = unlimited). |
+| `spans`, `span_count`, `span_size` | Parts of the text that are not prose, see below (default: none). |
 | `cancel`, `cancel_user_data` | Callback returning non-zero to abort a check with `LL_ERROR_CANCELLED`; invoked before analysis, per sentence and per candidate rule. |
 | `include_filtered` | Debug/compatibility: include rules with unimplemented filters. |
 | `only_rule_full_id` | Debug/compatibility: test only one full rule id. |
+
+### Spans: formulas, code, footnote marks
+
+A client that knows which parts of its text are not prose passes them as spans. The text and the offsets of the matches stay those of the client.
+
+```c
+/* "La matriz [[1,2],[3,4]] es cuadrada." */
+ll_span spans[] = {{10, 23, LL_SPAN_OBJECT, 0}};
+ll_check_options opts = LL_CHECK_OPTIONS_INIT;
+opts.spans = spans;
+opts.span_count = 1;
+opts.span_size = sizeof(ll_span);
+```
+
+| Role | Meaning |
+|---|---|
+| `LL_SPAN_OBJECT` | It has a place in the sentence: a formula, code, an image. The rules see one unknown token (U+FFFC). |
+| `LL_SPAN_HIDDEN` | The sentence reads as if it were not there: a footnote mark, a comment. |
+
+- The content of a span is never analyzed, not even to split sentences. A plain number is better left in the text: the rules use it (`5 metro` → `5 metros`).
+- No match overlaps a span, and no suggestion has the character that stands for an object. A real error across a span is lost.
+- What is joined to an object with a hyphen is not spell checked (`$n$-ésimo`, `$n$-th`).
+- Agreement does not see through an object yet: `La matriz $A$ es cuadrado` is not reported.
+- Spans must be sorted, not empty, without overlaps and at UTF-8 character boundaries, with a known role and `reserved` set to 0. Anything else is `LL_ERROR_INVALID_ARGUMENT`.
+- `ll_span` can grow at the end: `span_size` tells which one the client has. Fields that the library does not know must be 0.
+- Version 0.4.0 and older ignore the spans without an error. A client that loads the library at run time can look for the symbol `ll_check_options_init_sized`, which came with them.
+- `ll_analyze()` has no options, and so no spans.
 
 ### Check entry points
 
@@ -146,7 +174,8 @@ int  ll_engine_find_rule(const ll_engine *engine, const char *lang_code, const c
 int  ll_engine_category_count(const ll_engine *engine, const char *lang_code, size_t *count);
 int  ll_engine_category_info(const ll_engine *engine, const char *lang_code, size_t index, ll_category_info *out);
 
-void ll_check_options_init(ll_check_options *opts);
+void ll_check_options_init(ll_check_options *opts);   /* a macro over the next one */
+void ll_check_options_init_sized(ll_check_options *opts, size_t struct_size);
 int  ll_check(ll_engine *engine, const char *lang_code, const char *text,
               const ll_check_options *opts, ll_result **out);
 int  ll_check_text(ll_engine *engine, const char *lang_code, const char *text, size_t text_len,

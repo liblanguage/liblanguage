@@ -4577,6 +4577,147 @@ static void test_extension_and_custom_rules(void) {
     remove_flat_dir(dir);
 }
 
+/* Checks a text where [[...]] are objects and {{...}} hidden spans. */
+static ll_result *check_spans(const char *code, const char *marked, char *text) {
+    ll_span spans[16];
+    memset(spans, 0, sizeof(spans));
+    size_t count = 0, n = 0;
+    for (const char *p = marked; *p;) {
+        if (strncmp(p, "[[", 2) == 0 || strncmp(p, "{{", 2) == 0) {
+            spans[count].role = *p == '[' ? LL_SPAN_OBJECT : LL_SPAN_HIDDEN;
+            spans[count].from = n;
+            p += 2;
+        } else if (strncmp(p, "]]", 2) == 0 || strncmp(p, "}}", 2) == 0) {
+            spans[count++].to = n;
+            p += 2;
+        } else {
+            text[n++] = *p++;
+        }
+    }
+    text[n] = '\0';
+    ll_check_options opts = LL_CHECK_OPTIONS_INIT;
+    opts.spans = spans;
+    opts.span_count = count;
+    opts.span_size = sizeof(ll_span);
+    ll_result *res = NULL;
+    CHECK(ll_check(g_engine, code, text, &opts, &res) == LL_OK && res, marked);
+    for (size_t i = 0; i < ll_result_count(res); i++) {
+        const ll_match *m = ll_result_get(res, i);
+        CHECK(m->from <= m->to && m->to <= n, marked);
+        for (size_t k = 0; k < count; k++) CHECK(m->to <= spans[k].from || m->from >= spans[k].to, marked);
+        for (size_t k = 0; k < m->suggestion_count; k++)
+            CHECK(strstr(m->suggestions[k], "\xEF\xBF\xBC") == NULL, marked);
+    }
+    return res;
+}
+
+/* expected: the text of the only match, or NULL */
+static void expect_spans(const char *code, const char *marked, const char *expected, const char *suggestion) {
+    char text[512];
+    ll_result *res = check_spans(code, marked, text);
+    size_t n = ll_result_count(res);
+    CHECK(n == (expected ? 1u : 0u), marked);
+    if (n != (expected ? 1u : 0u))
+        for (size_t i = 0; i < n; i++) printf("  %s\n", ll_result_get(res, i)->rule_id);
+    if (expected && n == 1) {
+        const ll_match *m = ll_result_get(res, 0);
+        CHECK(m->to - m->from == strlen(expected) && strncmp(text + m->from, expected, m->to - m->from) == 0, marked);
+        CHECK(m->suggestion_count > 0 && strcmp(m->suggestions[0], suggestion) == 0, marked);
+    }
+    ll_result_free(res);
+}
+
+static int span_status(const char *text, const void *spans, size_t count, size_t size) {
+    ll_check_options opts;
+    ll_check_options_init(&opts);
+    opts.spans = (const ll_span *)spans;
+    opts.span_count = count;
+    opts.span_size = size;
+    ll_result *res = NULL;
+    int rc = ll_check(g_engine, "es", text, &opts, &res);
+    CHECK((rc == LL_OK) == (res != NULL), "a result only without errors");
+    ll_result_free(res);
+    return rc;
+}
+
+static void test_spans(void) {
+    expect_spans("en", "With legs [[a = 3 m]] and [[b = 4 m]], the the hypotenuse is [[c = sqrt(a^2 + b^2) = 5 m]].",
+                 "the the", "the");
+    expect_spans("en", "The [[n]]-th term is a [[k]]-dimensional vector.", NULL, NULL);
+    expect_spans("en", "The value is [[x_1. foo bar]]. The matrix is large.", NULL, NULL);
+    expect_spans("en", "This is an{{12}} test of [[x]].", "an", "a");
+    expect_spans("es", "Con catetos [[a = 3 m]] y [[b = 4 m]], la la hipotenusa es [[c = sqrt(a^2) = 5 m]].", "la la", "la");
+    expect_spans("es", "Si [[x^2 + y_1 > 0]], entonces los solución [[x]] es positiva.", "los solución", "la solución");
+    expect_spans("es", "Las matriz [[[1, 2], [3, 4] ]] son cuadradas.", "Las matriz", "La matriz");
+    expect_spans("es", "El término [[n]]-ésimo de la serie es [[1/n]].", NULL, NULL);
+    expect_spans("es", "El término [[n]]\xE2\x80\x91\xC3\xA9simo de la serie es [[1/n]].", NULL, NULL);
+    expect_spans("es", "El término [[n]] ésimo de la serie.", "ésimo", "estimó");
+    expect_spans("es", "La temperatura{{1}} aumentan con el tiempo.", "aumentan", "aumenta");
+    expect_spans("es", "La temperatura {{(1)}} aumentan con el tiempo {{[2]}}.", "aumentan", "aumenta");
+    /* A mark next to the match stays out of it. */
+    expect_spans("es", "Todo esto es un herror{{1}}.", "herror", "error");
+    expect_spans("es", "Todo esto es un {{1}}herror.", "herror", "error");
+    expect_spans("es", "Esta pala{{1}}bra es correcta.", NULL, NULL);
+    expect_spans("es", "[[x]]", NULL, NULL);
+    expect_spans("es", "{{x}}", NULL, NULL);
+
+    /* Lines and columns are those of the text, also after a line break in a span. */
+    char text[512];
+    ll_result *res = check_spans("es", "Sea [[\xC3\xA1\nb]] y los solución.", text);
+    CHECK(ll_result_count(res) == 1 && ll_result_get(res, 0)->line == 2 && ll_result_get(res, 0)->column == 5,
+          "line and column with spans");
+    ll_result_free(res);
+
+    /* No language says anything about the objects themselves. */
+    static const char *const all[][2] = {
+        {"es", "Si [[x_1 zz]], entonces [[y qq]] es positivo. [[x]] es grande."},
+        {"gl", "Se [[x_1 zz]], ent\xC3\xB3n [[y qq]] \xC3\xA9 positivo. [[x]] \xC3\xA9 grande."},
+        {"it", "Se [[x_1 zz]], allora [[y qq]] \xC3\xA8 positivo. Il termine [[n]]-esimo \xC3\xA8 grande."},
+        {"da", "Hvis [[x_1 zz]], s\xC3\xA5 er [[y qq]] positiv. [[x]] er stor."},
+        {"sk", "Ak [[x_1 zz]], potom [[y qq]] je kladn\xC3\xA9. [[x]] je ve\xC4\xBEk\xC3\xA9."},
+        {"ro", "Dac\xC4\x83 [[x_1 zz]], atunci [[y qq]] este pozitiv. [[x]] este mare."},
+        {"en", "If [[x_1 zz]], then [[y qq]] is positive. [[x]] is large."},
+        {"fr", "Si [[x_1 zz]], alors [[y qq]] est positif. Le [[n]]-i\xC3\xA8me terme est grand."},
+        {"ast", "Si [[x_1 zz]], ent\xC3\xB3s [[y qq]] ye positivu. [[x]] ye grande."},
+        {"br", "Bras eo [[x_1 zz]]. [[y qq]] a zo bras."},
+        {"pt-PT", "Se [[x_1 zz]], ent\xC3\xA3o [[y qq]] \xC3\xA9 positivo. O termo [[n]]-\xC3\xA9simo \xC3\xA9 grande."},
+        {"de-DE", "Wenn [[x_1 zz]], dann ist [[y qq]] positiv. Das [[n]]-te Glied ist gro\xC3\x9F."},
+        {"ca", "Si [[x_1 zz]], llavors [[y qq]] \xC3\xA9s positiu. El terme [[n]]-\xC3\xA8sim \xC3\xA9s gran."},
+    };
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) expect_spans(all[i][0], all[i][1], NULL, NULL);
+
+    const char *t = "\xC3\xA1 b c";
+    ll_span two[2] = {{0, 2, LL_SPAN_OBJECT, 0}, {3, 4, LL_SPAN_HIDDEN, 0}};
+    CHECK(span_status(t, two, 2, sizeof(ll_span)) == LL_OK, "valid spans");
+    CHECK(span_status(t, NULL, 1, sizeof(ll_span)) == LL_ERROR_INVALID_ARGUMENT, "NULL spans");
+    CHECK(span_status(t, two, 2, 0) == LL_ERROR_INVALID_ARGUMENT, "span_size not set");
+    CHECK(span_status(t, NULL, 0, 0) == LL_OK, "no spans");
+    ll_span bad[] = {{1, 2, LL_SPAN_OBJECT, 0}, {0, 1, LL_SPAN_OBJECT, 0}, {3, 3, LL_SPAN_OBJECT, 0},
+                     {4, 3, LL_SPAN_OBJECT, 0}, {3, 99, LL_SPAN_OBJECT, 0}, {3, 4, 0, 0}, {3, 4, 77, 0},
+                     {3, 4, LL_SPAN_OBJECT, 1}};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(span_status(t, &bad[i], 1, sizeof(ll_span)) == LL_ERROR_INVALID_ARGUMENT, "invalid span");
+    ll_span order[2] = {two[1], two[0]}, overlap[2] = {{0, 4, LL_SPAN_OBJECT, 0}, {3, 5, LL_SPAN_OBJECT, 0}};
+    CHECK(span_status(t, order, 2, sizeof(ll_span)) == LL_ERROR_INVALID_ARGUMENT, "spans out of order");
+    CHECK(span_status(t, overlap, 2, sizeof(ll_span)) == LL_ERROR_INVALID_ARGUMENT, "spans that overlap");
+
+    /* A client with a newer, larger ll_span. */
+    struct { ll_span s; size_t extra; } newer[2] = {{two[0], 0}, {two[1], 0}};
+    CHECK(span_status(t, newer, 2, sizeof(newer[0])) == LL_OK, "larger spans with defaults");
+    newer[1].extra = 1;
+    CHECK(span_status(t, newer, 2, sizeof(newer[0])) == LL_ERROR_INVALID_ARGUMENT, "unknown field in use");
+
+    /* A client compiled with 0.4: the function must not write after its structure. */
+    ll_check_options old;
+    memset(&old, 0x5A, sizeof(old));
+    (ll_check_options_init)(&old);
+    CHECK(old.struct_size == offsetof(ll_check_options, spans) && old.include_spelling == 1, "0.4 options");
+    CHECK(((unsigned char *)&old)[offsetof(ll_check_options, spans)] == 0x5A, "0.4 options are not overrun");
+    res = NULL;
+    CHECK(ll_check(g_engine, "es", "Hola.", &old, &res) == LL_OK && res, "0.4 options have no spans");
+    ll_result_free(res);
+}
+
 int main(void) {
     CHECK(ll_engine_new(&g_engine) == 0, "engine_new");
     if (!g_engine) return 1;
@@ -4653,6 +4794,7 @@ int main(void) {
     test_english_coherency();
     test_english_variants();
     test_public_api();
+    test_spans();
     test_extension_and_custom_rules();
     test_concurrency();
     ll_engine_free(g_engine);

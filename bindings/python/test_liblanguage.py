@@ -9,6 +9,8 @@ from liblanguage import (
     CheckOptions,
     Engine,
     LanguageError,
+    SPAN_HIDDEN,
+    Span,
     __version__,
     supported_languages,
     version,
@@ -1067,6 +1069,25 @@ class TestLibLanguage(unittest.TestCase):
             matches = engine.check("Distance 5km.", "en",
                                    CheckOptions(rules=["UNIT_SPACE[1]"], include_picky=True))
             self.assertEqual(len(matches), 1)
+
+    def test_spans(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            text = "Sí: si x^2 + y_1 > 0, entonces los solución x es positiva."
+            data = text.encode("utf-8")
+            formulas = [Span(data.index(f), data.index(f) + len(f)) for f in (b"x^2 + y_1 > 0", b"x es")]
+            formulas[1] = Span(formulas[1].start, formulas[1].start + 1)
+            matches = engine.check(text, "es", CheckOptions(spans=formulas))
+            self.assertEqual([(m.text, m.suggestions) for m in matches],
+                             [("los solución", ("la solución", "las soluciones"))])
+            self.assertEqual(matches[0].start, data.index("los solución".encode("utf-8")))
+            note = "La temperatura1 aumentan con el tiempo."
+            matches = engine.check(note, "es", CheckOptions(spans=[Span(14, 15, SPAN_HIDDEN)]))
+            self.assertEqual([m.text for m in matches], ["aumentan"])
+            with self.assertRaises(LanguageError):
+                engine.check(text, "es", CheckOptions(spans=[Span(5, 5)]))
+            with self.assertRaises(ValueError):
+                engine.check(text, "es", CheckOptions(spans=[Span(-1, 5)]))
 
 
 if __name__ == "__main__":

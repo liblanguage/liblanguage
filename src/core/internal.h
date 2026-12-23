@@ -711,7 +711,32 @@ struct ll_engine {
     size_t n_langs;
 };
 
+/* Spans of the text that are not prose (src/core/spans.c). */
+typedef struct ll_span_place {
+    size_t from, to; /* in the text */
+    size_t at, len;  /* in the copy that is checked; len is 0 for hidden spans */
+} ll_span_place;
+
+typedef struct ll_span_map {
+    char *text; /* the copy that is checked */
+    size_t len;
+    ll_span_place *items;
+    size_t n;
+} ll_span_map;
+
+/* Returns an ll_status. */
+int ll_span_map_init(ll_span_map *map, const char *text, size_t text_len, const void *spans, size_t count,
+                     size_t span_size, char *err, size_t errsz);
+void ll_span_map_free(ll_span_map *map);
+/* These take positions in the copy. */
+int ll_span_map_touches(const ll_span_map *map, size_t from, size_t to);
+int ll_span_map_joined(const ll_span_map *map, size_t from, size_t to); /* to an object: "￼-th" */
+void ll_span_map_to_text(const ll_span_map *map, size_t *from, size_t *to);
+/* Whether a string has the character that stands for the objects of the map. */
+int ll_span_map_has_object(const ll_span_map *map, const char *s);
+
 struct ll_result {
+    const ll_span_map *spans; /* only during the check; NULL without spans */
     ll_arena arena;
     ll_match *matches;
     const ll_rule **match_rules; /* parallel array for overlap/priority filtering */

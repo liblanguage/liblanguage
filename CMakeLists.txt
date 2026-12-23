@@ -96,6 +96,7 @@ set(LL_SOURCES
     src/core/tokenizer.c
     src/core/tagger.c
     src/core/sentence.c
+    src/core/spans.c
     src/lang/es/spanish.c
     src/lang/es/spanish_tokenizer.c
     src/lang/es/spanish_tagger.c

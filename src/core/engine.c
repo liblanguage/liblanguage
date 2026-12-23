@@ -1109,12 +1109,17 @@ static void compute_line_col(const char *text, size_t offset, size_t *line, size
 /* Checking                                                           */
 /* ------------------------------------------------------------------ */
 
-void ll_check_options_init(ll_check_options *opts) {
-    if (!opts) return;
-    memset(opts, 0, sizeof(*opts));
-    opts->struct_size = sizeof(*opts);
+void ll_check_options_init_sized(ll_check_options *opts, size_t struct_size) {
+    if (!opts || struct_size < offsetof(ll_check_options, include_picky)) return;
+    memset(opts, 0, struct_size);
+    opts->struct_size = struct_size;
     opts->abi_version = LL_ABI_VERSION;
     opts->include_spelling = 1;
+}
+
+/* Programs compiled with 0.4 call this one, and their structure ends there. */
+void (ll_check_options_init)(ll_check_options *opts) {
+    ll_check_options_init_sized(opts, offsetof(ll_check_options, spans));
 }
 
 static int validate_check_options(const ll_check_options *opts) {
@@ -1135,6 +1140,11 @@ static int opts_keep_overlapping_matches(const ll_check_options *opts) {
     if (opts->struct_size < offsetof(ll_check_options, keep_overlapping_matches) + sizeof(int))
         return 0;
     return opts->keep_overlapping_matches != 0;
+}
+
+static size_t opts_span_count(const ll_check_options *opts) {
+    if (!opts || opts->struct_size < offsetof(ll_check_options, span_size) + sizeof(size_t)) return 0;
+    return opts->span_count;
 }
 
 static int text_starts_with(const char *s, const char *prefix) {
@@ -1229,8 +1239,17 @@ static void strip_suggestion_tags(char *s) {
     }
 }
 
+static int match_respects_spans(const ll_span_map *spans, const ll_language *lang, const ll_rule_match *rm) {
+    if (ll_span_map_touches(spans, rm->from, rm->to)) return 0;
+    for (size_t i = 0; i < rm->n_suggestions; i++)
+        if (ll_span_map_has_object(spans, rm->suggestions[i])) return 0;
+    /* "$n$-th": the rest of a word is not a word */
+    return !(lang->spelling && rm->rule == &lang->spelling->rule && ll_span_map_joined(spans, rm->from, rm->to));
+}
+
 static int result_add_match(ll_result *res, const ll_language *lang, const ll_rule_match *rm,
                             const char *text, const ll_check_options *opts) {
+    if (res->spans && !match_respects_spans(res->spans, lang, rm)) return 0;
     if (res->n_matches == res->cap_matches) {
         size_t nc = res->cap_matches ? res->cap_matches * 2 : 16;
         ll_match *ni = (ll_match *)realloc(res->matches, nc * sizeof(ll_match));
@@ -1970,9 +1989,25 @@ static int filter_matches(ll_result *res, ll_language *lang, const char *text, c
     return 0;
 }
 
-static int check_impl(ll_engine *engine, const char *lang_code, const char *text,
+/* The positions of the copy that was checked, back in the text. */
+static void matches_to_text(ll_result *res, const ll_span_map *spans, const char *text) {
+    size_t w = 0;
+    for (size_t i = 0; i < res->n_matches; i++) {
+        ll_match m = res->matches[i];
+        /* The filters of a language can move a match. */
+        if (ll_span_map_touches(spans, m.from, m.to)) continue;
+        ll_span_map_to_text(spans, &m.from, &m.to);
+        compute_line_col(text, m.from, &m.line, &m.column);
+        res->match_rules[w] = res->match_rules[i];
+        res->matches[w++] = m;
+    }
+    res->n_matches = w;
+}
+
+static int check_impl(ll_engine *engine, const char *lang_code, const char *input,
                       size_t text_len, const ll_check_options *opts, ll_result **out,
                       int single_sentence) {
+    const char *text = input; /* what is checked: with spans, a copy without them */
     clear_last_error();
     if (out) *out = NULL;
     if (!engine || !lang_code || !text || !out) {
@@ -2006,11 +2041,24 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
     ll_arena_init(&res->arena);
     char err[512] = {0};
     int rc = 0;
+    ll_span_map spans = {0};
+    if (opts_span_count(opts) > 0) {
+        rc = ll_span_map_init(&spans, input, text_len, opts->spans, opts->span_count, opts->span_size, err,
+                              sizeof(err));
+        if (rc != LL_OK) {
+            set_last_error("%s", err);
+            ll_result_free(res);
+            return rc;
+        }
+        text = spans.text;
+        res->spans = &spans;
+    }
     if (single_sentence) {
         ll_sentence s;
         memset(&s, 0, sizeof(s));
         if (ll_analyze_single_sentence(lang, text, &s, err, sizeof(err)) != 0) {
             set_last_error("%s", err[0] ? err : "analysis failed");
+            ll_span_map_free(&spans);
             ll_sentence_free(&s);
             ll_result_free(res);
             return LL_ERROR_CHECK_FAILED;
@@ -2022,6 +2070,7 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
         ll_sentence_vec sentences = {0};
         if (ll_analyze_text_internal(engine, lang, text, &sentences, err, sizeof(err)) != 0) {
             set_last_error("%s", err[0] ? err : "analysis failed");
+            ll_span_map_free(&spans);
             ll_sentence_vec_free(&sentences);
             ll_result_free(res);
             return LL_ERROR_CHECK_FAILED;
@@ -2030,6 +2079,9 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *text
         if (rc == 0) rc = filter_matches(res, lang, text, sentences.items, sentences.n, opts);
         ll_sentence_vec_free(&sentences);
     }
+    if (rc == 0 && res->spans) matches_to_text(res, &spans, input);
+    res->spans = NULL;
+    ll_span_map_free(&spans);
     if (rc == -2) {
         set_last_error("check cancelled");
         ll_result_free(res);

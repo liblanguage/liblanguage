@@ -26,6 +26,7 @@ What each source file does and how the main parts work. [`../AGENTS.md`](../AGEN
 | `src/core/disambig.*` | Multiword chunker, global `spelling_global.txt` chunker, `disambiguation.xml` actions. |
 | `src/core/engine.*` | Public API implementation, analysis pipeline, results, language-loader registry and `RepeatedPatternRuleTransformer` (`min_prev_matches`/`distance_tokens`) execution. |
 | `src/core/tokenizer.c`, `tagger.c`, `sentence.c` | Generic tokenizer/tagger/sentence helpers; language specifics come from `ll_language_ops`. |
+| `src/core/spans.c` | `ll_check_options.spans`: the copy of the text that is checked, and the way back to the positions of the text. |
 | `src/lang/es/spanish.c` | Spanish data loading, language-pack ops table, multitoken line preparation. |
 | `src/lang/es/spanish_tokenizer.c` | Spanish tokenizer, email/URL joining, apostrophe lookup/abbreviation hooks. |
 | `src/lang/es/spanish_tagger.c` | Spanish additional tags (`-mente`, prefixes, hyphenated adjectives). |
