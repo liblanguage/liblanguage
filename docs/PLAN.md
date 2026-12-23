@@ -501,7 +501,12 @@ Acceptance criteria:
 - **2026-12-23 — Spans for what is not prose.**
   - `ll_check_options.spans` marks formulas, code and the like (`LL_SPAN_OBJECT`) and footnote marks (`LL_SPAN_HIDDEN`). `src/core/spans.c` makes a copy of the text for the check, with one U+FFFC for each object and nothing for each hidden span, and takes the matches back to the text; no language or rule knows about it. Python has `CheckOptions(spans=[Span(...)])`. Without spans nothing changes.
   - `ll_check_options_init()` cleared as many bytes as the structure has in the library, so any new field would have been written past the structure of a program compiled before. It is now a macro over `ll_check_options_init_sized()`, and the old symbol keeps to the 0.4 structure.
-  - Next: agreement across an object (`La matriz $A$ es cuadrado`), labels that rules can use, and spans in `ll_analyze()`.
+  - Next: labels that rules can use, and spans in `ll_analyze()`.
 
 - **2026-12-23 — Offsets after U+2010 and U+2011 in Spanish.**
   - The Spanish tokenizer counted one byte for these hyphens, so the next words of the compound (`bien‑herror`) started inside of the character.
+
+- **2026-12-23 — Agreement across objects in Spanish and English.**
+  - When an object names a noun (`La matriz $A$ es cuadrado`), the text is checked again without these objects, only with the agreement rules that the language lists in `ll_language_ops.see_through`, and what the first pass did not report is added. Texts without such objects do not have a second pass.
+  - An object that follows a noun but goes with the next one is a quantity (`en el caso $n$ términos`) and stays. The rules for nouns and adjectives (`AGREEMENT_POSTPONED_ADJ`) are out for the same reason.
+  - Next: measure French, German and Catalan, where the same rules seem to work.

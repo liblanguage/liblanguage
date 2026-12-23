@@ -427,6 +427,11 @@ int ll_english_priority_for_id(ll_language *lang, const char *id) {
     return ll_base_priority_for_id(id);
 }
 
+static const char *const see_through_rules[] = {
+    "AGREEMENT_SENT_START", "AGREEMENT_SENT_START_2", "SINGULAR_AGREEMENT_SENT_START", "SUBJECT_VERB_AGREEMENT",
+    "SUBJECT_VERB_AGREEMENT_PLURAL", NULL};
+static const ll_see_through see_through = {.noun = "NN", .rules = see_through_rules};
+
 static const ll_language_ops english_ops = {
     .tokenize = ll_english_tokenize,
     .prepare_token = ll_english_prepare_token,
@@ -442,6 +447,7 @@ static const ll_language_ops english_ops = {
     .free_filters = ll_english_filters_free_language,
     .rule_priority_for_id = ll_english_priority_for_id,
     .default_style_priority = -50,
+    .see_through = &see_through,
 };
 
 static int english_load_extra_rules(ll_language *lang, ll_parse_ctx *ctx, const char *data_dir,

@@ -80,6 +80,38 @@ int ll_span_map_init(ll_span_map *map, const char *text, size_t text_len, const 
     return LL_OK;
 }
 
+int ll_span_map_without(ll_span_map *out, const ll_span_map *map, const unsigned char *drop, const char *text,
+                        size_t text_len) {
+    memset(out, 0, sizeof(*out));
+    out->items = (ll_span_place *)malloc((map->n + 1) * sizeof(*out->items));
+    out->text = (char *)malloc(map->len + 1);
+    if (!out->items || !out->text) {
+        ll_span_map_free(out);
+        return LL_ERROR_OUT_OF_MEMORY;
+    }
+    size_t done = 0, n = 0;
+    for (size_t i = 0; i < map->n; i++) {
+        ll_span_place p = map->items[i];
+        if (drop[i]) {
+            p.len = 0;
+            if (p.from > done && text[p.from - 1] == ' ') p.from--;
+        }
+        memcpy(out->text + n, text + done, p.from - done);
+        n += p.from - done;
+        p.at = n;
+        memcpy(out->text + n, OBJECT, p.len);
+        n += p.len;
+        done = p.to;
+        out->items[i] = p;
+    }
+    memcpy(out->text + n, text + done, text_len - done);
+    n += text_len - done;
+    out->text[n] = '\0';
+    out->len = n;
+    out->n = map->n;
+    return LL_OK;
+}
+
 void ll_span_map_free(ll_span_map *map) {
     if (!map) return;
     free(map->items);

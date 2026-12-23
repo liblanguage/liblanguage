@@ -4661,6 +4661,38 @@ static void test_spans(void) {
     expect_spans("es", "[[x]]", NULL, NULL);
     expect_spans("es", "{{x}}", NULL, NULL);
 
+    /* Agreement across an object that names a noun, in the languages that have it. */
+    expect_spans("es", "La matriz [[A]] es cuadrado.", "cuadrado", "cuadrada");
+    expect_spans("es", "Los coeficientes [[a_i]] depende de la temperatura.", "depende", "dependen");
+    expect_spans("es", "Sea [[y]] real. La función lineal [[f(x)]] tienen un máximo en [[x_0]].", "tienen", "tiene");
+    expect_spans("es", "La matriz{{1}} [[A]] es cuadrado.", "cuadrado", "cuadrada");
+    expect_spans("en", "The matrix [[A]] are square.", "are", "is");
+    expect_spans("en", "The functions [[f]] has a maximum at [[x_0]].", "has", "have");
+    expect_spans("es", "La matriz [[A]] es cuadrada. Los puntos [[P]] y [[Q]] son colineales.", NULL, NULL);
+    expect_spans("es", "En el caso [[k]] al menos [[n]] términos son nulos.", NULL, NULL);
+    expect_spans("en", "The film runs [[n]] minutes.", NULL, NULL);
+    expect_spans("en", "The female lays [[n]] eggs.", NULL, NULL);
+    /* One error, found by both passes. */
+    expect_spans("es", "Las matrices [[A]] es cuadradas.", "es cuadradas", "es cuadrada");
+    {
+        const char *t = "La matriz A es cuadrado.";
+        ll_span name = {10, 11, LL_SPAN_OBJECT, 0};
+        const char *id = "CONCORDANCIAS_ATRIBUTO", *other = "SUJETO_VERBO_NUMERO";
+        for (int k = 0; k < 4; k++) {
+            ll_check_options o = LL_CHECK_OPTIONS_INIT;
+            o.spans = &name;
+            o.span_count = 1;
+            o.span_size = sizeof(name);
+            if (k == 0) { o.exclude_rules = &id; o.exclude_rule_count = 1; }
+            if (k == 1) { o.rules = &other; o.rule_count = 1; }
+            if (k == 2) { o.rules = &id; o.rule_count = 1; }
+            ll_result *r = NULL;
+            int rc = k == 3 ? ll_check_sentence(g_engine, "es", t, &o, &r) : ll_check(g_engine, "es", t, &o, &r);
+            CHECK(rc == LL_OK && ll_result_count(r) == (k < 2 ? 0u : 1u), "options in the second pass");
+            ll_result_free(r);
+        }
+    }
+
     /* U+2011 has three bytes, although the token is "-". */
     expect_spans("es", "Esto es bien\xE2\x80\x91herror hoy.", "herror", "error");
 

@@ -120,7 +120,7 @@ opts.span_size = sizeof(ll_span);
 - The content of a span is never analyzed, not even to split sentences. A plain number is better left in the text: the rules use it (`5 metro` → `5 metros`).
 - No match overlaps a span, and no suggestion has the character that stands for an object. A real error across a span is lost.
 - What is joined to an object with a hyphen is not spell checked (`$n$-ésimo`, `$n$-th`).
-- Agreement does not see through an object yet: `La matriz $A$ es cuadrado` is not reported.
+- In Spanish and English, a verb or an attribute still agrees with a noun that an object names: `La matriz $A$ es cuadrado` → `cuadrada`. An adjective right after the object is not checked (`La función $f$ continuo`), nor is any of this in the other languages.
 - Spans must be sorted, not empty, without overlaps and at UTF-8 character boundaries, with a known role and `reserved` set to 0. Anything else is `LL_ERROR_INVALID_ARGUMENT`.
 - `ll_span` can grow at the end: `span_size` tells which one the client has. Fields that the library does not know must be 0.
 - Version 0.4.0 and older ignore the spans without an error. A client that loads the library at run time can look for the symbol `ll_check_options_init_sized`, which came with them.

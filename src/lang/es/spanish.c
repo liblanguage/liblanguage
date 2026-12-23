@@ -151,6 +151,13 @@ static int spanish_load_style_rules(ll_language *lang, ll_parse_ctx *ctx, const 
 #endif
 }
 
+static const char *const see_through_rules[] = {
+    "SUJETO_VERBO_NUMERO", "SUJETO_VERBO_CONCORDANCIA", "CONCORDANCIAS_ATRIBUTO", "AGREEMENT_SUBJECT_VERB_SG_PL",
+    "AGREEMENT_SUBJECT_VERB_PL_SG", "AGREEMENT_SER_ADJ_SG", "AGREEMENT_SER_ADJ_PL", NULL};
+/* Not the agreement of nouns and adjectives: "al menos ￼ términos" */
+static const ll_see_through see_through = {
+    .noun = "N", .postponed_adj = "A", .rules = see_through_rules};
+
 static const ll_language_ops spanish_ops = {
     .tokenize = ll_spanish_tokenize,
     .prepare_token = ll_spanish_prepare_token,
@@ -163,6 +170,7 @@ static const ll_language_ops spanish_ops = {
     .load_filters = ll_spanish_filters_load_language,
     .free_filters = ll_spanish_filters_free_language,
     .rule_priority_for_id = ll_spanish_priority_for_id,
+    .see_through = &see_through,
 };
 
 int ll_spanish_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz) {

@@ -634,6 +634,14 @@ typedef struct ll_native_rule {
 #define LL_MARK_TYPEWRITER_APOSTROPHE 1
 #define LL_MARK_TYPOGRAPHIC_APOSTROPHE 2
 
+/* Agreement across an object of the text: "La matriz ￼ es cuadrado". The text is
+ * checked again without the objects that name a noun, and only with these rules. */
+typedef struct ll_see_through {
+    const char *noun;          /* start of its POS tags */
+    const char *postponed_adj; /* same, if it can be between the noun and the object; or NULL */
+    const char *const *rules;  /* ids; the rules must not need to know about the object */
+} ll_see_through;
+
 typedef struct ll_language_ops {
     int (*tokenize)(ll_language *lang, const char *text, ll_raw_token_vec *out);
     int (*prepare_token)(ll_language *lang, const char *word, const char *prev, const char *next,
@@ -669,6 +677,7 @@ typedef struct ll_language_ops {
                           size_t n_sentences, int (*is_enabled)(const void *ctx, const char *id), const void *ctx);
     /* filterRuleMatchesAfterOverlapping(), called for every match left */
     int (*finish_match)(ll_result *res, ll_match *m, const char *text);
+    const ll_see_through *see_through; /* optional */
 } ll_language_ops;
 
 struct ll_language {
@@ -728,6 +737,10 @@ typedef struct ll_span_map {
 int ll_span_map_init(ll_span_map *map, const char *text, size_t text_len, const void *spans, size_t count,
                      size_t span_size, char *err, size_t errsz);
 void ll_span_map_free(ll_span_map *map);
+/* The map of the same text where the objects of drop are hidden, together with the
+ * space before them. */
+int ll_span_map_without(ll_span_map *out, const ll_span_map *map, const unsigned char *drop, const char *text,
+                        size_t text_len);
 /* These take positions in the copy. */
 int ll_span_map_touches(const ll_span_map *map, size_t from, size_t to);
 int ll_span_map_joined(const ll_span_map *map, size_t from, size_t to); /* to an object: "￼-th" */

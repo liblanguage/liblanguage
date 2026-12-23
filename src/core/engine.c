@@ -2004,6 +2004,153 @@ static void matches_to_text(ll_result *res, const ll_span_map *spans, const char
     res->n_matches = w;
 }
 
+static int token_has_pos(const ll_token *t, const char *prefix) {
+    for (size_t i = 0; prefix && i < t->n_readings; i++)
+        if (t->readings[i].pos && strncmp(t->readings[i].pos, prefix, strlen(prefix)) == 0) return 1;
+    return 0;
+}
+
+/* Marks the objects that name the noun before them: "la matriz ￼", "la función
+ * lineal ￼". In "en el caso ￼ términos" the object goes with the next noun, and
+ * so it may in "the female lays ￼ eggs", where "eggs" could be a verb. */
+static int find_names(const ll_see_through *st, const ll_span_map *spans, const ll_sentence_vec *sentences,
+                      unsigned char *names) {
+    int any = 0;
+    size_t k = 0;
+    for (size_t si = 0; si < sentences->n; si++) {
+        const ll_sentence *s = &sentences->items[si];
+        for (size_t i = 0; i < s->n_tokens; i++) {
+            const ll_token *t = s->tokens;
+            if (t[i].sent_start) continue;
+            while (k < spans->n && (!spans->items[k].len || spans->items[k].at < t[i].start)) k++;
+            if (k == spans->n) return any;
+            if (spans->items[k].at != t[i].start || i < 2) continue;
+            size_t noun = i - 1;
+            if (!token_has_pos(&t[noun], st->noun) && noun > 1 && token_has_pos(&t[noun], st->postponed_adj)) noun--;
+            if (!token_has_pos(&t[noun], st->noun)) continue;
+            if (i + 1 < s->n_tokens && token_has_pos(&t[i + 1], st->noun)) continue;
+            names[k] = 1;
+            any = 1;
+        }
+    }
+    return any;
+}
+
+/* Returns 0 ok, -1 OOM, -2 cancelled, -3 analysis failed. names, if any, has a
+ * place for each span; see find_names(). */
+static int check_copy(ll_engine *engine, ll_language *lang, const char *text, const ll_check_options *opts,
+                      int single_sentence, ll_result *res, unsigned char *names, int *any_name, char *err,
+                      size_t errsz) {
+    ll_sentence_vec sentences = {0};
+    int rc;
+    if (single_sentence) {
+        sentences.items = (ll_sentence *)calloc(1, sizeof(ll_sentence));
+        if (!sentences.items) return -1;
+        sentences.n = sentences.cap = 1;
+        rc = ll_analyze_single_sentence(lang, text, sentences.items, err, errsz);
+    } else {
+        rc = ll_analyze_text_internal(engine, lang, text, &sentences, err, errsz);
+    }
+    if (rc != 0) {
+        ll_sentence_vec_free(&sentences);
+        return -3;
+    }
+    rc = run_all_rules(lang, sentences.items, sentences.n, text, opts, res);
+    if (rc == 0) rc = filter_matches(res, lang, text, sentences.items, sentences.n, opts);
+    if (rc == 0 && names) *any_name = find_names(lang->ops->see_through, res->spans, &sentences, names);
+    ll_sentence_vec_free(&sentences);
+    return rc;
+}
+
+static int copy_match(ll_result *res, const ll_match *m) {
+    if (res->n_matches == res->cap_matches) {
+        size_t nc = res->cap_matches ? res->cap_matches * 2 : 16;
+        ll_match *ni = (ll_match *)realloc(res->matches, nc * sizeof(ll_match));
+        if (!ni) return -1;
+        res->matches = ni;
+        const ll_rule **nr = (const ll_rule **)realloc(res->match_rules, nc * sizeof(*nr));
+        if (!nr) return -1;
+        res->match_rules = nr;
+        res->cap_matches = nc;
+    }
+    ll_match c = *m;
+    const char **fields[] = {&c.rule_id, &c.rule_name, &c.category_id,  &c.category_name,
+                             &c.rule_url, &c.type,     &c.message,      &c.short_message};
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+        if (*fields[i] && !(*fields[i] = ll_arena_strdup(&res->arena, *fields[i]))) return -1;
+    if (m->suggestion_count > 0) {
+        const char **sug = (const char **)ll_arena_alloc(&res->arena, m->suggestion_count * sizeof(char *));
+        if (!sug) return -1;
+        for (size_t i = 0; i < m->suggestion_count; i++)
+            if (!(sug[i] = ll_arena_strdup(&res->arena, m->suggestions[i]))) return -1;
+        c.suggestions = sug;
+    }
+    res->match_rules[res->n_matches] = NULL; /* only the filters use it */
+    res->matches[res->n_matches++] = c;
+    return 0;
+}
+
+/* The rules of ll_see_through that the options select. */
+static const char **see_through_ids(ll_language *lang, const ll_check_options *opts, size_t *n) {
+    const char *const *want = lang->ops->see_through->rules;
+    size_t n_want = 0, total = lang->grammar.n_rules + lang->n_native_rules;
+    while (want[n_want]) n_want++;
+    const char **ids = (const char **)malloc((total + 1) * sizeof(*ids));
+    *n = 0;
+    for (size_t i = 0; ids && i < total; i++) {
+        const ll_rule *r = i < lang->grammar.n_rules ? &lang->grammar.rules[i]
+                                                     : &lang->native_rules[i - lang->grammar.n_rules].rule;
+        if (rule_id_in_list(r, want, n_want) && rule_selected(r, lang, opts))
+            ids[(*n)++] = r->full_id ? r->full_id : r->id;
+    }
+    return ids;
+}
+
+/* Second pass: adds to res, already in the positions of the input, what the
+ * agreement rules find when the objects that name a noun are not there. */
+static int check_through_names(ll_engine *engine, ll_language *lang, const char *input, size_t input_len,
+                               const ll_check_options *opts, int single_sentence, const ll_span_map *spans,
+                               const unsigned char *names, ll_result *res, char *err, size_t errsz) {
+    ll_check_options sub;
+    ll_check_options_init(&sub);
+    if (opts) memcpy(&sub, opts, opts->struct_size < sizeof(sub) ? opts->struct_size : sizeof(sub));
+    sub.struct_size = sizeof(sub);
+    sub.include_spelling = 0;
+    size_t n_ids = 0;
+    const char **ids = see_through_ids(lang, opts, &n_ids);
+    if (!ids) return -1;
+    if (n_ids == 0) {
+        free(ids);
+        return 0;
+    }
+    sub.rules = ids;
+    sub.rule_count = n_ids;
+    ll_span_map without;
+    ll_result *found = (ll_result *)calloc(1, sizeof(*found));
+    if (!found || ll_span_map_without(&without, spans, names, input, input_len) != LL_OK) {
+        free(found);
+        free(ids);
+        return -1;
+    }
+    ll_arena_init(&found->arena);
+    found->spans = &without;
+    int rc = check_copy(engine, lang, without.text, &sub, single_sentence, found, NULL, NULL, err, errsz);
+    if (rc == 0) matches_to_text(found, &without, input);
+    size_t n_first = res->n_matches;
+    for (size_t i = 0; i < found->n_matches && rc == 0; i++) {
+        const ll_match *m = &found->matches[i];
+        int known = 0;
+        for (size_t k = 0; k < n_first && !known; k++)
+            known = res->matches[k].from < m->to && res->matches[k].to > m->from;
+        if (!known) rc = copy_match(res, m);
+    }
+    if (rc == 0 && res->n_matches > n_first) rc = sort_matches_by_from(res);
+    ll_span_map_free(&without);
+    ll_result_free(found);
+    free(ids);
+    return rc;
+}
+
 static int check_impl(ll_engine *engine, const char *lang_code, const char *input,
                       size_t text_len, const ll_check_options *opts, ll_result **out,
                       int single_sentence) {
@@ -2053,35 +2200,26 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *inpu
         text = spans.text;
         res->spans = &spans;
     }
-    if (single_sentence) {
-        ll_sentence s;
-        memset(&s, 0, sizeof(s));
-        if (ll_analyze_single_sentence(lang, text, &s, err, sizeof(err)) != 0) {
-            set_last_error("%s", err[0] ? err : "analysis failed");
-            ll_span_map_free(&spans);
-            ll_sentence_free(&s);
-            ll_result_free(res);
-            return LL_ERROR_CHECK_FAILED;
-        }
-        rc = run_all_rules(lang, &s, 1, text, opts, res);
-        if (rc == 0) rc = filter_matches(res, lang, text, &s, 1, opts);
-        ll_sentence_free(&s);
-    } else {
-        ll_sentence_vec sentences = {0};
-        if (ll_analyze_text_internal(engine, lang, text, &sentences, err, sizeof(err)) != 0) {
-            set_last_error("%s", err[0] ? err : "analysis failed");
-            ll_span_map_free(&spans);
-            ll_sentence_vec_free(&sentences);
-            ll_result_free(res);
-            return LL_ERROR_CHECK_FAILED;
-        }
-        rc = run_all_rules(lang, sentences.items, sentences.n, text, opts, res);
-        if (rc == 0) rc = filter_matches(res, lang, text, sentences.items, sentences.n, opts);
-        ll_sentence_vec_free(&sentences);
+    unsigned char *names = NULL;
+    int any_name = 0;
+    if (res->spans && lang->ops && lang->ops->see_through) {
+        names = (unsigned char *)calloc(spans.n, 1);
+        if (!names) rc = -1;
     }
+    if (rc == 0)
+        rc = check_copy(engine, lang, text, opts, single_sentence, res, names, &any_name, err, sizeof(err));
     if (rc == 0 && res->spans) matches_to_text(res, &spans, input);
+    if (rc == 0 && any_name)
+        rc = check_through_names(engine, lang, input, text_len, opts, single_sentence, &spans, names, res, err,
+                                 sizeof(err));
+    free(names);
     res->spans = NULL;
     ll_span_map_free(&spans);
+    if (rc == -3) {
+        set_last_error("%s", err[0] ? err : "analysis failed");
+        ll_result_free(res);
+        return LL_ERROR_CHECK_FAILED;
+    }
     if (rc == -2) {
         set_last_error("check cancelled");
         ll_result_free(res);
