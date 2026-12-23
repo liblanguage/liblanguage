@@ -127,11 +127,7 @@ static void today(int *d, int *m, int *y) {
     if (ll_get_test_mode()) return;
     time_t now = time(NULL);
     struct tm tm;
-#ifdef _WIN32
-    if (localtime_s(&tm, &now) != 0) return;
-#else
     if (!localtime_r(&now, &tm)) return;
-#endif
     *d = tm.tm_mday, *m = tm.tm_mon + 1, *y = tm.tm_year + 1900;
 }
 

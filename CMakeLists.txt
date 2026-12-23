@@ -51,6 +51,16 @@ if(ZLIB_FOUND)
 endif()
 string(APPEND LL_PC_PRIVATE_LIBS " -lm")
 
+if(WIN32)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" OR MSVC)
+        message(FATAL_ERROR "On Windows liblanguage needs MinGW-w64 (GCC or Clang)")
+    endif()
+    include_directories(src/win32)
+    add_compile_options(-include "${CMAKE_CURRENT_SOURCE_DIR}/src/win32/compat.h")
+    set(LL_WIN32_SOURCES src/win32/compat.c)
+    link_libraries(shell32)
+endif()
+
 add_library(utf8proc STATIC
     third_party/utf8proc/utf8proc.c
 )
@@ -182,7 +192,7 @@ if(LL_BUILD_SHARED)
     set(LL_LIB_TYPE SHARED)
 endif()
 
-add_library(language_objects OBJECT ${LL_SOURCES})
+add_library(language_objects OBJECT ${LL_SOURCES} ${LL_WIN32_SOURCES})
 target_include_directories(language_objects
     PUBLIC include
     PRIVATE src
@@ -227,7 +237,8 @@ set_target_properties(language PROPERTIES
 )
 
 if(LL_BUILD_TOOLS)
-    add_executable(ll-check tools/ll-check.c)
+    # The library does not export the functions of compat.c.
+    add_executable(ll-check tools/ll-check.c ${LL_WIN32_SOURCES})
     target_link_libraries(ll-check PRIVATE language)
     add_executable(ll-conformance tools/ll-conformance.c)
     target_include_directories(ll-conformance PRIVATE src)
@@ -241,11 +252,12 @@ if(LL_BUILD_TOOLS)
     if(ZLIB_FOUND)
         target_link_libraries(ll-data PRIVATE ZLIB::ZLIB)
     endif()
-    add_executable(ll-bench tools/ll-bench.c)
+    add_executable(ll-bench tools/ll-bench.c ${LL_WIN32_SOURCES})
     target_link_libraries(ll-bench PRIVATE language)
 endif()
 
 install(TARGETS language
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

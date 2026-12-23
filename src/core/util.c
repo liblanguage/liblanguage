@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 void ll_set_error(char *err, size_t errsz, const char *fmt, ...) {
     if (!err || errsz == 0) return;
@@ -12,6 +13,52 @@ void ll_set_error(char *err, size_t errsz, const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(err, errsz, fmt, ap);
     va_end(ap);
+}
+
+int ll_temp_file(const char *prefix, char *path, size_t size) {
+#ifdef _WIN32
+    return ll_win32_temp_file(prefix, path, size);
+#else
+    const char *dir = getenv("TMPDIR");
+    if (!dir || !*dir) dir = "/tmp";
+    int n = snprintf(path, size, "%s/%s-XXXXXX", dir, prefix);
+    return n > 0 && (size_t)n < size ? mkstemp(path) : -1;
+#endif
+}
+
+int ll_sbuf_reserve(ll_sbuf *b, size_t extra) {
+    if (b->len + extra + 1 <= b->cap) return 0;
+    size_t nc = b->cap ? b->cap * 2 : 64;
+    while (nc < b->len + extra + 1) nc *= 2;
+    char *nd = (char *)realloc(b->data, nc);
+    if (!nd) {
+        b->failed = 1;
+        return -1;
+    }
+    b->data = nd;
+    b->cap = nc;
+    return 0;
+}
+
+int ll_sbuf_append_n(ll_sbuf *b, const char *s, size_t n) {
+    if (ll_sbuf_reserve(b, n) != 0) return -1;
+    memcpy(b->data + b->len, s, n);
+    b->len += n;
+    b->data[b->len] = '\0';
+    return 0;
+}
+
+int ll_sbuf_append(ll_sbuf *b, const char *s) { return ll_sbuf_append_n(b, s, strlen(s)); }
+
+char *ll_sbuf_take(ll_sbuf *b) {
+    ll_sbuf_append_n(b, "", 0);
+    char *out = b->data;
+    if (b->failed) {
+        free(out);
+        out = NULL;
+    }
+    memset(b, 0, sizeof(*b));
+    return out;
 }
 
 int ll_read_file(const char *path, char **data, size_t *len, char *err, size_t errsz) {

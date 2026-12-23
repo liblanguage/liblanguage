@@ -65,6 +65,9 @@ static const char *default_text(const char *lang) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    ll_win32_init_program(&argc, &argv);
+#endif
     const char *lang = "es";
     const char *data_dir = NULL;
     const char *text_arg = NULL;

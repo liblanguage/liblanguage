@@ -18,7 +18,7 @@ Thirteen languages: Spanish, Galician, Italian, Danish, Slovak, Romanian, Englis
 | Any source file: what it does, how that part works | `docs/09-implementation-notes.md` |
 | What was done and what is next | `docs/PLAN.md` |
 
-In short: `src/core/` is the generic engine, `src/lang/<code>/` has what is particular to each language behind `ll_language_ops` (`internal.h`), `tools/` the command line programs, `bindings/python/` the ctypes binding and `third_party/utf8proc` the vendored Unicode library.
+In short: `src/core/` is the generic engine, `src/lang/<code>/` has what is particular to each language behind `ll_language_ops` (`internal.h`), `src/win32/` what Windows lacks, `tools/` the command line programs, `bindings/python/` the ctypes binding and `third_party/utf8proc` the vendored Unicode library.
 
 ## Build and test
 

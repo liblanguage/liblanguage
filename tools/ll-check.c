@@ -103,6 +103,9 @@ static void print_result(int json, const char *lang, const char *file, const cha
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    ll_win32_init_program(&argc, &argv);
+#endif
     int json = 0, include_all = 0, include_picky = 0, keep_overlaps = 0, include_filtered = 0, no_spelling = 0, sentence = 0;
     const char *rules_csv = NULL, *exclude_rules_csv = NULL;
     const char *categories_csv = NULL, *exclude_categories_csv = NULL;

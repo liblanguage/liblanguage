@@ -479,8 +479,8 @@ static int walk_bundle_dir(const char *root, const char *rel, bundle_item **item
 
 static int make_grammar_xml_pack_bytes(const char *xml_path, unsigned char **out,
                                        size_t *out_len) {
-    char tmpl[] = "/tmp/ll-data-extra-XXXXXX";
-    int fd = mkstemp(tmpl);
+    char tmpl[1024];
+    int fd = ll_temp_file("ll-data-extra", tmpl, sizeof(tmpl));
     if (fd < 0) return -1;
     close(fd);
     ll_arena arena;
@@ -516,8 +516,8 @@ done:
 
 static int make_pack_bytes(const char *data_dir, int grammar_kind,
                            unsigned char **out, size_t *out_len) {
-    char tmpl[] = "/tmp/ll-data-bundle-XXXXXX";
-    int fd = mkstemp(tmpl);
+    char tmpl[1024];
+    int fd = ll_temp_file("ll-data-bundle", tmpl, sizeof(tmpl));
     if (fd < 0) return -1;
     close(fd);
     char *p_grammar = join_path(data_dir, "grammar.xml");
@@ -827,6 +827,9 @@ static int cmd_bundle_info(const char *path) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    ll_win32_init_program(&argc, &argv);
+#endif
     if (argc < 2) {
         usage(stderr);
         return 1;

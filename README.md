@@ -162,6 +162,15 @@ $ ctest --test-dir build
 $ ./build/ll-check --help
 ```
 
+On Windows the same commands work in the UCRT64 shell of [MSYS2](https://www.msys2.org/), with these packages (Visual C++ is not supported):
+
+```console
+$ pacman -S mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,python,pcre2,libxml2,zlib,hunspell}
+$ export LIBLANGUAGE_HUNSPELL_LIBRARY="$(cygpath -w /ucrt64/bin/libhunspell-1.7-0.dll)"
+```
+
+Paths are UTF-8 there too. `libhunspell` is only searched in `LIBLANGUAGE_HUNSPELL_LIBRARY` and next to the library, as `libhunspell-1.7-0.dll`, never in `PATH`.
+
 `fetch_data.py` extracts the raw `data/` tree and verifies every `data/<lang>/manifest.json` (file sizes and SHA-256). The fetched `data/` directory is git-ignored and contains all XML rules, dictionaries, models, word lists and license notices needed by the library, tests, `ll-conformance` and `ll-data`.
 
 Targets:
@@ -325,6 +334,7 @@ The wrapper finds `build/liblanguage.so` (or the platform equivalent) automatica
 
 ```
 include/liblanguage/liblanguage.h   public C API
+src/win32/                          what MinGW lacks of POSIX and C11 threads
 src/core/                           language-independent engine
   fsa.c dict.c                      Morfologik CFSA2 + tag/synth dictionaries
   regex.c                           PCRE2 wrapper + Java compatibility

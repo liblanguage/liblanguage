@@ -61,6 +61,9 @@ static void print_fail(const char *rule_id, int positive, const char *reason, co
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    ll_win32_init_program(&argc, &argv);
+#endif
     const char *rule_filter = NULL;
     int include_filtered = 0;
     int max_fail = 30;

@@ -7,26 +7,34 @@
 
 /* ------------------------------------------------------- numbers (ca.sor) */
 
-static void below_1000(FILE *f, int n) {
+static void below_1000(ll_sbuf *f, int n) {
     static const char *const ones[] = {"",       "un",    "dos",    "tres",    "quatre", "cinc",  "sis",
                                        "set",    "vuit",  "nou",    "deu",     "onze",   "dotze", "tretze",
                                        "catorze", "quinze", "setze", "disset", "divuit", "dinou"};
     static const char *const tens[] = {"",          "",         "vint",    "trenta",   "quaranta",
                                        "cinquanta", "seixanta", "setanta", "vuitanta", "noranta"};
     if (n >= 100) {
-        fprintf(f, n >= 200 ? "%s-cents" : "cent", ones[n / 100]);
+        if (n >= 200) {
+            ll_sbuf_append(f, ones[n / 100]);
+            ll_sbuf_append(f, "-cents");
+        } else {
+            ll_sbuf_append(f, "cent");
+        }
         n %= 100;
-        if (n) fputc(' ', f);
+        if (n) ll_sbuf_append(f, " ");
     }
     if (n >= 20) {
-        fputs(tens[n / 10], f);
-        if (n % 10) fprintf(f, "%s%s", n < 30 ? "-i-" : "-", ones[n % 10]);
+        ll_sbuf_append(f, tens[n / 10]);
+        if (n % 10) {
+            ll_sbuf_append(f, n < 30 ? "-i-" : "-");
+            ll_sbuf_append(f, ones[n % 10]);
+        }
     } else {
-        fputs(ones[n], f);
+        ll_sbuf_append(f, ones[n]);
     }
 }
 
-static void cardinal(FILE *f, const char *s, size_t n) {
+static void cardinal(ll_sbuf *f, const char *s, size_t n) {
     static const struct {
         size_t digits;
         const char *one, *many;
@@ -41,14 +49,15 @@ static void cardinal(FILE *f, const char *s, size_t n) {
         size_t d = scales[i].digits;
         if (n <= d) continue;
         if (n == d + 1 && s[0] == '1') {
-            fputs(scales[i].one, f);
+            ll_sbuf_append(f, scales[i].one);
         } else {
             cardinal(f, s, n - d);
-            fprintf(f, " %s", scales[i].many);
+            ll_sbuf_append(f, " ");
+            ll_sbuf_append(f, scales[i].many);
         }
         s += n - d;
         if (strspn(s, "0") >= d) return;
-        fputc(' ', f);
+        ll_sbuf_append(f, " ");
         cardinal(f, s, d);
         return;
     }
@@ -59,61 +68,48 @@ static void cardinal(FILE *f, const char *s, size_t n) {
 
 /* The function "f": un -> una, dos -> dues, cents -> centes below one million. */
 static char *feminine(const char *s) {
-    char *out = NULL;
-    size_t len = 0;
     const char *start = s;
     for (const char *p; (p = strstr(start, "ili"));) start = p + 3;
-    FILE *f = open_memstream(&out, &len);
-    if (!f) return NULL;
-    fprintf(f, "%.*s", (int)(start - s), s);
+    ll_sbuf f = {0};
+    ll_sbuf_append_n(&f, s, (size_t)(start - s));
     for (const char *p = start; *p;) {
         if (strncmp(p, "un", 2) == 0 && p[2] != 'a') {
-            fputs("una", f);
+            ll_sbuf_append(&f, "una");
             p += 2;
         } else if (strncmp(p, "dos", 3) == 0) {
-            fputs("dues", f);
+            ll_sbuf_append(&f, "dues");
             p += 3;
         } else if (strncmp(p, "cents", 5) == 0) {
-            fputs("centes", f);
+            ll_sbuf_append(&f, "centes");
             p += 5;
         } else {
-            fputc(*p++, f);
+            ll_sbuf_append_n(&f, p++, 1);
         }
     }
-    if (fclose(f) != 0) {
-        free(out);
-        return NULL;
-    }
-    return out;
+    return ll_sbuf_take(&f);
 }
 
 char *ll_catalan_spell_number(const char *input) {
     int is_feminine = strncmp(input, "feminine ", 9) == 0;
     const char *s = is_feminine ? input + 9 : input;
-    char *out = NULL;
-    size_t len = 0;
-    FILE *f = open_memstream(&out, &len);
-    if (!f) return NULL;
+    ll_sbuf f = {0};
     size_t minus = *s == '-' ? 1 : strncmp(s, "\xE2\x88\x92", 3) == 0 ? 3 : 0;
     const char *number = s + minus;
     size_t n = strspn(number, "0123456789");
     const char *rest = number + n;
     size_t decimals = *rest == '.' || *rest == ',' ? strspn(rest + 1, "0123456789") : 0;
     if (n > 0 && n <= 30 && !rest[*rest ? 1 + decimals : 0]) {
-        if (minus) fputs("menys ", f);
-        if (strspn(number, "0") >= n) fputs("zero", f);
-        else cardinal(f, number, n);
-        if (*rest) fputs(" coma", f);
+        if (minus) ll_sbuf_append(&f, "menys ");
+        if (strspn(number, "0") >= n) ll_sbuf_append(&f, "zero");
+        else cardinal(&f, number, n);
+        if (*rest) ll_sbuf_append(&f, " coma");
         for (size_t i = 1; i <= decimals; i++) {
-            fputc(' ', f);
-            if (rest[i] == '0') fputs("zero", f);
-            else below_1000(f, rest[i] - '0');
+            ll_sbuf_append(&f, " ");
+            if (rest[i] == '0') ll_sbuf_append(&f, "zero");
+            else below_1000(&f, rest[i] - '0');
         }
     }
-    if (fclose(f) != 0) {
-        free(out);
-        return NULL;
-    }
+    char *out = ll_sbuf_take(&f);
     if (!is_feminine) return out;
     char *fem = feminine(out);
     free(out);

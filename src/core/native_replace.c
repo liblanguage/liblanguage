@@ -178,10 +178,7 @@ static int load_asr1_file(replace_data *d, const char *data_dir, const char *rel
 
 /* AbstractCheckCaseRule: "Right Phrase=message" -> "right phrase=Right Phrase\tmessage" */
 static char *check_case_lines(const char *content) {
-    char *out = NULL;
-    size_t size = 0;
-    FILE *f = open_memstream(&out, &size);
-    if (!f) return NULL;
+    ll_sbuf out = {0};
     for (const char *line = content; *line;) {
         size_t len = strcspn(line, "\r\n"), n = strcspn(line, "#\r\n");
         const char *eq = memchr(line, '=', n), *msg = eq ? eq + 1 : line + n;
@@ -190,20 +187,21 @@ static char *check_case_lines(const char *content) {
         char *right = strndup(line, end), *lower = right ? ll_utf8_tolower(right) : NULL;
         while (msg < line + n && *msg == ' ') msg++;
         if (lower && *lower) {
-            fprintf(f, "%s=%s", lower, right);
-            if (msg < line + n) fprintf(f, "\t%.*s", (int)(line + n - msg), msg);
-            fputc('\n', f);
+            ll_sbuf_append(&out, lower);
+            ll_sbuf_append(&out, "=");
+            ll_sbuf_append(&out, right);
+            if (msg < line + n) {
+                ll_sbuf_append(&out, "\t");
+                ll_sbuf_append_n(&out, msg, (size_t)(line + n - msg));
+            }
+            ll_sbuf_append(&out, "\n");
         }
         free(right);
         free(lower);
         line += len;
         line += strspn(line, "\r\n");
     }
-    if (fclose(f) != 0) {
-        free(out);
-        return NULL;
-    }
-    return out;
+    return ll_sbuf_take(&out);
 }
 
 static int load_asr2_file(replace_data *d, const char *data_dir, const char *rel) {

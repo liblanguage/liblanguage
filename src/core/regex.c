@@ -1503,33 +1503,8 @@ int ll_regex_match(const ll_regex *re, const char *s) {
     return rc >= 0;
 }
 
-/* Append bytes to a growable buffer. */
-typedef struct {
-    char *data;
-    size_t len, cap;
-} sbuf;
-
-static int sbuf_reserve(sbuf *b, size_t extra) {
-    if (b->len + extra + 1 <= b->cap) return 0;
-    size_t nc = b->cap ? b->cap * 2 : 64;
-    while (nc < b->len + extra + 1) nc *= 2;
-    char *nd = (char *)realloc(b->data, nc);
-    if (!nd) return -1;
-    b->data = nd;
-    b->cap = nc;
-    return 0;
-}
-
-static int sbuf_append_n(sbuf *b, const char *s, size_t n) {
-    if (sbuf_reserve(b, n) != 0) return -1;
-    memcpy(b->data + b->len, s, n);
-    b->len += n;
-    b->data[b->len] = '\0';
-    return 0;
-}
-
 /* Expands a Java replacement template for one match. */
-static int expand_replacement(sbuf *out, const char *repl, const char *src,
+static int expand_replacement(ll_sbuf *out, const char *repl, const char *src,
                               PCRE2_SIZE *ovec, int n_groups) {
     size_t rlen = strlen(repl);
     for (size_t i = 0; i < rlen;) {
@@ -1537,11 +1512,11 @@ static int expand_replacement(sbuf *out, const char *repl, const char *src,
         if (c == '\\' && i + 1 < rlen) {
             char next = repl[i + 1];
             if (next == '$') {
-                if (sbuf_append_n(out, "$", 1) != 0) return -1;
+                if (ll_sbuf_append_n(out, "$", 1) != 0) return -1;
             } else if (next == '\\') {
-                if (sbuf_append_n(out, "\\", 1) != 0) return -1;
+                if (ll_sbuf_append_n(out, "\\", 1) != 0) return -1;
             } else {
-                if (sbuf_append_n(out, &next, 1) != 0) return -1;
+                if (ll_sbuf_append_n(out, &next, 1) != 0) return -1;
             }
             i += 2;
             continue;
@@ -1561,14 +1536,14 @@ static int expand_replacement(sbuf *out, const char *repl, const char *src,
                         long g = strtol(numbuf, &ep, 10);
                         if (ep && *ep == '\0' && g >= 0 && g < n_groups) {
                             if (ovec[2 * g] != PCRE2_UNSET && ovec[2 * g + 1] != PCRE2_UNSET) {
-                                if (sbuf_append_n(out, src + ovec[2 * g], ovec[2 * g + 1] - ovec[2 * g]) != 0) return -1;
+                                if (ll_sbuf_append_n(out, src + ovec[2 * g], ovec[2 * g + 1] - ovec[2 * g]) != 0) return -1;
                             }
                             i = end + 1;
                             continue;
                         }
                     }
                 }
-                if (sbuf_append_n(out, "$", 1) != 0) return -1;
+                if (ll_sbuf_append_n(out, "$", 1) != 0) return -1;
                 i++;
                 continue;
             }
@@ -1596,17 +1571,17 @@ static int expand_replacement(sbuf *out, const char *repl, const char *src,
                 }
                 if (g >= 0) {
                     if (ovec[2 * g] != PCRE2_UNSET && ovec[2 * g + 1] != PCRE2_UNSET) {
-                        if (sbuf_append_n(out, src + ovec[2 * g], ovec[2 * g + 1] - ovec[2 * g]) != 0) return -1;
+                        if (ll_sbuf_append_n(out, src + ovec[2 * g], ovec[2 * g + 1] - ovec[2 * g]) != 0) return -1;
                     }
                     i = gend;
                     continue;
                 }
-                if (sbuf_append_n(out, "$", 1) != 0) return -1;
+                if (ll_sbuf_append_n(out, "$", 1) != 0) return -1;
                 i++;
                 continue;
             }
         }
-        if (sbuf_append_n(out, &c, 1) != 0) return -1;
+        if (ll_sbuf_append_n(out, &c, 1) != 0) return -1;
         i++;
     }
     return 0;
@@ -1621,8 +1596,8 @@ char *ll_regex_replace_all(const ll_regex *re, const char *src, const char *repl
     pcre2_pattern_info(re->code, PCRE2_INFO_CAPTURECOUNT, &capture_count);
     int n_groups = (int)capture_count + 1;
     size_t slen = strlen(src);
-    sbuf out = {0};
-    if (sbuf_reserve(&out, slen + 1) != 0) {
+    ll_sbuf out = {0};
+    if (ll_sbuf_reserve(&out, slen + 1) != 0) {
         pcre2_match_data_free(md);
         return NULL;
     }
@@ -1635,7 +1610,7 @@ char *ll_regex_replace_all(const ll_regex *re, const char *src, const char *repl
         matched_any = 1;
         PCRE2_SIZE *ovec = pcre2_get_ovector_pointer(md);
         if (ovec[0] > pos) {
-            if (sbuf_append_n(&out, src + pos, ovec[0] - pos) != 0) goto oom;
+            if (ll_sbuf_append_n(&out, src + pos, ovec[0] - pos) != 0) goto oom;
         }
         (void)rc;
         if (expand_replacement(&out, repl, src, ovec, n_groups) != 0) goto oom;
@@ -1647,7 +1622,7 @@ char *ll_regex_replace_all(const ll_regex *re, const char *src, const char *repl
             }
             size_t adv = 1;
             while (pos + adv < slen && ((unsigned char)src[pos + adv] & 0xC0) == 0x80) adv++;
-            if (sbuf_append_n(&out, src + ovec[1], adv) != 0) goto oom;
+            if (ll_sbuf_append_n(&out, src + ovec[1], adv) != 0) goto oom;
             pos = ovec[1] + adv;
         } else {
             pos = ovec[1];
@@ -1659,7 +1634,7 @@ char *ll_regex_replace_all(const ll_regex *re, const char *src, const char *repl
         return strdup(src);
     }
     if (pos < slen) {
-        if (sbuf_append_n(&out, src + pos, slen - pos) != 0) goto oom;
+        if (ll_sbuf_append_n(&out, src + pos, slen - pos) != 0) goto oom;
     }
     pcre2_match_data_free(md);
     return out.data;
@@ -1685,15 +1660,15 @@ char *ll_regex_replace_first(const ll_regex *re, const char *src, const char *re
     pcre2_pattern_info(re->code, PCRE2_INFO_CAPTURECOUNT, &capture_count);
     int n_groups = (int)capture_count + 1;
     PCRE2_SIZE *ovec = pcre2_get_ovector_pointer(md);
-    sbuf out = {0};
-    if (sbuf_reserve(&out, slen + 1) != 0) {
+    ll_sbuf out = {0};
+    if (ll_sbuf_reserve(&out, slen + 1) != 0) {
         pcre2_match_data_free(md);
         return NULL;
     }
     out.data[0] = '\0';
-    if (ovec[0] > 0 && sbuf_append_n(&out, s, ovec[0]) != 0) goto oom;
+    if (ovec[0] > 0 && ll_sbuf_append_n(&out, s, ovec[0]) != 0) goto oom;
     if (expand_replacement(&out, repl, s, ovec, n_groups) != 0) goto oom;
-    if (ovec[1] < slen && sbuf_append_n(&out, s + ovec[1], slen - ovec[1]) != 0) goto oom;
+    if (ovec[1] < slen && ll_sbuf_append_n(&out, s + ovec[1], slen - ovec[1]) != 0) goto oom;
     pcre2_match_data_free(md);
     return out.data;
 oom:

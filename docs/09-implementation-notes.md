@@ -20,6 +20,7 @@ What each source file does and how the main parts work. [`../AGENTS.md`](../AGEN
 | `src/core/filters.c` | Generic rule-filter dispatch through `ll_language_ops`. |
 | `src/core/speller.*` | Morfologik Speller port: `findSimilarWords`, `isMisspelled`, plain-text dictionaries, `getSuggestions` (distances 1–3, run-on, case conversion), metadata/replacement pairs. |
 | `src/core/spelling.c` | Synthetic spelling rule layer (`MORFOLOGIK_RULE_*`): ignore/prohibit lists, ignore-word/tag rules, split/join, suggestions, rule integration and priority; dispatches to the Hunspell backend when `lang->hunspell` is set. |
+| `src/win32/` | Windows (MinGW-w64, UCRT): `compat.h`, which CMake includes before every source, replaces `strndup`, `memmem`, `localtime_r` and the file functions, whose paths are UTF-8; `threads.h` is the part of C11 threads in use; `compat.c` also loads Hunspell. `windows.h` is only included in `compat.c`: it defines `far` and `small`. Create temporary files with `ll_temp_file()` and accept `\\` as separator when splitting a path. |
 | `src/core/hunspell.c` | Optional `dlopen`-based `libhunspell` backend implementing `HunspellRule` for Galician/Danish (`HUNSPELL_RULE`): temp aff/dic extraction, WORDCHARS tokenization/masking, ignore/prohibit lists, split/join and suggestions. |
 | `src/core/multitoken.*` | MultitokenSpeller port (`multiwords.txt`, `spelling_global.txt`, `hyphenated_words.txt`); line preparation comes from the pack. |
 | `src/core/srx.*` | SRX sentence segmentation (`segment.srx`, Okapi-compatible rule cascade). |

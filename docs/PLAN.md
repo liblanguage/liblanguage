@@ -426,3 +426,8 @@ Acceptance criteria:
 - **2026-12-22 — Require PCRE2 10.43.**
   - With an older version (Ubuntu 22.04 and 24.04, Debian 12) the library compiled, but some rules of English, French, Portuguese, German and Galician did not ("lookbehind assertion is not fixed length"): they were missing when loading from XML, and the language packs did not load at all. CMake now stops and says so.
   - 10.43 is enough: the whole conformance table is the same as with 10.49.
+
+- **2026-12-22 — Windows.**
+  - The library, the programs and the tests build with MinGW-w64 (UCRT). `src/win32/` has what is missing there; the CI job `windows` runs the tests and the conformance of the thirteen languages in MSYS2.
+  - Paths are UTF-8, also in the arguments of the programs. Hunspell is loaded from `LIBLANGUAGE_HUNSPELL_LIBRARY` or from the directory of the library.
+  - `ll_sbuf` replaces `open_memstream()`, and `ll_temp_file()` the fixed names in `/tmp`.

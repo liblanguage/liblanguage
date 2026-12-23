@@ -62,6 +62,49 @@ jobs:
           ./build/ll-bench --lang gl --iterations 2 --json
           ./build/ll-bench --lang es --iterations 1 --json
 
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Keep the line ends of the data
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Checkout pinned language data
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LL_DATA_REPO }}
+          ref: ${{ env.LL_DATA_TAG }}
+          path: .data-repo
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          pacboy: >-
+            gcc:p cmake:p ninja:p pkgconf:p python:p
+            pcre2:p libxml2:p zlib:p hunspell:p
+      - name: Install and verify language data
+        run: python scripts/fetch_data.py --repo .data-repo
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: Tests
+        run: |
+          export LIBLANGUAGE_HUNSPELL_LIBRARY="$(cygpath -w "$MINGW_PREFIX/bin/libhunspell-1.7-0.dll")"
+          ctest --test-dir build --output-on-failure
+      - name: Conformance
+        run: |
+          export LIBLANGUAGE_HUNSPELL_LIBRARY="$(cygpath -w "$MINGW_PREFIX/bin/libhunspell-1.7-0.dll")"
+          for lang in es gl it da sk ro en fr ast br pt; do
+            ./build/ll-conformance --lang $lang --max-fail 1
+          done
+          # Known upstream examples; see AGENTS.md.
+          ./build/ll-conformance --lang de | grep -F "11503/11505"
+          ./build/ll-conformance --lang ca | grep -F "24876/24892"
+
   asan:
     runs-on: ubuntu-latest
     steps:

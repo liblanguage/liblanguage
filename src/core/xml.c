@@ -111,6 +111,13 @@ static char *decode_entity_value(const char *s, size_t len) {
     return out;
 }
 
+static int is_separator(char c) {
+#ifdef _WIN32
+    if (c == '\\') return 1;
+#endif
+    return c == '/';
+}
+
 /* External entity files are referenced with the path they have in the
  * LanguageTool source tree. Data directories keep the last directory level
  * ("entities/chars.ent"), next to the XML file or one level above it (variant
@@ -124,8 +131,8 @@ static int read_external_entity(const char *xml_path, const char *system_id, siz
         rel--;
     }
     size_t rel_len = (size_t)(system_id + sys_len - rel);
-    const char *slash = strrchr(xml_path, '/');
-    size_t dir_len = slash ? (size_t)(slash - xml_path) + 1 : 0;
+    size_t dir_len = strlen(xml_path);
+    while (dir_len > 0 && !is_separator(xml_path[dir_len - 1])) dir_len--;
     char *path = (char *)malloc(dir_len + rel_len + 1);
     if (!path) {
         ll_set_error(err, errsz, "out of memory");
@@ -143,7 +150,7 @@ static int read_external_entity(const char *xml_path, const char *system_id, siz
         /* Parent directory; an empty prefix means there is none to try. */
         if (dir_len < 2) break;
         dir_len--;
-        while (dir_len > 0 && xml_path[dir_len - 1] != '/') dir_len--;
+        while (dir_len > 0 && !is_separator(xml_path[dir_len - 1])) dir_len--;
         if (dir_len == 0) break;
     }
     free(path);

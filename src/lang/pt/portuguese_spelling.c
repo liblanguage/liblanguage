@@ -135,24 +135,22 @@ static char *dialect_alternative(ll_language *lang, const pt_spelling_state *st,
 /* Every hyphen-separated part, with the first suggestion for the wrong ones.
  * NULL if that leaves the word as it was. */
 static char *correct_compound_parts(ll_language *lang, const char *word) {
-    char *out = NULL;
-    size_t len = 0;
-    FILE *f = open_memstream(&out, &len);
-    if (!f) return NULL;
+    ll_sbuf f = {0};
     for (const char *p = word;; p++) {
         size_t n = strcspn(p, "-");
         char *part = strndup(p, n);
         ll_weighted_vec sugg = {0};
         if (part && *part && ll_speller_is_misspelled(lang->speller, part))
             ll_speller_get_suggestions(lang->speller, part, 1, &sugg);
-        fputs(sugg.n > 0 ? sugg.items[0].word : part ? part : "", f);
+        ll_sbuf_append(&f, sugg.n > 0 ? sugg.items[0].word : part ? part : "");
         ll_weighted_vec_free(&sugg);
         free(part);
         p += n;
         if (!*p) break;
-        fputc('-', f);
+        ll_sbuf_append(&f, "-");
     }
-    if (fclose(f) != 0 || !out || strcmp(out, word) == 0) {
+    char *out = ll_sbuf_take(&f);
+    if (!out || strcmp(out, word) == 0) {
         free(out);
         return NULL;
     }

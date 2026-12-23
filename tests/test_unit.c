@@ -1056,14 +1056,33 @@ static void test_languagetool_parity(void) {
     ll_result_free(res);
 }
 
+static void test_sbuf_and_temp_file(void) {
+    ll_sbuf b = {0};
+    char *s = ll_sbuf_take(&b);
+    CHECK(s && strcmp(s, "") == 0, "empty string buffer");
+    free(s);
+    for (int i = 0; i < 100; i++) ll_sbuf_append(&b, "año");
+    ll_sbuf_append_n(&b, "xyz", 1);
+    s = ll_sbuf_take(&b);
+    CHECK(s && strlen(s) == 401 && s[400] == 'x', "string buffer grows");
+    free(s);
+
+    char one[1024], two[1024], tiny[4];
+    int f1 = ll_temp_file("ll-test", one, sizeof(one)), f2 = ll_temp_file("ll-test", two, sizeof(two));
+    CHECK(f1 >= 0 && f2 >= 0 && strcmp(one, two) != 0, "two temporary files");
+    CHECK(ll_temp_file("ll-test", tiny, sizeof(tiny)) < 0, "path does not fit");
+    if (f1 >= 0) close(f1), unlink(one);
+    if (f2 >= 0) close(f2), unlink(two);
+}
+
 static void test_cfsa_corruption(void) {
-    char path[1024], tmpl[] = "/tmp/ll-cfsa-XXXXXX", err[256];
+    char path[1024], tmpl[1024], err[256];
     if (!g_ast) return;
     snprintf(path, sizeof(path), "%s/asturian.dict", g_ast->data_dir);
     char *data = NULL;
     size_t len = 0;
     CHECK(ll_read_file(path, &data, &len, err, sizeof(err)) == 0 && len > 4096, "read CFSA dict");
-    int fd = mkstemp(tmpl);
+    int fd = ll_temp_file("ll-cfsa", tmpl, sizeof(tmpl));
     CHECK(fd >= 0, "cfsa mkstemp");
     if (!data || fd < 0) {
         free(data);
@@ -1660,6 +1679,25 @@ static char *join_tmp(const char *dir, const char *name) {
     return p;
 }
 
+static char *temp_dir(const char *prefix, char *path, size_t size) {
+    int fd = ll_temp_file(prefix, path, size);
+    if (fd < 0) return NULL;
+    close(fd);
+    return unlink(path) == 0 && mkdir(path, 0700) == 0 ? path : NULL;
+}
+
+/* Windows only lets some users make symbolic links. */
+static int copy_file(const char *from, const char *to) {
+    char *data = NULL, err[256];
+    size_t len = 0;
+    if (ll_read_file(from, &data, &len, err, sizeof(err)) != 0) return -1;
+    FILE *f = fopen(to, "wb");
+    int ok = f && fwrite(data, 1, len, f) == len;
+    if (f && fclose(f) != 0) ok = 0;
+    free(data);
+    return ok ? 0 : -1;
+}
+
 static void remove_flat_dir(const char *dir) {
     DIR *d = opendir(dir);
     if (d) {
@@ -1747,9 +1785,9 @@ static void test_regex_java_semantics(void) {
 }
 
 static void test_pack_roundtrip(void) {
-    char tmp[] = "/tmp/ll-pack-test-XXXXXX";
-    char *dir = mkdtemp(tmp);
-    CHECK(dir != NULL, "mkdtemp");
+    char dir_buf[1024];
+    char *dir = temp_dir("ll-pack-test", dir_buf, sizeof(dir_buf));
+    CHECK(dir != NULL, "temporary directory");
     if (!dir) return;
     char *p_grammar_xml = join_tmp(dir, "grammar.xml");
     char *p_disambig_xml = join_tmp(dir, "disambiguation.xml");
@@ -1938,7 +1976,7 @@ static void test_pack_roundtrip(void) {
         ll_regex_pool_free(&pool);
         ll_arena_free(&arena);
 
-        /* Pack-only language data directory: symlink the Galician non-XML
+        /* Pack-only language data directory: copy the Galician non-XML
          * data files and load the tiny compiled packs through the public API. */
         const char *gl_dir = g_gl->data_dir;
         DIR *src = opendir(gl_dir);
@@ -1956,7 +1994,7 @@ static void test_pack_roundtrip(void) {
                     continue;
                 char *from = join_tmp(gl_dir, e->d_name);
                 char *to = join_tmp(dir, e->d_name);
-                if (from && to) symlink(from, to);
+                if (from && to) copy_file(from, to);
                 free(from);
                 free(to);
             }
@@ -2573,8 +2611,8 @@ static void test_analysis_unload(void) {
 
 
 static void test_user_rules(void) {
-    char tmpl[] = "/tmp/ll-user-rules-XXXXXX";
-    int fd = mkstemp(tmpl);
+    char tmpl[1024];
+    int fd = ll_temp_file("ll-user-rules", tmpl, sizeof(tmpl));
     CHECK(fd >= 0, "user rules mkstemp");
     if (fd < 0) return;
     const char *xml =
@@ -3218,8 +3256,8 @@ static void test_english_curated_suggestions(void) {
 }
 
 static void test_english_suggestion_filter(void) {
-    char tmpl[] = "/tmp/ll-en-filter-rules-XXXXXX";
-    int fd = mkstemp(tmpl);
+    char tmpl[1024];
+    int fd = ll_temp_file("ll-en-filter-rules", tmpl, sizeof(tmpl));
     CHECK(fd >= 0, "en filter mkstemp");
     if (fd < 0) return;
     const char *xml =
@@ -3450,8 +3488,8 @@ static void test_overlap_priority(void) {
           "keep_overlapping_matches keeps both matches");
     ll_result_free(res);
 
-    char tmpl[] = "/tmp/ll-overlap-rules-XXXXXX";
-    int fd = mkstemp(tmpl);
+    char tmpl[1024];
+    int fd = ll_temp_file("ll-overlap-rules", tmpl, sizeof(tmpl));
     CHECK(fd >= 0, "overlap rules mkstemp");
     if (fd < 0) return;
     const char *xml =
@@ -4408,6 +4446,7 @@ int main(void) {
     test_german_pack();
     test_catalan_pack();
     test_languagetool_parity();
+    test_sbuf_and_temp_file();
     test_cfsa_corruption();
     test_spanish_spelling();
     test_english_spelling();
