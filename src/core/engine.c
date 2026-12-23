@@ -390,6 +390,55 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
     return rc;
 }
 
+/* Append an optional public extension rules file from data_dir.
+ * grammar-extension.xml is liblanguage's published extension and is merged
+ * into grammar.pack by ll-data compile, so loose XML loading skips it when a
+ * pack is present. grammar_custom.xml is the LanguageTool-compatible user or
+ * distribution custom file and is always loaded when present. */
+static int load_optional_grammar_file(ll_language *lang, const char *data_dir, const char *name,
+                                      int skip_if_pack, char *err, size_t errsz) {
+    if (skip_if_pack) {
+        char *pack = path_in_dir(data_dir, "grammar.pack");
+        int has_pack = pack && ll_pack_exists(pack);
+        free(pack);
+        if (has_pack) return 0;
+    }
+    char *xml = path_in_dir(data_dir, name);
+    if (!xml) {
+        ll_set_error(err, errsz, "out of memory");
+        return -1;
+    }
+    char *probe = NULL;
+    char probe_err[128] = {0};
+    if (ll_read_file(xml, &probe, NULL, probe_err, sizeof(probe_err)) != 0) {
+        free(xml);
+        return 0;
+    }
+    free(probe);
+    char *entities = path_in_dir(data_dir, "entities.ent");
+    if (entities) {
+        char *eprobe = NULL;
+        char eerr[128] = {0};
+        if (ll_read_file(entities, &eprobe, NULL, eerr, sizeof(eerr)) != 0) {
+            free(entities);
+            entities = NULL;
+        } else {
+            free(eprobe);
+        }
+    }
+    ll_parse_ctx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.arena = &lang->arena;
+    ctx.regex_pool = &lang->regex_pool;
+    ctx.err = err;
+    ctx.errsz = errsz;
+    int rc = ll_grammar_load_extra(&lang->grammar, &ctx, xml, entities);
+    if (rc != 0 && err && errsz && !err[0]) ll_set_error(err, errsz, "failed to load %s", name);
+    free(entities);
+    free(xml);
+    return rc;
+}
+
 static int load_language_from(ll_engine *engine, const ll_language_loader *loader, const char *lang_code,
                               const char *data_dir) {
     char err[512] = {0};
@@ -420,6 +469,15 @@ static int load_language_from(ll_engine *engine, const ll_language_loader *loade
         return LL_ERROR_LOAD_FAILED;
     }
     err[0] = '\0';
+    if (load_optional_grammar_file(&lang, data_dir, "grammar-extension.xml", 1, err, sizeof(err)) != 0 ||
+        load_optional_grammar_file(&lang, data_dir, "grammar_custom.xml", 0, err, sizeof(err)) != 0) {
+        if (bundle) ll_vfs_pop();
+        ll_bundle_free(bundle);
+        set_last_error("failed to load language %s: %s", lang_code,
+                       err[0] ? err : "extension rules load failed");
+        language_free(&lang);
+        return LL_ERROR_LOAD_FAILED;
+    }
     int init_failed = 0;
     if (ll_generic_native_rules_init(&lang, lang_code, err, sizeof(err)) != 0 ||
         ll_generic_native_rules_init_extra(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||

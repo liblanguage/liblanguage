@@ -4,7 +4,7 @@
 
 `ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12.1-lt68`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
 
-- `grammar.pack` — compiled from `grammar.xml` (and, when present, an extra grammar file such as Slovak `grammar-typography.xml`).
+- `grammar.pack` — compiled from `grammar.xml` (and, when present, extra grammar files: Slovak `grammar-typography.xml` and `grammar-extension.xml`).
 - `style.pack` — compiled from the main `style.xml` when present (Spanish and English).
 - `disambiguation.pack` — compiled from `disambiguation.xml` and, when present, `disambiguation-global.xml`.
 
@@ -30,16 +30,16 @@ usage:
 
 ```console
 $ ./build/ll-data compile data/es --out /tmp/packs/es
-/tmp/packs/es/grammar.pack: 1619 rules, 1160557 payload bytes (v3)
+/tmp/packs/es/grammar.pack: 1657 rules, 1178050 payload bytes (v3)
 /tmp/packs/es/style.pack: 31 rules, 19935 payload bytes (v3)
-/tmp/packs/es/disambiguation.pack: 798 rules, 182379 payload bytes (v3)
+/tmp/packs/es/disambiguation.pack: 798 rules, 182359 payload bytes (v3)
 $ ./build/ll-data compile data/fr --out /tmp/packs/fr
 /tmp/packs/fr/grammar.pack: 5311 rules, 4855781 payload bytes (v3)
 /tmp/packs/fr/style.pack: 1673 rules, 764740 payload bytes (v3)
 /tmp/packs/fr/disambiguation.pack: 1070 rules, 218498 payload bytes (v3)
 ```
 
-`compile` automatically uses `entities.ent` when present, compiles `style.xml` into `style.pack` when present, merges `grammar-typography.xml` into the grammar pack when present, and merges `disambiguation-global.xml` into the disambiguation pack when present. If `--out` is omitted, packs are written next to the XML files. If `--out` names a different directory, only the pack files are written there; the other data files (dictionaries, `multiwords.txt`, `segment.srx`, etc.) must still be available in the data directory passed to the engine.
+`compile` automatically uses `entities.ent` when present, compiles `style.xml` into `style.pack` when present, merges `grammar-typography.xml` and `grammar-extension.xml` into the grammar pack when present, and merges `disambiguation-global.xml` into the disambiguation pack when present. If `--out` is omitted, packs are written next to the XML files. If `--out` names a different directory, only the pack files are written there; the other data files (dictionaries, `multiwords.txt`, `segment.srx`, etc.) must still be available in the data directory passed to the engine.
 
 ### Individual files and inspection
 
@@ -90,7 +90,7 @@ All thirteen language packs give the same conformance results when loaded from p
 
 | Language | Rules | Examples | Result |
 |---|---:|---:|---|
-| Spanish (`es`, includes main `style.xml`) | 1650 | 6696 | 6696/6696 (100%) |
+| Spanish (`es`, includes main `style.xml` and `grammar-extension.xml`) | 1688 | 6859 | 6859/6859 (100%) |
 | Galician (`gl`) | 308 | 702 | 702/702 (100%) |
 | Italian (`it`) | 141 | 275 | 275/275 (100%) |
 | Danish (`da`) | 78 | 233 | 233/233 (100%) |
@@ -169,7 +169,7 @@ manifest:
 { ... }
 ```
 
-- By default, `bundle` compiles `grammar.xml` (+ `grammar-typography.xml`), the main `style.xml` when present, and `disambiguation.xml` (+ `disambiguation-global.xml`) into `grammar.pack`/`style.pack`/`disambiguation.pack` entries in memory, so the bundle loads without XML parsing; the XML source files covered by packs are omitted. Use `--no-compile` to keep XML instead (the loader then parses XML inside the bundle), or include existing `.pack` files.
+- By default, `bundle` compiles `grammar.xml` (+ `grammar-typography.xml` / `grammar-extension.xml`), the main `style.xml` when present, and `disambiguation.xml` (+ `disambiguation-global.xml`) into `grammar.pack`/`style.pack`/`disambiguation.pack` entries in memory, so the bundle loads without XML parsing; the XML source files covered by packs are omitted. A `grammar_custom.xml` (user or distribution custom rules) is kept in the bundle and loaded at runtime even when `grammar.pack` exists. Use `--no-compile` to keep XML instead (the loader then parses XML inside the bundle), or include existing `.pack` files.
 - `--compress` compresses each entry with zlib when it shrinks the data (optional build dependency: if zlib is not found at configure time, stored bundles still work and `--compress` reports an error). Every entry has a per-file FNV-1a checksum and the bundle has an overall FNV-1a checksum over the payload + index.
 - The auto-generated `manifest.json` records format/version, language, license/provenance/source, compression mode and the entry list with sizes and FNV-1a checksums. Pass `--manifest FILE` to embed a custom manifest instead.
 - Runtime: `ll_engine_load_language(engine, code, path)` accepts either a `.llpack` file or a directory containing `language.llpack`. The loader sets a thread-local virtual-file overlay (`src/core/bundle.c`) so all existing `ll_read_file`/pack-existence paths read entries directly from the bundle; the bundle is freed after loading, since loaded language data is in memory. Galician/Danish Hunspell `.aff`/`.dic` entries read through the overlay are extracted to temporary files for libhunspell and removed when the language is freed. Corrupt bundles, checksum mismatches and decompression failures fail the language load cleanly.

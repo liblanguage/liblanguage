@@ -146,6 +146,64 @@ static void test_filters(void) {
     }
     ll_result_free(res);
 
+    res = check_rules("¿Cómo estás??", "PUNTUACION_REPETIDA");
+    CHECK(res && ll_result_count(res) == 1, "public extension rule match");
+    if (res && ll_result_count(res) == 1) {
+        const ll_match *m = ll_result_get(res, 0);
+        CHECK(strcmp(m->rule_id, "PUNTUACION_REPETIDA") == 0 &&
+              strcmp(m->message, "Un solo signo es suficiente.") == 0 &&
+              strcmp(m->category_id, "PUNCTUATION") == 0,
+              "public extension rule metadata");
+        CHECK(m->from == 14 && m->to == 16 && strcmp(m->suggestions[0], "?") == 0,
+              "public extension rule range and suggestion");
+    }
+    ll_result_free(res);
+    res = check_rules("¿Qué tal?!", "PUNTUACION_REPETIDA");
+    CHECK(res && ll_result_count(res) == 0, "mixed punctuation is not repeated punctuation");
+    ll_result_free(res);
+    res = check_rules("¡Hola!!!", "PUNTUACION_REPETIDA");
+    CHECK(res && ll_result_count(res) == 1 &&
+          result_has_suggestion(res, "PUNTUACION_REPETIDA", "!"),
+          "repeated exclamation marks");
+    ll_result_free(res);
+
+    res = check_rules("¿Cómo estás?.", "INTERROGACION_PUNTO");
+    CHECK(res && result_has_suggestion(res, "INTERROGACION_PUNTO", "?"),
+          "INTERROGACION_PUNTO suggestion");
+    ll_result_free(res);
+    res = check_rules("En EE.UU. viven muchos.", "ABBREVIATIONS_EEUU[2]");
+    CHECK(res && result_has_suggestion(res, "ABBREVIATIONS_EEUU[2]", "Estados Unidos"),
+          "ABBREVIATIONS_EEUU suggestion");
+    ll_result_free(res);
+    res = check_rules("Me acuerdo que vino.", "ACORDARSE_DE[1]");
+    CHECK(res && result_has_suggestion(res, "ACORDARSE_DE[1]", "de que"),
+          "ACORDARSE_DE suggestion");
+    ll_result_free(res);
+    res = check_rules("El 5 de mayo 2000 fue importante.", "FORMATO_FECHA_COMPLETO[2]");
+    CHECK(res && result_has_suggestion(res, "FORMATO_FECHA_COMPLETO[2]", "de 2000"),
+          "FORMATO_FECHA_COMPLETO suggestion");
+    ll_result_free(res);
+    res = check_rules("El jugo de sabia es útil.", "SABIA_SAVIA");
+    CHECK(res && result_has_suggestion(res, "SABIA_SAVIA", "savia"), "SABIA_SAVIA suggestion");
+    ll_result_free(res);
+    res = check_rules("Un hombre de sabia decisión.", "SABIA_SAVIA");
+    CHECK(res && ll_result_count(res) == 0, "SABIA_SAVIA adjective excluded");
+    ll_result_free(res);
+    res = check_rules("Tú estaba cansado.", "TU_CONCORDANCIA[1]");
+    CHECK(res && result_has_suggestion(res, "TU_CONCORDANCIA[1]", "estabas"),
+          "TU_CONCORDANCIA suggestion");
+    ll_result_free(res);
+    res = check_rules("Tú canta bien.", "TU_CONCORDANCIA[1]");
+    CHECK(res && ll_result_count(res) == 0, "TU_CONCORDANCIA imperative excluded");
+    ll_result_free(res);
+    res = check_rules("Trabaja cómo profesor.", "COMO_NO_TILDE[2]");
+    CHECK(res && result_has_suggestion(res, "COMO_NO_TILDE[2]", "como"), "COMO_NO_TILDE suggestion");
+    ll_result_free(res);
+    res = check_rules("Pasaremos la navidad en casa.", "ES_CHECKCASE_NAVIDAD");
+    CHECK(res && result_has_suggestion(res, "ES_CHECKCASE_NAVIDAD", "Navidad"),
+          "ES_CHECKCASE_NAVIDAD suggestion");
+    ll_result_free(res);
+
     res = check_rules("al informa.", "PREP_VERB");
     CHECK(res && result_has_suggestion(res, "PREP_VERB", "al informe"), "FindSuggestionsFilter");
     ll_result_free(res);
@@ -2265,7 +2323,7 @@ static void test_api_v2(void) {
         if (strcmp(info.code, "es") == 0) {
             found_es = 1;
             CHECK(info.data_dir != NULL && (info.features & LL_FEATURE_SPELLING) &&
-                  info.rule_count == 1667 && info.category_count > 0,
+                  info.rule_count == 1705 && info.category_count > 0,
                   "engine es language info");
         }
     }
@@ -2273,7 +2331,7 @@ static void test_api_v2(void) {
 
     /* Rule/category introspection. */
     size_t nrules = 0, ncats = 0;
-    CHECK(ll_engine_rule_count(g_engine, "es", &nrules) == LL_OK && nrules == 1667,
+    CHECK(ll_engine_rule_count(g_engine, "es", &nrules) == LL_OK && nrules == 1705,
           "es rule count includes spelling");
     ll_rule_info spell = LL_RULE_INFO_INIT;
     CHECK(ll_engine_find_rule(g_engine, "es", "MORFOLOGIK_RULE_ES", &spell) == LL_OK &&
@@ -4357,6 +4415,81 @@ static void test_style_repeated_rules(void) {
     ll_result_free(res);
 }
 
+static void test_extension_and_custom_rules(void) {
+    char tmp[] = "/tmp/ll-extension-test-XXXXXX";
+    char *dir = mkdtemp(tmp);
+    CHECK(dir != NULL, "mkdtemp extension test");
+    if (!dir) return;
+    char *es_dir = join_tmp(dir, "es");
+    CHECK(es_dir && mkdir(es_dir, 0755) == 0, "create loose es data dir");
+    if (!es_dir) {
+        remove_flat_dir(dir);
+        return;
+    }
+    DIR *src = opendir(g_lang->data_dir);
+    CHECK(src != NULL, "open es data dir for extension test");
+    if (src) {
+        struct dirent *e;
+        while ((e = readdir(src)) != NULL) {
+            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+            if (strcmp(e->d_name, "grammar_custom.xml") == 0) continue;
+            char *from = join_tmp(g_lang->data_dir, e->d_name);
+            char *to = join_tmp(es_dir, e->d_name);
+            if (from && to) symlink(from, to);
+            free(from);
+            free(to);
+        }
+        closedir(src);
+    }
+    char *custom = join_tmp(es_dir, "grammar_custom.xml");
+    const char *custom_xml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<rules lang=\"es\">\n"
+        " <category id=\"CUSTOM_TEST\" name=\"Custom test\">\n"
+        "  <rule id=\"CUSTOM_TEST_RULE\" name=\"Custom test\">\n"
+        "   <pattern><token>zzyzx</token></pattern>\n"
+        "   <message>Custom rule.</message>\n"
+        "  </rule>\n"
+        " </category>\n"
+        "</rules>\n";
+    CHECK(custom && write_text_file(custom, custom_xml) == 0, "write grammar_custom.xml");
+    ll_engine *e = NULL;
+    CHECK(ll_engine_new(&e) == 0, "extension engine_new");
+    if (e) {
+        CHECK(ll_engine_load_language(e, "es", es_dir) == 0,
+              "load es with grammar-extension.xml and grammar_custom.xml");
+        size_t nrules = 0;
+        CHECK(ll_engine_rule_count(e, "es", &nrules) == LL_OK && nrules == 1706,
+              "extension and custom rule counts");
+        ll_check_options opts;
+        ll_check_options_init(&opts);
+        const char *rules[1] = {"CUSTOM_TEST_RULE"};
+        opts.rules = rules;
+        opts.rule_count = 1;
+        ll_result *res = NULL;
+        CHECK(ll_check(e, "es", "zzyzx", &opts, &res) == LL_OK && res != NULL &&
+              ll_result_count(res) == 1 && strcmp(ll_result_get(res, 0)->rule_id, "CUSTOM_TEST_RULE") == 0,
+              "grammar_custom.xml rule loads alongside extension");
+        ll_result_free(res);
+        opts.rules = NULL;
+        opts.rule_count = 0;
+        const char *ext_rules[1] = {"PUNTUACION_REPETIDA"};
+        opts.rules = ext_rules;
+        opts.rule_count = 1;
+        res = NULL;
+        CHECK(ll_check(e, "es", "¿Cómo estás??", &opts, &res) == LL_OK && res != NULL &&
+              ll_result_count(res) == 1 &&
+              strcmp(ll_result_get(res, 0)->suggestions[0], "?") == 0,
+              "grammar-extension.xml rule loads in loose data dir");
+        ll_result_free(res);
+        ll_engine_free(e);
+    }
+    free(custom);
+    remove_flat_dir(es_dir);
+    free(es_dir);
+    remove_flat_dir(dir);
+}
+
 int main(void) {
     CHECK(ll_engine_new(&g_engine) == 0, "engine_new");
     if (!g_engine) return 1;
@@ -4432,6 +4565,7 @@ int main(void) {
     test_english_coherency();
     test_english_variants();
     test_public_api();
+    test_extension_and_custom_rules();
     test_concurrency();
     ll_engine_free(g_engine);
     if (failures) {

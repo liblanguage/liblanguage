@@ -89,12 +89,12 @@ It replicates `PatternRuleTest` for the rules of `grammar.xml`:
 Spanish (`./build/ll-conformance`):
 
 ```
-Reglas totales: 1650
-Reglas probadas: 1650 (omitidas por filtro: 0, no soportadas: 0)
-Ejemplos positivos: 3060/3060 (100.0%)
-Ejemplos negativos: 3601/3601 (100.0%)
+Reglas totales: 1688
+Reglas probadas: 1688 (omitidas por filtro: 0, no soportadas: 0)
+Ejemplos positivos: 3153/3153 (100.0%)
+Ejemplos negativos: 3671/3671 (100.0%)
 Ejemplos triggers_error: 35/35
-Total ejemplos:     6696/6696 (100.0%)
+Total ejemplos:     6859/6859 (100.0%)
 ```
 
 Galician (`./build/ll-conformance --lang gl`):
@@ -175,8 +175,8 @@ Ejemplos triggers_error: 20/20
 Total ejemplos:     17873/17873 (100.0%)
 ```
 
-- 1650 Spanish rules (1619 grammar + 31 main `style.xml`), 308 Galician rules, 141 Italian rules, 78 Danish rules, 170 Slovak rules, 457 Romanian rules, 6162 English rules and 6984 French rules (5311 grammar + 1673 main `style.xml`) loaded (including rules inside `rulegroup`; Slovak also loads `grammar-typography.xml`; Spanish/English/French load main `style.xml`; English loads `en-US/grammar.xml` + `en-US/style.xml` extras, and the other English variants load main `style.xml` and their own `en-XX/` extras).
-- Spanish: all 1650 rules and **6696/6696 examples** pass (positive 3060/3060, negative 3601/3601, triggers 35/35; 0 skipped filters, 0 unsupported). The `mail-archive.com` case is handled by `disambiguation-global.xml` (`_IS_URL`) and the English tagger/`IsEnglishWordFilter`; `DOBLE_ESPACIO` is implemented as a generic `<regexp>` rule.
+- 1688 Spanish rules (1619 grammar + 31 main `style.xml` + 38 `grammar-extension.xml`), 308 Galician rules, 141 Italian rules, 78 Danish rules, 170 Slovak rules, 457 Romanian rules, 6162 English rules and 6984 French rules (5311 grammar + 1673 main `style.xml`) loaded (including rules inside `rulegroup`; Slovak also loads `grammar-typography.xml`; Spanish/English/French load main `style.xml`; English loads `en-US/grammar.xml` + `en-US/style.xml` extras, and the other English variants load main `style.xml` and their own `en-XX/` extras).
+- Spanish: all 1688 rules and **6859/6859 examples** pass (positive 3153/3153, negative 3671/3671, triggers 35/35; 0 skipped filters, 0 unsupported). The `mail-archive.com` case is handled by `disambiguation-global.xml` (`_IS_URL`) and the English tagger/`IsEnglishWordFilter`; `DOBLE_ESPACIO` is implemented as a generic `<regexp>` rule.
 - Galician: all 308 rules and **702/702 examples** pass (positive 423/423, negative 279/279, triggers 0/0; 0 skipped filters, 0 unsupported).
 - Italian: all 141 rules and **275/275 examples** pass (positive 169/169, negative 106/106, triggers 0/0; 0 skipped filters, 0 unsupported).
 - Danish: all 78 rules and **233/233 examples** pass (positive 105/105, negative 128/128, triggers 0/0; 0 skipped filters, 0 unsupported).

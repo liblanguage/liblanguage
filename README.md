@@ -10,11 +10,11 @@ Spanish (`--lang es`, default):
 
 | Item | Result |
 |---|---:|
-| Rules loaded from `grammar.xml` + `style.xml` | 1650 |
-| Rules tested against examples | **1650** |
-| Examples passed | **6696 / 6696 (100%)** |
-| Positive examples | 3060 / 3060 (100%) |
-| Negative examples | 3601 / 3601 (100%) |
+| Rules loaded from `grammar.xml` + `style.xml` + `grammar-extension.xml` | 1688 |
+| Rules tested against examples | **1688** |
+| Examples passed | **6859 / 6859 (100%)** |
+| Positive examples | 3153 / 3153 (100%) |
+| Negative examples | 3671 / 3671 (100%) |
 | `triggers_error` examples | 35 / 35 |
 | Rules skipped because of unimplemented filters | 0 |
 | Unsupported rules | 0 |
@@ -142,6 +142,7 @@ Implemented natively in C:
 - Catalan language pack (`src/lang/ca/`): `CatalanWordTokenizer` (weak pronouns, apostrophes, `l·l`), `CatalanTagger`, synthesizer, multitoken lists, XML disambiguator, all Catalan filters (weak pronoun and verb phrase rewriting), `MORFOLOGIK_RULE_CA_ES` speller, suggestion adaptation (`el Albert` → `l'Albert`), every Java rule that does not need a server, and SRX (`ca_two`). Codes `ca`, `ca-ES-valencia` and `ca-ES-balear` share `data/ca`.
 - Language-pack abstraction (`ll_language_ops` + loader registry): no language conditionals in the core; adding a language is data + pack callbacks.
 - Performance: fast matcher for simple full-match regexes (literal alternations, fixed patterns/classes, prefix/suffix `.*`) with PCRE2/JIT fallback, compact hash-set matcher for very large literal alternations, thread-local PCRE2 match-data reuse, cached token match flags, precompiled `chunk_re` regexes, UTF-8 fast paths, stack buffers in the matcher, and a prehashed English MaxEnt chunker feature list. Full conformance runs in ~6 s for Spanish, ~27 s for English and ~35 s for French (Release).
+- Published extension rules (`grammar-extension.xml`) per language are loaded after `grammar.xml`/`style.xml` and compiled into packs/bundles; LanguageTool-compatible `grammar_custom.xml` user/distribution rules load whenever present (even alongside a pack). See [`docs/07-data-packs.md`](docs/07-data-packs.md).
 - Compiled, versioned binary data packs (`ll-data`, format version 3): `grammar.pack`, `style.pack` and `disambiguation.pack` with a string table, varint encoding, pattern deduplication and checksum; language loaders prefer packs when present and fall back to XML otherwise. `ll-data bundle` packages a complete language (packs, dictionaries, models, SRX, wordlists, licenses, manifest) into a single `.llpack` file, optionally zlib-compressed, accepted directly as `data_dir`. See [`docs/07-data-packs.md`](docs/07-data-packs.md).
 - Public C API v0.2 (`include/liblanguage/liblanguage.h`, ABI version 1): versioned `struct_size`/`abi_version` structs, language/rule/category introspection, rule include/exclude/category filters, `include_disabled`, `include_picky` (rules tagged `picky`), `keep_overlapping_matches`, `include_spelling`, suggestion/text limits, cancellation callback, explicit-length and single-sentence check entry points, `ll_match` metadata (`category_name`, `rule_url`), a public speller API (check/suggest/personal dictionary/ignore/prohibit lists), token/sentence analysis (`ll_analyze` + `ll_analysis_*`), language unload, user rules loading (`ll_engine_load_rules_file`) and structured load diagnostics. `ll_check` uses a first-token/POS rule index. See [`docs/06-c-api.md`](docs/06-c-api.md).
 - `ll-check` CLI (text/JSON), `ll-conformance` harness, `ll-data` pack compiler and Python ctypes bindings (`bindings/python/`, including introspection/options/speller APIs).
@@ -210,12 +211,12 @@ $ printf 'Capitulo 3.\n' | ./build/ll-check
     Sugerencias: Capítulo
 
 $ ./build/ll-conformance
-Reglas totales: 1650
-Reglas probadas: 1650 (omitidas por filtro: 0, no soportadas: 0)
-Ejemplos positivos: 3060/3060 (100.0%)
-Ejemplos negativos: 3601/3601 (100.0%)
+Reglas totales: 1688
+Reglas probadas: 1688 (omitidas por filtro: 0, no soportadas: 0)
+Ejemplos positivos: 3153/3153 (100.0%)
+Ejemplos negativos: 3671/3671 (100.0%)
 Ejemplos triggers_error: 35/35
-Total ejemplos:     6696/6696 (100.0%)
+Total ejemplos:     6859/6859 (100.0%)
 
 $ printf 'Os can está no prado.\n' | ./build/ll-check --lang gl
 <stdin>:1:1: Os can [GENERAL_NUMBER_AGREEMENT_ERRORS[1]] (Concordancia de número: Xeral)

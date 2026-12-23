@@ -302,10 +302,10 @@ class TestLibLanguage(unittest.TestCase):
             loaded = engine.languages()
             self.assertEqual(len(loaded), 1)
             self.assertEqual(loaded[0].code, "es")
-            self.assertEqual(loaded[0].rule_count, 1667)
+            self.assertEqual(loaded[0].rule_count, 1705)
             self.assertGreater(loaded[0].category_count, 0)
             rules = engine.rules("es")
-            self.assertEqual(len(rules), 1667)
+            self.assertEqual(len(rules), 1705)
             spelling = engine.rule("es", "MORFOLOGIK_RULE_ES")
             self.assertIsNotNone(spelling)
             self.assertTrue(spelling.is_spelling)
@@ -325,6 +325,29 @@ class TestLibLanguage(unittest.TestCase):
             matches = engine.check("Capitulo 3.", "es")
             self.assertTrue(matches)
             self.assertEqual(matches[0].category_name, "Diacríticos (tilde)")
+
+            extension = engine.rule("es", "PUNTUACION_REPETIDA")
+            self.assertIsNotNone(extension)
+            self.assertTrue(extension.is_regexp)
+            self.assertEqual(extension.category_id, "PUNCTUATION")
+            matches = engine.check("¿Cómo estás??", "es")
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].rule_id, "PUNTUACION_REPETIDA")
+            self.assertEqual(matches[0].message, "Un solo signo es suficiente.")
+            self.assertEqual(matches[0].suggestions, ("?",))
+            self.assertEqual(engine.check("¿Qué tal?!", "es", CheckOptions(rules=["PUNTUACION_REPETIDA"])), [])
+            matches = engine.check("¡Hola!!!", "es", CheckOptions(rules=["PUNTUACION_REPETIDA"]))
+            self.assertEqual([m.suggestions for m in matches], [("!",)])
+            matches = engine.check("Tú estaba cansado.", "es",
+                                   CheckOptions(rules=["TU_CONCORDANCIA[1]"]))
+            self.assertEqual([(m.rule_id, m.suggestions) for m in matches],
+                             [("TU_CONCORDANCIA[1]", ("estabas",))])
+            matches = engine.check("El jugo de sabia es útil.", "es",
+                                   CheckOptions(rules=["SABIA_SAVIA"]))
+            self.assertEqual([(m.rule_id, m.suggestions) for m in matches],
+                             [("SABIA_SAVIA", ("savia",))])
+            self.assertEqual(engine.check("Me acuerdo de que vino.", "es",
+                                          CheckOptions(rules=["ACORDARSE_DE[1]"])), [])
 
             matches = engine.check("hicistes", "es")
             self.assertEqual(len(matches), 1)
