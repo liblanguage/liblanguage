@@ -517,3 +517,9 @@ Acceptance criteria:
   - `SUJETO_VERBO_CONCORDANCIA` now covers `ser` when what follows has the number of the subject (`la función son continua`), subjects after `cuyo`, `donde` and `tal que`/`ya que`, items (`b) La ecuación tienen`) and several complements (`la intersección de la superficie con el plano son`; only `ser` and `estar`).
   - On sentences from real maths texts with an injected number error, 12 of 24 are found (5 before), the same with formulas as without them.
   - Spanish conformance is now **1735 rules / 7046/7046 examples** (positive 3216/3216, negative 3795/3795, triggers 35/35). Needs the data snapshot `data-2026.12.6-lt68`.
+
+- **2026-12-23 — Right suggestions and longer subjects in Spanish agreement.**
+  - With `ser` and `estar`, the match of `SUJETO_VERBO_CONCORDANCIA` takes the adjective too (`es perpendiculares` → `son perpendiculares`) and wins over the LanguageTool rules that make the adjective agree with the wrong verb. In the second pass, a match of the listed rules replaces what the same rules said in the first one without the noun.
+  - Subjects can have several complements, complements without a determiner (`de orden n`), `a lo largo de`, letters and objects as names (`las rectas r y s`), and nouns that are verbs too after a determiner (`la derivada`). They can go after a fronted phrase and its comma. After such complements only `ser` and `estar` are checked, and only when what follows has the number of the subject.
+  - Sentences on maths, 20 with an error and 10 or 20 without: 19 and 20 of 20 on the two sets used for the work, **14 of 20 on a set written before it was run**, no false alarm on any. With only the rules of LanguageTool 6.8 the first set gives 1 of 20.
+  - On 325,000 lines of the corpora almost all the matches are real errors.

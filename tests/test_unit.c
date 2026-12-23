@@ -2927,14 +2927,21 @@ static void test_spanish_agreement(void) {
         {"Los niños que viven y trabajan aquí juega en el parque.", "juegan"},
         {"Unos niños juega en el parque.", "juegan"},
         {"Cada niño juegan en el parque.", "juega"},
-        {"Esto significa que la función son continua en el origen.", "es"},
+        {"Esto significa que la función son continua en el origen.", "es continua"},
         {"Demuestre que la curva son una recta.", "es"},
-        {"Es un cuerpo cuya temperatura son constante.", "es"},
+        {"Es un cuerpo cuya temperatura son constante.", "es constante"},
         {"La intersección de la superficie con el plano son una recta.", "es"},
         {"Es el punto donde la curva cortan al eje.", "corta"},
         {"Ya que los vecinos sabe la verdad, hablemos.", "saben"},
         {"b) La ecuación diferencial tienen una solución.", "tiene"},
         {"18) Los puntos pertenece al plano.", "pertenecen"},
+        {"Los vectores es perpendiculares al plano.", "son perpendiculares"},
+        {"Las rectas r y s es perpendiculares.", "son perpendiculares"},
+        {"Las raíces del polinomio p es números complejos.", "son"},
+        {"La energía de la partícula son la mitad del total.", "es"},
+        {"El campo a lo largo de cualquier curva de radio r son nulo.", "es nulo"},
+        {"Por el teorema anterior, los segmentos es paralelos.", "son paralelos"},
+        {"Como la función son derivable, existe el límite.", "es derivable"},
     };
     static const char *const good[] = {
         "Los niños que viven aquí juegan en el parque.",
@@ -2983,6 +2990,18 @@ static void test_spanish_agreement(void) {
         "Son tribus cuyo territorio estaban penetrando.",
         "Es un lugar donde cada brisa y cada hoja significaba algo.",
         "b) Los puntos pertenecen al plano.",
+        "Dijo que el resultado van a ser tres informes.",
+        "Aquí toda creatividad y toda productividad viene de un lugar.",
+        "Creo que el resultado son una serie de problemas.",
+        "La mitad de los puntos son interiores.",
+        "El eje de las abscisas y el de las ordenadas son perpendiculares.",
+        "Tanto la fuerza como la aceleración son constantes.",
+        "En este caso, el radio, la altura y la masa son constantes.",
+        "La función y su derivada en el punto a son positivas.",
+        "La unidad de masa son los kilogramos.",
+        "El campo a lo largo de",
+        "Las rectas r y",
+        "Por el teorema,",
         "b)",
         "Es un cuerpo cuya",
         "La intersección de la superficie con",
@@ -4731,8 +4750,10 @@ static void test_spans(void) {
     expect_spans("es", "En el caso [[k]] al menos [[n]] términos son nulos.", NULL, NULL);
     expect_spans("en", "The film runs [[n]] minutes.", NULL, NULL);
     expect_spans("en", "The female lays [[n]] eggs.", NULL, NULL);
-    /* One error, found by both passes. */
-    expect_spans("es", "Las matrices [[A]] es cuadradas.", "es cuadradas", "es cuadrada");
+    /* One error: what knows the subject replaces "es cuadrada". */
+    expect_spans("es", "Las matrices [[A]] es cuadradas.", "es cuadradas", "son cuadradas");
+    expect_spans("es", "Las rectas [[r]] y [[s]] es perpendiculares.", "es perpendiculares", "son perpendiculares");
+    expect_spans("es", "La proyección de [[S]] sobre el plano [[P]] son una recta.", "son", "es");
     {
         const char *t = "La matriz A es cuadrado.";
         ll_span name = {10, 11, LL_SPAN_OBJECT, 0};

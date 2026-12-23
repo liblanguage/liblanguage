@@ -2107,8 +2107,17 @@ static const char **see_through_ids(ll_language *lang, const ll_check_options *o
     return ids;
 }
 
+/* Whether a match is of one of those rules, without the number of the rule in its group. */
+static int match_of_rules(const ll_match *m, const char *const *rules) {
+    size_t len = strcspn(m->rule_id, "[");
+    for (; *rules; rules++)
+        if (strlen(*rules) == len && strncmp(*rules, m->rule_id, len) == 0) return 1;
+    return 0;
+}
+
 /* Second pass: adds to res, already in the positions of the input, what the
- * agreement rules find when the objects that name a noun are not there. */
+ * agreement rules find when the objects that name a noun are not there. It
+ * replaces what the same rules said without seeing the noun. */
 static int check_through_names(ll_engine *engine, ll_language *lang, const char *input, size_t input_len,
                                const ll_check_options *opts, int single_sentence, const ll_span_map *spans,
                                const unsigned char *names, ll_result *res, char *err, size_t errsz) {
@@ -2137,15 +2146,29 @@ static int check_through_names(ll_engine *engine, ll_language *lang, const char 
     found->spans = &without;
     int rc = check_copy(engine, lang, without.text, &sub, single_sentence, found, NULL, NULL, err, errsz);
     if (rc == 0) matches_to_text(found, &without, input);
+    int added = 0;
     size_t n_first = res->n_matches;
     for (size_t i = 0; i < found->n_matches && rc == 0; i++) {
         const ll_match *m = &found->matches[i];
         int known = 0;
-        for (size_t k = 0; k < n_first && !known; k++)
-            known = res->matches[k].from < m->to && res->matches[k].to > m->from;
-        if (!known) rc = copy_match(res, m);
+        for (size_t k = 0; k < n_first && !known; k++) {
+            const ll_match *old = &res->matches[k];
+            if (old->from >= m->to || old->to <= m->from) continue;
+            known = !match_of_rules(old, lang->ops->see_through->rules);
+        }
+        if (known) continue;
+        size_t kept = 0;
+        for (size_t k = 0; k < res->n_matches; k++) {
+            if (k < n_first && res->matches[k].from < m->to && res->matches[k].to > m->from) continue;
+            res->match_rules[kept] = res->match_rules[k];
+            res->matches[kept++] = res->matches[k];
+        }
+        n_first -= res->n_matches - kept;
+        res->n_matches = kept;
+        rc = copy_match(res, m);
+        added = 1;
     }
-    if (rc == 0 && res->n_matches > n_first) rc = sort_matches_by_from(res);
+    if (rc == 0 && added) rc = sort_matches_by_from(res);
     ll_span_map_free(&without);
     ll_result_free(found);
     free(ids);

@@ -83,6 +83,7 @@ static const struct { const char *id; int priority; } spanish_prio_map[] = {
     {"SUBJUNTIVO_INCORRECTO", -40},
     {"SUBJUNTIVO_PASADO", -30},
     {"SUBJUNTIVO_PASADO2", -30},
+    {"SUJETO_VERBO_CONCORDANCIA", 5},
     {"TE_TILDE", 50},
     {"TE_TILDE2", 10},
     {"TOO_LONG_PARAGRAPH", -15},
@@ -153,7 +154,8 @@ static int spanish_load_style_rules(ll_language *lang, ll_parse_ctx *ctx, const 
 
 static const char *const see_through_rules[] = {
     "SUJETO_VERBO_NUMERO", "SUJETO_VERBO_CONCORDANCIA", "CONCORDANCIAS_ATRIBUTO", "AGREEMENT_SUBJECT_VERB_SG_PL",
-    "AGREEMENT_SUBJECT_VERB_PL_SG", "AGREEMENT_SER_ADJ_SG", "AGREEMENT_SER_ADJ_PL", NULL};
+    "AGREEMENT_SUBJECT_VERB_PL_SG", "AGREEMENT_SER_ADJ_SG", "AGREEMENT_SER_ADJ_PL",
+    "AGREEMENT_VERB_PARTICIPLE", NULL};
 /* Not the agreement of nouns and adjectives: "al menos ￼ términos" */
 static const ll_see_through see_through = {
     .noun = "N", .postponed_adj = "A", .rules = see_through_rules};
