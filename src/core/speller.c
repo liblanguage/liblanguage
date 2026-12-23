@@ -2,12 +2,17 @@
 #include "core/utf8.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <threads.h>
 #include <utf8proc.h>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <sys/types.h>
+#endif
 
 /* Port of Morfologik's Speller (Oflazer's algorithm) for findSimilarWords.
  * Used by FindSuggestionsFilter (Spanish) and as a base for spell checking. */
@@ -641,9 +646,174 @@ int ll_speller_add_personal_word(ll_speller *sp, const char *word) {
 int ll_speller_remove_personal_word(ll_speller *sp, const char *word) {
     if (!sp || !word || !*word) return -1;
     ll_speller *personal = sp->lang ? sp->lang->personal : NULL;
+    int in_personal = personal && personal != sp && sp_is_in_plain(personal, word);
     if (personal && personal != sp) ll_speller_remove_plain_word(personal, word);
-    ll_speller_remove_plain_word(sp, word);
+    if (personal == sp || !personal || in_personal) ll_speller_remove_plain_word(sp, word);
     return 0;
+}
+
+static int sp_ensure_parent_dirs(const char *path) {
+#if defined(_WIN32)
+    (void)path;
+    return 0;
+#else
+    if (!path || !*path) return -1;
+    char *copy = strdup(path);
+    if (!copy) return -1;
+    for (char *p = copy + 1; *p; p++) {
+        if (*p != '/') continue;
+        *p = '\0';
+        if (mkdir(copy, 0777) != 0 && errno != EEXIST) {
+            free(copy);
+            return -1;
+        }
+        *p = '/';
+    }
+    free(copy);
+    return 0;
+#endif
+}
+
+static int sp_write_user_words(const ll_speller *personal, const char *path, char *err,
+                               size_t errsz) {
+    if (!personal || !path || !*path) return -1;
+    if (sp_ensure_parent_dirs(path) != 0) {
+        ll_set_error(err, errsz, "cannot create directory for %s", path);
+        return -1;
+    }
+    size_t pl = strlen(path);
+    char *tmp = (char *)malloc(pl + 5);
+    if (!tmp) {
+        ll_set_error(err, errsz, "out of memory");
+        return -1;
+    }
+    memcpy(tmp, path, pl);
+    memcpy(tmp + pl, ".tmp", 5);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) {
+        ll_set_error(err, errsz, "cannot write %s", path);
+        free(tmp);
+        return -1;
+    }
+    int ok = 1;
+    for (size_t i = 0; i < personal->n_plain; i++) {
+        if (fputs(personal->plain_list[i], f) == EOF || fputc('\n', f) == EOF) {
+            ok = 0;
+            break;
+        }
+    }
+    if (fclose(f) != 0) ok = 0;
+    if (!ok) {
+        remove(tmp);
+        ll_set_error(err, errsz, "failed writing %s", path);
+        free(tmp);
+        return -1;
+    }
+    if (rename(tmp, path) != 0) {
+#if defined(_WIN32)
+        remove(path);
+        if (rename(tmp, path) == 0) {
+            free(tmp);
+            return 0;
+        }
+#endif
+        remove(tmp);
+        ll_set_error(err, errsz, "cannot replace %s", path);
+        free(tmp);
+        return -1;
+    }
+    free(tmp);
+    return 0;
+}
+
+int ll_speller_set_user_dictionary_internal(ll_speller *sp, const char *path, char *err,
+                                            size_t errsz) {
+    if (!sp || !sp->lang) {
+        ll_set_error(err, errsz, "speller has no language");
+        return -1;
+    }
+    ll_language *lang = sp->lang;
+    if (!path || !*path) {
+        free(lang->user_dictionary_path);
+        lang->user_dictionary_path = NULL;
+        return 0;
+    }
+    char *content = NULL;
+    char read_err[256] = {0};
+    int has_file = 0;
+#if defined(_WIN32)
+    FILE *probe = fopen(path, "rb");
+    if (probe) {
+        has_file = 1;
+        fclose(probe);
+    } else if (errno != ENOENT) {
+        ll_set_error(err, errsz, "cannot open %s", path);
+        return -1;
+    }
+#else
+    struct stat st;
+    if (stat(path, &st) == 0) {
+        if (!S_ISREG(st.st_mode)) {
+            ll_set_error(err, errsz, "%s is not a regular file", path);
+            return -1;
+        }
+        has_file = 1;
+    } else if (errno != ENOENT) {
+        ll_set_error(err, errsz, "cannot access %s", path);
+        return -1;
+    }
+#endif
+    if (has_file) {
+        if (ll_read_file(path, &content, NULL, read_err, sizeof(read_err)) != 0) {
+            ll_set_error(err, errsz, "%s", read_err[0] ? read_err : "cannot read user dictionary");
+            return -1;
+        }
+        char *save = NULL;
+        for (char *line = strtok_r(content, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+            size_t l = strlen(line);
+            while (l > 0 && (line[l - 1] == '\r' || isspace((unsigned char)line[l - 1]))) line[--l] = '\0';
+            char *p = line;
+            while (*p && isspace((unsigned char)*p)) p++;
+            if (!*p || *p == '#') continue;
+            char *hash = strchr(p, '#');
+            if (hash) *hash = '\0';
+            size_t pl = strlen(p);
+            while (pl > 0 && isspace((unsigned char)p[pl - 1])) p[--pl] = '\0';
+            if (!*p) continue;
+            if (ll_speller_add_personal_word(sp, p) != 0) {
+                free(content);
+                ll_set_error(err, errsz, "out of memory");
+                return -1;
+            }
+        }
+        free(content);
+    }
+    char *copy = strdup(path);
+    if (!copy) {
+        ll_set_error(err, errsz, "out of memory");
+        return -1;
+    }
+    free(lang->user_dictionary_path);
+    lang->user_dictionary_path = copy;
+    return 0;
+}
+
+int ll_speller_save_user_dictionary_internal(ll_speller *sp, char *err, size_t errsz) {
+    if (!sp || !sp->lang || !sp->lang->user_dictionary_path) return 0;
+    ll_language *lang = sp->lang;
+    ll_speller *personal = lang->personal ? lang->personal : sp;
+    return sp_write_user_words(personal, lang->user_dictionary_path, err, errsz);
+}
+
+size_t ll_speller_user_word_count_internal(const ll_speller *sp) {
+    if (!sp || !sp->lang || !sp->lang->personal) return 0;
+    return sp->lang->personal->n_plain;
+}
+
+const char *ll_speller_user_word_internal(const ll_speller *sp, size_t index) {
+    if (!sp || !sp->lang || !sp->lang->personal) return NULL;
+    if (index >= sp->lang->personal->n_plain) return NULL;
+    return sp->lang->personal->plain_list[index];
 }
 
 int ll_speller_add_ignore(const ll_speller *sp, const char *word) {

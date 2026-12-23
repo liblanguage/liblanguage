@@ -41,7 +41,8 @@ typedef enum ll_status {
     LL_ERROR_TEXT_TOO_LARGE = -8,
     LL_ERROR_NOT_SUPPORTED = -9,
     LL_ERROR_ABI_MISMATCH = -10,
-    LL_ERROR_NOT_FOUND = -11
+    LL_ERROR_NOT_FOUND = -11,
+    LL_ERROR_IO = -12
 } ll_status;
 
 /* Feature flags reported by language introspection. */
@@ -149,6 +150,28 @@ typedef struct ll_language_info {
 
 #define LL_LANGUAGE_INFO_INIT \
     { .struct_size = sizeof(ll_language_info), .abi_version = LL_ABI_VERSION }
+
+/* A system Hunspell dictionary found on the machine. A code without a
+ * compiled-in language can be loaded with ll_engine_load_language(engine,
+ * code, NULL) as a spelling-only language; codes shared with a compiled-in
+ * language load that pack instead. aff_path/dic_path point to the .aff/.dic
+ * files; all strings are owned by the engine and valid until
+ * ll_engine_free(). */
+typedef struct ll_dictionary_info {
+    size_t struct_size;        /* sizeof(ll_dictionary_info) */
+    uint32_t abi_version;      /* LL_ABI_VERSION */
+    uint32_t reserved;
+    const char *code;          /* normalized code, e.g. "es-ES" */
+    const char *name;          /* display name (currently the code) */
+    const char *locale;        /* same as code */
+    const char *aff_path;
+    const char *dic_path;
+    uint32_t features;         /* LL_FEATURE_SPELLING */
+    uint32_t reserved2;
+} ll_dictionary_info;
+
+#define LL_DICTIONARY_INFO_INIT \
+    { .struct_size = sizeof(ll_dictionary_info), .abi_version = LL_ABI_VERSION }
 
 typedef struct ll_rule_info {
     size_t struct_size;        /* sizeof(ll_rule_info) */
@@ -269,21 +292,35 @@ LL_API void ll_engine_free(ll_engine *engine);
  * multiple times to load several languages into one engine; it must not be
  * called concurrently with ll_check() or other calls on the same engine.
  *
- * Returns LL_OK on success, LL_ERROR_UNSUPPORTED_LANGUAGE for an unknown code,
- * LL_ERROR_NOT_FOUND when there is no data for the language in data_dir (it is
- * not installed), or LL_ERROR_LOAD_FAILED when the data is damaged or
+ * Codes are normalized (es_ar and ES-AR -> es-AR). A code may be a compiled-in
+ * language (es, en, en-GB, pt-BR, ...), a compiled-in language locale
+ * (es-ES -> the es pack; the curated dictionary is kept), or a regional locale
+ * of a compiled-in base language (es-AR, fr-CA, en-AG, ...): the base pack
+ * supplies grammar/tagging and, when the build includes libhunspell and a
+ * system dictionary with the exact locale exists, that dictionary supplies
+ * spelling (the spelling rule id stays the pack's id). Without such a
+ * dictionary the base pack's curated dictionary is used. For a code with no
+ * compiled-in base language, a system dictionary is loaded as a spelling-only
+ * language (see ll_engine_dictionary_count/info); this needs libhunspell.
+ *
+ * Returns LL_OK on success, LL_ERROR_UNSUPPORTED_LANGUAGE for an unknown code
+ * (no compiled-in language and no system dictionary), LL_ERROR_NOT_FOUND when
+ * there is no data for the language in data_dir (it is not installed),
+ * LL_ERROR_NOT_SUPPORTED when only a system dictionary exists but the build
+ * lacks libhunspell, or LL_ERROR_LOAD_FAILED when the data is damaged or
  * incomplete. */
 LL_API int ll_engine_load_language(ll_engine *engine, const char *lang_code,
                                    const char *data_dir);
 
-/* Returns 1 if there is data for lang_code in data_dir (same meaning as in
- * ll_engine_load_language()), and 0 if there is none or the code is unknown.
- * It only looks for the files: loading them can still fail if they are damaged. */
+/* Returns 1 if there is data for lang_code in data_dir (or a matching system
+ * dictionary for a code without a compiled-in language), and 0 if there is
+ * none or the code is unknown. For packs it only looks for the files: loading
+ * them can still fail if they are damaged. */
 LL_API int ll_language_is_installed(const char *lang_code, const char *data_dir);
 
 /* Returns 1 if ll_engine_get_speller() works for lang_code once it is loaded,
- * and 0 if it does not or the code is unknown. German, Galician and Danish need
- * libhunspell in the system. */
+ * and 0 if it does not or the code is unknown. German, Galician, Danish and
+ * spelling-only system dictionary languages need a build with libhunspell. */
 LL_API int ll_language_has_speller(const char *lang_code);
 
 /* Appends user rules/categories from an extra LanguageTool grammar XML file
@@ -312,6 +349,19 @@ LL_API int ll_supported_language_info(size_t index, ll_language_info *out);
 LL_API int ll_engine_language_count(const ll_engine *engine, size_t *count);
 LL_API int ll_engine_language_info(const ll_engine *engine, size_t index,
                                    ll_language_info *out);
+
+/* System Hunspell dictionaries available on this machine (for example from
+ * /usr/share/hunspell). A code without a compiled-in language can be passed to
+ * ll_engine_load_language(engine, code, NULL) to load a spelling-only language
+ * with the HUNSPELL_RULE spelling rule, without grammar or POS tagging; codes
+ * shared with a compiled-in language load that pack instead. Codes not listed
+ * here that have no compiled-in language are unsupported. The list is
+ * discovered lazily once per engine; set LIBLANGUAGE_HUNSPELL_PATH
+ * (colon-separated directories) before the first dictionary/unknown-language
+ * call to override the search path. */
+LL_API int ll_engine_dictionary_count(const ll_engine *engine, size_t *count);
+LL_API int ll_engine_dictionary_info(const ll_engine *engine, size_t index,
+                                     ll_dictionary_info *out);
 
 /* Rule and category introspection for a loaded language. Returned strings
  * are owned by the engine and valid until ll_engine_free(). Rule lists include
@@ -368,8 +418,9 @@ LL_API int ll_analysis_token_get(const ll_analysis *analysis, size_t index,
 
 /* Public speller API. The ll_speller handle is borrowed from the engine
  * (valid until ll_engine_free). LL_ERROR_NOT_SUPPORTED: the language needs
- * libhunspell and it is not installed. Read-only calls may be concurrent; mutation
- * (add/remove word/ignore/prohibit) is not thread-safe with checks. */
+ * libhunspell and this build lacks it. Read-only calls may be concurrent;
+ * mutation (add/remove word/ignore/prohibit, set user dictionary) is not
+ * thread-safe with checks. */
 LL_API int ll_engine_get_speller(ll_engine *engine, const char *lang_code, ll_speller **out);
 LL_API int ll_speller_check(const ll_speller *speller, const char *word, int *misspelled);
 LL_API int ll_speller_suggest(const ll_speller *speller, const char *word,
@@ -381,6 +432,16 @@ LL_API int ll_speller_add_ignore_word(ll_speller *speller, const char *word);
 LL_API int ll_speller_remove_ignore_word(ll_speller *speller, const char *word);
 LL_API int ll_speller_add_prohibit_word(ll_speller *speller, const char *word);
 LL_API int ll_speller_remove_prohibit_word(ll_speller *speller, const char *word);
+/* User dictionary: one UTF-8 word (or phrase) per line, blank lines and lines
+ * starting with '#' are ignored. Setting a path loads an existing file (a
+ * missing file is fine) and makes ll_speller_add_word()/remove_word() rewrite
+ * it after every change. Passing NULL or "" disables saving and keeps the
+ * words already in memory. The path is copied. */
+LL_API int ll_speller_set_user_dictionary(ll_speller *speller, const char *path);
+LL_API int ll_speller_user_word_count(const ll_speller *speller, size_t *count);
+/* Borrowed word; valid until the speller is mutated or the engine freed. */
+LL_API int ll_speller_user_word_get(const ll_speller *speller, size_t index,
+                                    const char **word);
 
 /* Frees a result and all matches/strings owned by it. Passing NULL is a
  * no-op. Do not use matches obtained from the result after this call. */

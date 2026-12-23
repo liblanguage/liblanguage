@@ -10,6 +10,7 @@ option(LL_BUILD_TOOLS "Build CLI tools" ON)
 option(LL_BUILD_TESTS "Build tests" ON)
 option(LL_BUILD_FUZZERS "Build libFuzzer harnesses (requires Clang)" OFF)
 option(LL_USE_XML "Build XML grammar/disambiguation loaders (requires libxml2)" ON)
+option(LL_USE_HUNSPELL "Link libhunspell when available (spelling for gl/da/de and system dictionaries)" ON)
 set(LL_DATA_DIR "" CACHE PATH "Default data directory compiled into the library (defaults to data/es in the source tree)")
 set(LL_DATA_ROOT "" CACHE PATH "Root directory containing per-language data directories (defaults to the parent of LL_DATA_DIR, or data in the source tree)")
 
@@ -51,6 +52,31 @@ if(ZLIB_FOUND)
 endif()
 string(APPEND LL_PC_PRIVATE_LIBS " -lm")
 
+set(LL_HUNSPELL_LINK "")
+set(LL_HUNSPELL_INCLUDE "")
+if(LL_USE_HUNSPELL)
+    pkg_check_modules(HUNSPELL QUIET IMPORTED_TARGET hunspell)
+    if(HUNSPELL_FOUND)
+        set(LL_HUNSPELL_LINK PkgConfig::HUNSPELL)
+        foreach(_hulib IN LISTS HUNSPELL_LIBRARIES)
+            string(APPEND LL_PC_PRIVATE_LIBS " -l${_hulib}")
+        endforeach()
+    else()
+        find_path(HUNSPELL_INCLUDE_DIR NAMES hunspell.h PATH_SUFFIXES hunspell)
+        find_library(HUNSPELL_LIBRARY NAMES hunspell hunspell-1.7)
+        if(HUNSPELL_INCLUDE_DIR AND HUNSPELL_LIBRARY)
+            set(LL_HUNSPELL_LINK ${HUNSPELL_LIBRARY})
+            set(LL_HUNSPELL_INCLUDE ${HUNSPELL_INCLUDE_DIR})
+            string(APPEND LL_PC_PRIVATE_LIBS " ${HUNSPELL_LIBRARY}")
+        endif()
+    endif()
+    if(LL_HUNSPELL_LINK)
+        message(STATUS "liblanguage: libhunspell found; Hunspell spelling enabled")
+    else()
+        message(STATUS "liblanguage: libhunspell not found; building without Hunspell spelling (use -DLL_USE_HUNSPELL=OFF to skip the search)")
+    endif()
+endif()
+
 add_library(utf8proc STATIC
     third_party/utf8proc/utf8proc.c
 )
@@ -86,6 +112,7 @@ set(LL_SOURCES
     src/core/filters.c
     src/core/speller.c
     src/core/hunspell.c
+    src/core/system_dict.c
     src/core/spelling.c
     src/core/multitoken.c
     src/core/filter_util.c
@@ -191,8 +218,14 @@ target_include_directories(language_objects
 )
 target_link_libraries(language_objects
     PUBLIC utf8proc
-    PRIVATE PkgConfig::PCRE2 ${LL_XML_LINK} Threads::Threads ${CMAKE_DL_LIBS} m
+    PRIVATE PkgConfig::PCRE2 ${LL_XML_LINK} ${LL_HUNSPELL_LINK} Threads::Threads ${CMAKE_DL_LIBS} m
 )
+if(LL_HUNSPELL_INCLUDE)
+    target_include_directories(language_objects PRIVATE ${LL_HUNSPELL_INCLUDE})
+endif()
+if(LL_HUNSPELL_LINK)
+    target_compile_definitions(language_objects PRIVATE LL_HAVE_HUNSPELL=1)
+endif()
 if(ZLIB_FOUND)
     target_compile_definitions(language_objects PRIVATE LL_HAVE_ZLIB)
     target_link_libraries(language_objects PRIVATE ZLIB::ZLIB)
@@ -217,7 +250,7 @@ add_library(language ${LL_LIB_TYPE} $<TARGET_OBJECTS:language_objects>)
 target_include_directories(language PUBLIC include)
 target_link_libraries(language
     PUBLIC utf8proc
-    PRIVATE PkgConfig::PCRE2 ${LL_XML_LINK} Threads::Threads ${CMAKE_DL_LIBS} m
+    PRIVATE PkgConfig::PCRE2 ${LL_XML_LINK} ${LL_HUNSPELL_LINK} Threads::Threads ${CMAKE_DL_LIBS} m
 )
 if(ZLIB_FOUND)
     target_link_libraries(language PRIVATE ZLIB::ZLIB)
@@ -233,13 +266,13 @@ if(LL_BUILD_TOOLS)
     target_link_libraries(ll-check PRIVATE language)
     add_executable(ll-conformance tools/ll-conformance.c)
     target_include_directories(ll-conformance PRIVATE src)
-    target_link_libraries(ll-conformance PRIVATE language_objects utf8proc PkgConfig::PCRE2 ${LL_XML_LINK} ${CMAKE_DL_LIBS} m)
+    target_link_libraries(ll-conformance PRIVATE language_objects utf8proc PkgConfig::PCRE2 ${LL_XML_LINK} ${LL_HUNSPELL_LINK} ${CMAKE_DL_LIBS} m)
     if(ZLIB_FOUND)
         target_link_libraries(ll-conformance PRIVATE ZLIB::ZLIB)
     endif()
     add_executable(ll-data tools/ll-data.c)
     target_include_directories(ll-data PRIVATE src)
-    target_link_libraries(ll-data PRIVATE language_objects utf8proc PkgConfig::PCRE2 ${LL_XML_LINK} ${CMAKE_DL_LIBS} m)
+    target_link_libraries(ll-data PRIVATE language_objects utf8proc PkgConfig::PCRE2 ${LL_XML_LINK} ${LL_HUNSPELL_LINK} ${CMAKE_DL_LIBS} m)
     if(ZLIB_FOUND)
         target_link_libraries(ll-data PRIVATE ZLIB::ZLIB)
     endif()
@@ -273,7 +306,7 @@ if(LL_BUILD_TESTS AND LL_USE_XML)
     enable_testing()
     add_executable(ll-test-unit tests/test_unit.c)
     target_include_directories(ll-test-unit PRIVATE src)
-    target_link_libraries(ll-test-unit PRIVATE language_objects utf8proc PkgConfig::PCRE2 ${LL_XML_LINK} Threads::Threads ${CMAKE_DL_LIBS} m)
+    target_link_libraries(ll-test-unit PRIVATE language_objects utf8proc PkgConfig::PCRE2 ${LL_XML_LINK} ${LL_HUNSPELL_LINK} Threads::Threads ${CMAKE_DL_LIBS} m)
     if(ZLIB_FOUND)
         target_link_libraries(ll-test-unit PRIVATE ZLIB::ZLIB)
     endif()
@@ -303,8 +336,14 @@ if(LL_BUILD_FUZZERS)
     target_include_directories(fuzz_objects PUBLIC include PRIVATE src)
     target_link_libraries(fuzz_objects
         PUBLIC utf8proc
-        PRIVATE PkgConfig::PCRE2 ${LL_XML_LINK} Threads::Threads ${CMAKE_DL_LIBS} m
+        PRIVATE PkgConfig::PCRE2 ${LL_XML_LINK} ${LL_HUNSPELL_LINK} Threads::Threads ${CMAKE_DL_LIBS} m
     )
+    if(LL_HUNSPELL_INCLUDE)
+        target_include_directories(fuzz_objects PRIVATE ${LL_HUNSPELL_INCLUDE})
+    endif()
+    if(LL_HUNSPELL_LINK)
+        target_compile_definitions(fuzz_objects PRIVATE LL_HAVE_HUNSPELL=1)
+    endif()
     target_compile_definitions(fuzz_objects PRIVATE
         _GNU_SOURCE
         LL_DEFAULT_DATA_DIR="${LL_DATA_DIR}"
@@ -329,7 +368,7 @@ if(LL_BUILD_FUZZERS)
         add_executable(${fuzz_name} tests/fuzz/${fuzz_name}.c)
         target_include_directories(${fuzz_name} PRIVATE include src)
         target_link_libraries(${fuzz_name} PRIVATE
-            fuzz_objects utf8proc PkgConfig::PCRE2 ${LL_XML_LINK} Threads::Threads ${CMAKE_DL_LIBS} m
+            fuzz_objects utf8proc PkgConfig::PCRE2 ${LL_XML_LINK} ${LL_HUNSPELL_LINK} Threads::Threads ${CMAKE_DL_LIBS} m
         )
         if(ZLIB_FOUND)
             target_link_libraries(${fuzz_name} PRIVATE ZLIB::ZLIB)

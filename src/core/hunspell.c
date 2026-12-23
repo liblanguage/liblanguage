@@ -8,85 +8,38 @@
 #include <string.h>
 #include <threads.h>
 
-#ifdef _WIN32
-/* Dynamic loading of Hunspell is currently implemented for POSIX systems. */
+#ifdef LL_HAVE_HUNSPELL
+#include <hunspell.h>
+typedef Hunhandle ll_hs_handle;
+#else
+typedef void ll_hs_handle;
 #endif
 
 #if !defined(_WIN32)
-#include <dlfcn.h>
 #include <unistd.h>
 #endif
 
-/* Hunspell backend for LanguageTool's HunspellRule (Galician, Danish).
- * The libhunspell C API is loaded dynamically so builds without libhunspell
- * remain portable; if it is unavailable the rule reports no spelling errors. */
-
-typedef void *(*hs_create_fn)(const char *, const char *);
-typedef void (*hs_destroy_fn)(void *);
-typedef int (*hs_spell_fn)(void *, const char *);
-typedef int (*hs_suggest_fn)(void *, char ***, const char *);
-typedef void (*hs_free_list_fn)(void *, char ***, int);
+/* Hunspell backend for LanguageTool's HunspellRule (Galician, Danish, German)
+ * and spelling-only system dictionaries. It is linked directly when
+ * LL_HAVE_HUNSPELL is defined (CMake default when libhunspell is found) and
+ * left out otherwise; without libhunspell the rule reports no spelling errors
+ * and ll_hunspell_available() returns 0. */
 
 typedef struct ll_hunspell {
-    void *lib;
-    void *handle;
-    hs_destroy_fn destroy;
-    hs_spell_fn spell;
-    hs_suggest_fn suggest;
-    hs_free_list_fn free_list;
+    ll_hs_handle *handle;
     char *wordchars;
     atomic_flag lock;
 } ll_hunspell;
 
-static void *g_hs_lib = NULL;
-static hs_create_fn g_hs_create = NULL;
-static hs_destroy_fn g_hs_destroy = NULL;
-static hs_spell_fn g_hs_spell = NULL;
-static hs_suggest_fn g_hs_suggest = NULL;
-static hs_free_list_fn g_hs_free_list = NULL;
-
-static once_flag g_hs_once = ONCE_FLAG_INIT;
-
-static void hs_load_library(void) {
-#if !defined(_WIN32)
-    const char *env = getenv("LIBLANGUAGE_HUNSPELL_LIBRARY");
-    const char *candidates[10];
-    size_t nc = 0;
-    if (env && *env) candidates[nc++] = env;
-    candidates[nc++] = "libhunspell-1.7.so.0";
-    candidates[nc++] = "libhunspell-1.7.so";
-    candidates[nc++] = "libhunspell.so.0";
-    candidates[nc++] = "libhunspell.so";
-    candidates[nc++] = "libhunspell-1.6.so.0";
-    candidates[nc++] = "libhunspell-1.7.dylib";
-    candidates[nc++] = "libhunspell.dylib";
-    for (size_t i = 0; i < nc; i++) {
-        void *lib = dlopen(candidates[i], RTLD_LAZY | RTLD_LOCAL);
-        if (!lib) continue;
-        hs_create_fn cr = (hs_create_fn)dlsym(lib, "Hunspell_create");
-        hs_destroy_fn de = (hs_destroy_fn)dlsym(lib, "Hunspell_destroy");
-        hs_spell_fn sp = (hs_spell_fn)dlsym(lib, "Hunspell_spell");
-        hs_suggest_fn su = (hs_suggest_fn)dlsym(lib, "Hunspell_suggest");
-        hs_free_list_fn fl = (hs_free_list_fn)dlsym(lib, "Hunspell_free_list");
-        if (!cr || !de || !sp || !su || !fl) {
-            dlclose(lib);
-            continue;
-        }
-        g_hs_lib = lib;
-        g_hs_create = cr;
-        g_hs_destroy = de;
-        g_hs_spell = sp;
-        g_hs_suggest = su;
-        g_hs_free_list = fl;
-        return;
-    }
+int ll_hunspell_available(void) {
+#ifdef LL_HAVE_HUNSPELL
+    return 1;
+#else
+    return 0;
 #endif
 }
 
-int ll_hunspell_available(void) {
-    call_once(&g_hs_once, hs_load_library);
-    return g_hs_create != NULL;
-}
+#ifdef LL_HAVE_HUNSPELL
 
 static char *hs_read_wordchars(const char *aff_path) {
     char *content = NULL;
@@ -107,6 +60,7 @@ static char *hs_read_wordchars(const char *aff_path) {
     return result;
 }
 
+#if !defined(_WIN32)
 static int hs_extract_to_temp(const char *path, char **out_path) {
     char *content = NULL;
     char dummy[64];
@@ -143,11 +97,11 @@ static int hs_extract_to_temp(const char *path, char **out_path) {
     *out_path = tmpl;
     return 0;
 }
+#endif
 
 ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *err,
                               size_t errsz) {
     if (!aff_path || !dic_path) return NULL;
-    if (!ll_hunspell_available()) return NULL;
     const char *use_aff = aff_path;
     const char *use_dic = dic_path;
     char *tmp_aff = NULL, *tmp_dic = NULL;
@@ -169,7 +123,7 @@ ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *
         use_dic = tmp_dic;
     }
 #endif
-    void *handle = g_hs_create(use_aff, use_dic);
+    Hunhandle *handle = Hunspell_create(use_aff, use_dic);
 #if !defined(_WIN32)
     /* Hunspell has read them. A program that ends without freeing the engine
      * would leave them there. */
@@ -184,15 +138,10 @@ ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *
     }
     ll_hunspell *h = (ll_hunspell *)calloc(1, sizeof(*h));
     if (!h) {
-        g_hs_destroy(handle);
+        Hunspell_destroy(handle);
         return NULL;
     }
-    h->lib = g_hs_lib;
     h->handle = handle;
-    h->destroy = g_hs_destroy;
-    h->spell = g_hs_spell;
-    h->suggest = g_hs_suggest;
-    h->free_list = g_hs_free_list;
     h->wordchars = hs_read_wordchars(aff_path);
     atomic_flag_clear(&h->lock);
     return h;
@@ -200,7 +149,7 @@ ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *
 
 void ll_hunspell_free(ll_hunspell *h) {
     if (!h) return;
-    if (h->handle && h->destroy) h->destroy(h->handle);
+    if (h->handle) Hunspell_destroy(h->handle);
     free(h->wordchars);
     free(h);
 }
@@ -217,7 +166,7 @@ static void hs_unlock(ll_hunspell *h) {
 int ll_hunspell_spell(ll_hunspell *h, const char *word) {
     if (!h || !h->handle || !word) return 0;
     hs_lock(h);
-    int r = h->spell(h->handle, word);
+    int r = Hunspell_spell(h->handle, word);
     hs_unlock(h);
     return r;
 }
@@ -226,16 +175,48 @@ int ll_hunspell_suggest(ll_hunspell *h, const char *word, ll_strvec *out) {
     if (!h || !h->handle || !word || !out) return 0;
     hs_lock(h);
     char **slst = NULL;
-    int n = h->suggest(h->handle, &slst, word);
+    int n = Hunspell_suggest(h->handle, &slst, word);
     if (n > 0 && slst) {
         for (int i = 0; i < n; i++) {
             if (slst[i]) ll_strvec_push(out, slst[i]);
         }
-        h->free_list(h->handle, &slst, n);
+        Hunspell_free_list(h->handle, &slst, n);
     }
     hs_unlock(h);
     return n > 0 ? n : 0;
 }
+
+#else /* !LL_HAVE_HUNSPELL */
+
+ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *err,
+                              size_t errsz) {
+    (void)aff_path;
+    (void)dic_path;
+    (void)err;
+    (void)errsz;
+    return NULL;
+}
+
+void ll_hunspell_free(ll_hunspell *h) {
+    if (!h) return;
+    free(h->wordchars);
+    free(h);
+}
+
+int ll_hunspell_spell(ll_hunspell *h, const char *word) {
+    (void)h;
+    (void)word;
+    return 0;
+}
+
+int ll_hunspell_suggest(ll_hunspell *h, const char *word, ll_strvec *out) {
+    (void)h;
+    (void)word;
+    (void)out;
+    return 0;
+}
+
+#endif /* LL_HAVE_HUNSPELL */
 
 /* ------------------------------------------------------------------ */
 /* HunspellRule match semantics                                       */

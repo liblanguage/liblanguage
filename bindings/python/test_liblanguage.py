@@ -13,6 +13,7 @@ from liblanguage import (
     Span,
     __version__,
     supported_languages,
+    system_dictionaries,
     version,
 )
 
@@ -433,6 +434,107 @@ class TestLibLanguage(unittest.TestCase):
             self.assertFalse(speller.check("cidade"))
             self.assertTrue(speller.check("cidadde"))
             self.assertIn("cidade", speller.suggest("cidadde"))
+
+    def test_system_dictionaries_and_user_dictionary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "xx_XX.aff"), "w", encoding="utf-8") as f:
+                f.write("SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyz\n")
+            with open(os.path.join(tmp, "xx_XX.dic"), "w", encoding="utf-8") as f:
+                f.write("3\nhola\ncasa\nlibro\n")
+            old = os.environ.get("LIBLANGUAGE_HUNSPELL_PATH")
+            os.environ["LIBLANGUAGE_HUNSPELL_PATH"] = tmp
+            try:
+                dictionaries = system_dictionaries()
+                self.assertIn("xx-XX", [d.code for d in dictionaries])
+                with Engine() as engine:
+                    info = engine.dictionaries()[0]
+                    self.assertEqual(info.code, "xx-XX")
+                    self.assertEqual(info.features & FEATURE_SPELLING, FEATURE_SPELLING)
+                    self.assertTrue(info.aff_path.endswith("xx_XX.aff"))
+                    self.assertTrue(engine.is_installed("xx-XX"))
+                    if not engine.has_speller("xx-XX"):
+                        self.skipTest("needs libhunspell")
+                    engine.load_language("xx_XX")
+                    speller = engine.speller("xx-XX")
+                    self.assertFalse(speller.check("hola"))
+                    self.assertTrue(speller.check("holaa"))
+                    self.assertIn("hola", speller.suggest("holaa", 3))
+                    matches = engine.check("hola holaa", "xx-XX")
+                    self.assertEqual([m.rule_id for m in matches], ["HUNSPELL_RULE"])
+                    self.assertEqual(matches[0].text, "holaa")
+                    self.assertTrue(engine.languages()[0].features & FEATURE_SPELLING)
+
+                    with self.assertRaises(LanguageError) as err:
+                        speller.set_user_dictionary(tmp)
+                    self.assertEqual(err.exception.status, -12)
+                    user_path = os.path.join(tmp, "user.dic")
+                    with open(user_path, "w", encoding="utf-8") as f:
+                        f.write("# comment\n\npreloaded\n")
+                    speller.set_user_dictionary(user_path)
+                    self.assertFalse(speller.check("preloaded"))
+                    speller.add_word("zzadded")
+                    self.assertEqual(speller.user_words(), ("preloaded", "zzadded"))
+                    self.assertFalse(speller.check("zzadded"))
+                with Engine() as engine:
+                    engine.load_language("xx-XX")
+                    speller = engine.speller("xx-XX")
+                    speller.set_user_dictionary(user_path)
+                    self.assertFalse(speller.check("preloaded"))
+                    self.assertFalse(speller.check("zzadded"))
+                    speller.remove_word("preloaded")
+                    self.assertTrue(speller.check("preloaded"))
+
+                # Regional locale: base Spanish grammar + exact system dictionary.
+                for name, entries in (("es_AR", ("hola", "zzarg")), ("es_ES", ("hola", "zzesp"))):
+                    with open(os.path.join(tmp, name + ".aff"), "w", encoding="utf-8") as f:
+                        f.write("SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyz\n")
+                    with open(os.path.join(tmp, name + ".dic"), "w", encoding="utf-8") as f:
+                        f.write(f"{len(entries)}\n" + "\n".join(entries) + "\n")
+                with Engine() as engine:
+                    engine.load_language("es_AR")
+                    info = engine.languages()[0]
+                    self.assertEqual((info.code, info.name, info.locale), ("es-AR", "Spanish", "es-AR"))
+                    self.assertGreater(info.rule_count, 1000)
+                    self.assertIsNotNone(engine.rule("es-AR", "SUJETO_VERBO_NUMERO"))
+                    matches = engine.check(
+                        "Los niños juega.", "es-AR", CheckOptions(rules=["SUJETO_VERBO_NUMERO"])
+                    )
+                    self.assertEqual(len(matches), 1)
+                    speller = engine.speller("es-AR")
+                    self.assertFalse(speller.check("hola"))
+                    self.assertTrue(speller.check("holaa"))
+                    self.assertFalse(speller.check("zzarg"))
+                    self.assertTrue(speller.check("zzesp"))
+                with Engine() as engine:
+                    engine.load_language("es_ES")
+                    speller = engine.speller("es-ES")
+                    self.assertFalse(speller.check("casa"))
+                    self.assertTrue(speller.check("zzesp"))
+            finally:
+                if old is None:
+                    os.environ.pop("LIBLANGUAGE_HUNSPELL_PATH", None)
+                else:
+                    os.environ["LIBLANGUAGE_HUNSPELL_PATH"] = old
+
+            # User dictionary directory helpers with a curated language.
+            with tempfile.TemporaryDirectory() as user_dir:
+                with Engine(user_dictionary_dir=user_dir) as engine:
+                    engine.load_language("es")
+                    speller = engine.speller("es")
+                    speller.add_word("zzpersonal")
+                    self.assertFalse(speller.check("zzpersonal"))
+                    self.assertEqual(speller.user_words(), ("zzpersonal",))
+                    user_file = os.path.join(user_dir, "es.dic")
+                    self.assertTrue(os.path.isfile(user_file))
+                    with open(user_file, encoding="utf-8") as f:
+                        self.assertEqual(f.read().splitlines(), ["zzpersonal"])
+                with Engine(user_dictionary_dir=user_dir) as engine:
+                    engine.load_language("es")
+                    speller = engine.speller("es")
+                    self.assertEqual(speller.user_words(), ("zzpersonal",))
+                    self.assertFalse(speller.check("zzpersonal"))
+                    speller.remove_word("zzpersonal")
+                    self.assertTrue(speller.check("zzpersonal"))
 
 
 

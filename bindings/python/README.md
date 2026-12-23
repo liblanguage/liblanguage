@@ -49,17 +49,27 @@ with Engine() as engine:
     engine.unload_language("es")
 ```
 
-Module-level `supported_languages()` lists the compiled-in language codes
-(`es`, `gl`, `it`, `da`, `sk`, `ro`, `en`, `fr` and English variants `en-US`,
-`en-GB`, `en-AU`, `en-CA`, `en-NZ`, `en-ZA`), locales and feature flags.
+Module-level `supported_languages()` lists the compiled-in language packs
+(`es`, `gl`, `it`, `da`, `sk`, `ro`, `en`, `fr`, ...) and
+`system_dictionaries()` / `Engine.dictionaries()` list installed Hunspell
+dictionaries (set `LIBLANGUAGE_HUNSPELL_PATH` to override the search path;
+`-DLL_USE_HUNSPELL=OFF` builds without Hunspell). Locale codes are normalized
+(`es_AR`/`ES-AR` → `es-AR`): `Engine.load_language("es-AR")` loads the Spanish
+grammar pack and uses the `es_AR` system dictionary for spelling when
+available; `es-ES` keeps the curated Spanish dictionary. Codes with no
+compiled-in base language load as spelling-only languages.
 `CheckOptions` supports `rules`, `exclude_rules`, `categories`,
 `exclude_categories`, `include_disabled`, `include_picky`,
 `keep_overlapping_matches`, `include_spelling`, `max_suggestions`,
 `max_text_bytes` and `spans` (`Span(start, end, role)` in UTF-8 bytes, for
 formulas or code, and with `SPAN_HIDDEN` for footnote marks); `Engine.check_sentence()` checks a single sentence without
 splitting. `Speller` exposes `check`, `suggest`, `add_word`/`remove_word`
-(personal dictionary) and ignore/prohibit list mutations (Morfologik
-languages: `es`, English variants, `it`, `sk`, `ro`, `fr`).
+(personal/user dictionary), `set_user_dictionary(path)`, `user_words()` and
+ignore/prohibit list mutations. Pass `Engine(user_dictionary_dir=...)` (or set
+`LIBLANGUAGE_USER_DICTIONARY_DIR`) to give every language a persistent user
+dictionary `<dir>/<lang_code>.dic`; otherwise call `speller.set_user_dictionary(path)`
+explicitly. Added/removed words are saved in the UTF-8 file one per line and
+reloaded by the next session.
 
 Run the example:
 

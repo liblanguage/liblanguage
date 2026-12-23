@@ -4704,6 +4704,229 @@ static ll_result *check_spans(const char *code, const char *marked, char *text) 
     return res;
 }
 
+static void test_system_and_user_dictionaries(void) {
+    char tmp[] = "/tmp/ll-dict-test-XXXXXX";
+    char *dir = mkdtemp(tmp);
+    CHECK(dir != NULL, "mkdtemp system dictionary");
+    if (!dir) return;
+    char *aff = join_tmp(dir, "xx_XX.aff");
+    char *dic = join_tmp(dir, "xx_XX.dic");
+    char *user_path = join_tmp(dir, "user.dic");
+    CHECK(aff && dic && user_path, "dictionary paths");
+    if (!aff || !dic || !user_path) {
+        free(aff); free(dic); free(user_path);
+        remove_flat_dir(dir);
+        rmdir(dir);
+        return;
+    }
+    CHECK(write_text_file(aff, "SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyz\n") == 0,
+          "write test aff");
+    CHECK(write_text_file(dic, "3\nhola\ncasa\nlibro\n") == 0, "write test dic");
+    CHECK(write_text_file(user_path, "# a comment\n\npreloaded\n") == 0, "write user dictionary");
+
+    const char *old_path = getenv("LIBLANGUAGE_HUNSPELL_PATH");
+    char *saved_path = old_path ? strdup(old_path) : NULL;
+    setenv("LIBLANGUAGE_HUNSPELL_PATH", dir, 1);
+
+    ll_engine *e = NULL;
+    CHECK(ll_engine_new(&e) == LL_OK, "dictionary engine_new");
+    if (e) {
+        size_t nd = 0;
+        CHECK(ll_engine_dictionary_count(e, &nd) == LL_OK && nd == 1,
+              "engine dictionary catalog");
+        ll_dictionary_info di = LL_DICTIONARY_INFO_INIT;
+        CHECK(nd == 1 && ll_engine_dictionary_info(e, 0, &di) == LL_OK &&
+              strcmp(di.code, "xx-XX") == 0 && (di.features & LL_FEATURE_SPELLING) &&
+              di.aff_path && di.dic_path && strstr(di.aff_path, "xx_XX.aff"),
+              "engine dictionary info");
+        ll_dictionary_info bad = LL_DICTIONARY_INFO_INIT;
+        CHECK(ll_engine_dictionary_info(e, nd, &bad) == LL_ERROR_INVALID_ARGUMENT,
+              "engine dictionary bounds");
+        CHECK(ll_language_is_installed("xx_XX", NULL) == 1, "system dictionary installed");
+        CHECK(ll_language_is_installed("xx-YY", NULL) == 0, "missing system dictionary");
+        CHECK(ll_language_has_speller("xx-XX") == ll_hunspell_available(),
+              "system dictionary has speller when built with libhunspell");
+        int rc = ll_engine_load_language(e, "xx_XX", NULL);
+        if (!ll_hunspell_available()) {
+            CHECK(rc == LL_ERROR_NOT_SUPPORTED, "system dictionary needs libhunspell");
+        } else {
+            CHECK(rc == LL_OK, "load system dictionary");
+            ll_speller *sp = NULL;
+            CHECK(ll_engine_get_speller(e, "xx-XX", &sp) == LL_OK && sp != NULL,
+                  "speller of system dictionary");
+            int miss = -1;
+            CHECK(sp && ll_speller_check(sp, "hola", &miss) == LL_OK && miss == 0,
+                  "system dictionary accepts hola");
+            CHECK(sp && ll_speller_check(sp, "holaa", &miss) == LL_OK && miss == 1,
+                  "system dictionary rejects holaa");
+            char **sug = NULL;
+            size_t nsug = 0;
+            CHECK(sp && ll_speller_suggest(sp, "holaa", 3, &sug, &nsug) == LL_OK && nsug >= 1,
+                  "system dictionary suggests");
+            ll_suggestions_free(sug, nsug);
+            ll_result *res = NULL;
+            CHECK(ll_check(e, "xx-XX", "hola holaa", NULL, &res) == LL_OK && res &&
+                  ll_result_count(res) == 1 &&
+                  strcmp(ll_result_get(res, 0)->rule_id, "HUNSPELL_RULE") == 0,
+                  "system dictionary checks text");
+            ll_result_free(res);
+            size_t nrules = 0;
+            CHECK(ll_engine_rule_count(e, "xx-XX", &nrules) == LL_OK && nrules == 1,
+                  "system dictionary rule count");
+            ll_language_info li = LL_LANGUAGE_INFO_INIT;
+            CHECK(ll_engine_language_info(e, 0, &li) == LL_OK &&
+                  strcmp(li.code, "xx-XX") == 0 && strcmp(li.name, "xx-XX") == 0 &&
+                  (li.features & LL_FEATURE_SPELLING), "system language info");
+
+            CHECK(ll_speller_set_user_dictionary(sp, dir) == LL_ERROR_IO,
+                  "user dictionary path that is a directory is an I/O error");
+            CHECK(sp && ll_speller_set_user_dictionary(sp, user_path) == LL_OK,
+                  "load user dictionary of system dictionary");
+            CHECK(sp && ll_speller_check(sp, "preloaded", &miss) == LL_OK && miss == 0,
+                  "user dictionary preloaded word");
+            CHECK(sp && ll_speller_add_word(sp, "zzadded") == LL_OK,
+                  "add user word with file");
+            size_t nw = 0;
+            CHECK(sp && ll_speller_user_word_count(sp, &nw) == LL_OK && nw == 2,
+                  "user word count");
+            const char *w0 = NULL, *w1 = NULL;
+            CHECK(sp && ll_speller_user_word_get(sp, 0, &w0) == LL_OK &&
+                  ll_speller_user_word_get(sp, 1, &w1) == LL_OK &&
+                  w0 && w1 && strcmp(w0, "preloaded") == 0 && strcmp(w1, "zzadded") == 0,
+                  "user words sorted");
+            ll_engine_unload_language(e, "xx-XX");
+            CHECK(ll_engine_load_language(e, "xx-XX", NULL) == LL_OK,
+                  "reload system dictionary");
+            CHECK(ll_engine_get_speller(e, "xx-XX", &sp) == LL_OK && sp != NULL,
+                  "speller after reload");
+            CHECK(sp && ll_speller_set_user_dictionary(sp, user_path) == LL_OK,
+                  "reload user dictionary");
+            CHECK(sp && ll_speller_check(sp, "preloaded", &miss) == LL_OK && miss == 0 &&
+                  ll_speller_check(sp, "zzadded", &miss) == LL_OK && miss == 0,
+                  "user words persisted");
+            CHECK(sp && ll_speller_remove_word(sp, "preloaded") == LL_OK &&
+                  ll_speller_check(sp, "preloaded", &miss) == LL_OK && miss == 1,
+                  "removed user word persists");
+        }
+        ll_engine_free(e);
+    }
+
+    /* Regional locale: base Spanish grammar + exact system dictionary. */
+    char *es_ar_aff = join_tmp(dir, "es_AR.aff");
+    char *es_ar_dic = join_tmp(dir, "es_AR.dic");
+    char *es_es_aff = join_tmp(dir, "es_ES.aff");
+    char *es_es_dic = join_tmp(dir, "es_ES.dic");
+    CHECK(es_ar_aff && es_ar_dic && es_es_aff && es_es_dic, "regional dictionary paths");
+    if (es_ar_aff && es_ar_dic && es_es_aff && es_es_dic) {
+        CHECK(write_text_file(es_ar_aff, "SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyz\n") == 0 &&
+              write_text_file(es_ar_dic, "2\nhola\nzzarg\n") == 0 &&
+              write_text_file(es_es_aff, "SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyz\n") == 0 &&
+              write_text_file(es_es_dic, "2\nhola\nzzesp\n") == 0,
+              "write regional dictionaries");
+        CHECK(ll_engine_new(&e) == LL_OK, "regional dictionary engine_new");
+        if (e) {
+            CHECK(ll_engine_load_language(e, "es_AR", NULL) == LL_OK,
+                  "load es_AR with Spanish base pack");
+            ll_language_info li = LL_LANGUAGE_INFO_INIT;
+            size_t nr = 0;
+            CHECK(ll_engine_language_info(e, 0, &li) == LL_OK &&
+                  strcmp(li.code, "es-AR") == 0 && strcmp(li.name, "Spanish") == 0 &&
+                  strcmp(li.locale, "es-AR") == 0 && (li.features & LL_FEATURE_GRAMMAR) &&
+                  (li.features & LL_FEATURE_SPELLING), "es-AR language metadata");
+            CHECK(ll_engine_rule_count(e, "es-ar", &nr) == LL_OK && nr > 1000,
+                  "es-AR has Spanish grammar rules");
+            ll_result *res = NULL;
+            CHECK(ll_check(e, "es_AR", "Los niños juega.", NULL, &res) == LL_OK && res != NULL,
+                  "es-AR checks with Spanish grammar");
+            int saw_agreement = 0;
+            for (size_t i = 0; res && i < ll_result_count(res); i++) {
+                const ll_match *m = ll_result_get(res, i);
+                if (strncmp(m->rule_id, "SUJETO_VERBO_NUMERO", 19) == 0) saw_agreement = 1;
+            }
+            CHECK(saw_agreement, "es-AR runs Spanish native/extension rules");
+            ll_result_free(res);
+            ll_speller *sp = NULL;
+            CHECK(ll_engine_get_speller(e, "es-AR", &sp) == LL_OK && sp != NULL, "es-AR speller");
+            int miss = -1;
+            CHECK(sp && ll_speller_check(sp, "hola", &miss) == LL_OK && miss == 0,
+                  "es-AR accepts hola");
+            CHECK(sp && ll_speller_check(sp, "holaa", &miss) == LL_OK && miss == 1,
+                  "es-AR rejects holaa");
+            if (ll_hunspell_available()) {
+                CHECK(sp && ll_speller_check(sp, "zzarg", &miss) == LL_OK && miss == 0,
+                      "es-AR uses exact system dictionary for spelling");
+                CHECK(sp && ll_speller_check(sp, "zzesp", &miss) == LL_OK && miss == 1,
+                      "es-AR does not use another region dictionary");
+            }
+            ll_engine_free(e);
+        }
+        CHECK(ll_engine_new(&e) == LL_OK, "es_ES engine_new");
+        if (e) {
+            CHECK(ll_engine_load_language(e, "es_ES", NULL) == LL_OK,
+                  "load es_ES with Spanish base pack");
+            ll_speller *sp = NULL;
+            CHECK(ll_engine_get_speller(e, "es_ES", &sp) == LL_OK && sp != NULL, "es-ES speller");
+            int miss = -1;
+            CHECK(sp && ll_speller_check(sp, "casa", &miss) == LL_OK && miss == 0,
+                  "es-ES accepts casa");
+            CHECK(sp && ll_speller_check(sp, "zzesp", &miss) == LL_OK && miss == 1,
+                  "es-ES keeps the curated Spanish dictionary");
+            ll_engine_free(e);
+        }
+    }
+    free(es_ar_aff);
+    free(es_ar_dic);
+    free(es_es_aff);
+    free(es_es_dic);
+
+    /* User dictionary with a Morfologik language (main speller). */
+    CHECK(write_text_file(user_path, "# a comment\n\nzzadded\n") == 0,
+          "reset user dictionary for es");
+    CHECK(ll_engine_new(&e) == LL_OK, "user dictionary engine_new");
+    if (e) {
+        CHECK(ll_engine_load_language(e, "es", NULL) == LL_OK, "load es for user dictionary");
+        ll_speller *sp = NULL;
+        CHECK(ll_engine_get_speller(e, "es", &sp) == LL_OK && sp != NULL, "es speller");
+        CHECK(sp && ll_speller_set_user_dictionary(sp, user_path) == LL_OK,
+              "load user dictionary of es");
+        int miss = -1;
+        CHECK(sp && ll_speller_check(sp, "zzadded", &miss) == LL_OK && miss == 0,
+              "es reads persisted user word");
+        CHECK(sp && ll_speller_add_word(sp, "zzmorf") == LL_OK, "es add user word");
+        CHECK(sp && ll_speller_check(sp, "zzmorf", &miss) == LL_OK && miss == 0,
+              "es accepts added user word");
+        CHECK(sp && ll_speller_remove_word(sp, "zzadded") == LL_OK, "es remove user word");
+        CHECK(sp && ll_speller_check(sp, "zzadded", &miss) == LL_OK && miss == 1,
+              "es rejects removed user word");
+        CHECK(sp && ll_speller_set_user_dictionary(sp, NULL) == LL_OK,
+              "disable user dictionary");
+        CHECK(sp && ll_speller_add_word(sp, "zzmemory") == LL_OK,
+              "add word without user dictionary");
+        FILE *f = fopen(user_path, "rb");
+        CHECK(f != NULL, "user dictionary still exists");
+        if (f) {
+            char buf[256] = {0};
+            size_t got = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            CHECK(got > 0 && strstr(buf, "zzadded") == NULL && strstr(buf, "zzmorf") != NULL,
+                  "user dictionary file contents");
+        }
+        ll_engine_free(e);
+    }
+
+    if (saved_path) {
+        setenv("LIBLANGUAGE_HUNSPELL_PATH", saved_path, 1);
+        free(saved_path);
+    } else {
+        unsetenv("LIBLANGUAGE_HUNSPELL_PATH");
+    }
+    remove_flat_dir(dir);
+    rmdir(dir);
+    free(aff);
+    free(dic);
+    free(user_path);
+}
+
 /* expected: the text of the only match, or NULL */
 static void expect_spans(const char *code, const char *marked, const char *expected, const char *suggestion) {
     char text[512];
@@ -4925,6 +5148,7 @@ int main(void) {
     test_english_coherency();
     test_english_variants();
     test_public_api();
+    test_system_and_user_dictionaries();
     test_spans();
     test_extension_and_custom_rules();
     test_concurrency();

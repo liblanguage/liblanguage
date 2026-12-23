@@ -680,9 +680,25 @@ typedef struct ll_language_ops {
     const ll_see_through *see_through; /* optional */
 } ll_language_ops;
 
+typedef struct ll_system_dict_entry {
+    char *code;
+    char *name;
+    char *locale;
+    char *aff_path;
+    char *dic_path;
+} ll_system_dict_entry;
+
+typedef struct ll_system_dict_vec {
+    ll_system_dict_entry *items;
+    size_t n, cap;
+} ll_system_dict_vec;
+
 struct ll_language {
     char *code;
     char *data_dir;
+    char *name;   /* optional display name (system dictionary languages) */
+    char *locale; /* optional locale (system dictionary languages) */
+    int dictionary_only; /* spelling-only language loaded from a system Hunspell dictionary */
     const ll_language_ops *ops;
     ll_arena arena;
     ll_regex_pool regex_pool;
@@ -695,7 +711,8 @@ struct ll_language {
     void *state; /* owned by the language pack, see ll_language_ops.free_state */
     ll_speller *speller;
     ll_hunspell *hunspell;
-    ll_speller *personal; /* words added by the user, for the languages with Hunspell */
+    ll_speller *personal; /* words added by the user; also the speller of Hunspell-only languages */
+    char *user_dictionary_path; /* file rewritten by add/remove word, or NULL */
     ll_spelling_rule *spelling;
     ll_native_rule *native_rules;
     size_t n_native_rules;
@@ -718,6 +735,8 @@ typedef struct ll_lang_diagnostic {
 struct ll_engine {
     ll_language *langs;
     size_t n_langs;
+    ll_system_dict_vec system_dicts;
+    int system_dicts_loaded;
 };
 
 /* Spans of the text that are not prose (src/core/spans.c). */
@@ -790,6 +809,11 @@ int ll_speller_check_word(const ll_speller *sp, const char *word);
 int ll_speller_suggest_words(const ll_speller *sp, const char *word, ll_strvec *out);
 int ll_speller_add_personal_word(ll_speller *sp, const char *word);
 int ll_speller_remove_personal_word(ll_speller *sp, const char *word);
+int ll_speller_set_user_dictionary_internal(ll_speller *sp, const char *path, char *err,
+                                            size_t errsz);
+int ll_speller_save_user_dictionary_internal(ll_speller *sp, char *err, size_t errsz);
+size_t ll_speller_user_word_count_internal(const ll_speller *sp);
+const char *ll_speller_user_word_internal(const ll_speller *sp, size_t index);
 int ll_speller_add_ignore(const ll_speller *sp, const char *word);
 int ll_speller_remove_ignore(const ll_speller *sp, const char *word);
 int ll_speller_add_prohibit(const ll_speller *sp, const char *word);
@@ -835,6 +859,12 @@ int ll_spelling_add_ignore_word(ll_language *lang, const char *word);
 int ll_spelling_remove_ignore_word(ll_language *lang, const char *word);
 int ll_spelling_add_prohibit_word(ll_language *lang, const char *word);
 int ll_spelling_remove_prohibit_word(ll_language *lang, const char *word);
+
+/* System Hunspell dictionary discovery (src/core/system_dict.c). */
+void ll_system_dict_vec_free(ll_system_dict_vec *v);
+int ll_system_dict_vec_scan(ll_system_dict_vec *v);
+const ll_system_dict_entry *ll_system_dict_vec_find(const ll_system_dict_vec *v, const char *code);
+int ll_system_dict_lookup(const char *code, char **aff_path, char **dic_path, char **code_out);
 
 /* SRX sentence segmentation (src/core/srx.c). */
 ll_srx *ll_srx_load(const char *path, const char *lang_code, char *err, size_t errsz);
