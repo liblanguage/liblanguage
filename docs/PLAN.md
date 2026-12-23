@@ -467,3 +467,8 @@ Acceptance criteria:
   - Fixed `TU_CONCORDANCIA`: it flagged correct sentences such as `Tú me diste` and `Yo que tú me quedaría`, and imperatives such as `Tú vuelve a pensar`.
   - Before adding a rule, check that LanguageTool does not have it already (for example `COMA_SUJETO_PREDICADO`, `MISSING_COMMA`).
   - Spanish conformance is now **1728 rules / 7007/7007 examples** (positive 3203/3203, negative 3769/3769, triggers 35/35; engine total 1745 rules), from XML and packs. Included in the data snapshot `data-2026.12.2-lt68`.
+
+- **2026-12-23 — Native Spanish subject-verb agreement.**
+  - Added the native rule `SUJETO_VERBO_CONCORDANCIA` (`src/lang/es/spanish_agreement.c`): subjects with a relative clause (`Los niños que viven aquí juega`), coordinated subjects (`Juan y María juega`), complements other than `de`, and subjects after an adverb, a complement or a subordinator. It is not a LanguageTool rule; its `AGREEMENT_SUBJECT_VERB` is off by default and does not cover these subjects.
+  - 63 of 65 matches were correct on the last corpus sample, and the two false ones were fixed.
+  - Conformance does not change (it only runs XML examples); the engine total for Spanish is now 1746 rules.

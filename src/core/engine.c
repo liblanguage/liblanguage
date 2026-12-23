@@ -488,6 +488,7 @@ static int load_language_from(ll_engine *engine, const ll_language_loader *loade
         ll_style_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_units_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_breton_native_rules_init(&lang, lang_code, lang.data_dir, err, sizeof(err)) != 0 ||
+        ll_spanish_native_rules_init(&lang, lang_code, err, sizeof(err)) != 0 ||
         ll_german_native_rules_init(&lang, lang.data_dir, err, sizeof(err)) != 0 ||
         ll_catalan_native_rules_init(&lang, lang.data_dir, err, sizeof(err)) != 0)
         init_failed = 1;

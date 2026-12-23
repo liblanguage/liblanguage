@@ -101,6 +101,7 @@ set(LL_SOURCES
     src/lang/es/spanish_tagger.c
     src/lang/es/spanish_filters.c
     src/lang/es/spanish_spelling.c
+    src/lang/es/spanish_agreement.c
     src/lang/gl/galician.c
     src/lang/gl/galician_tokenizer.c
     src/lang/gl/galician_tagger.c

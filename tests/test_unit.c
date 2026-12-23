@@ -2323,7 +2323,7 @@ static void test_api_v2(void) {
         if (strcmp(info.code, "es") == 0) {
             found_es = 1;
             CHECK(info.data_dir != NULL && (info.features & LL_FEATURE_SPELLING) &&
-                  info.rule_count == 1745 && info.category_count > 0,
+                  info.rule_count == 1746 && info.category_count > 0,
                   "engine es language info");
         }
     }
@@ -2331,7 +2331,7 @@ static void test_api_v2(void) {
 
     /* Rule/category introspection. */
     size_t nrules = 0, ncats = 0;
-    CHECK(ll_engine_rule_count(g_engine, "es", &nrules) == LL_OK && nrules == 1745,
+    CHECK(ll_engine_rule_count(g_engine, "es", &nrules) == LL_OK && nrules == 1746,
           "es rule count includes spelling");
     ll_rule_info spell = LL_RULE_INFO_INIT;
     CHECK(ll_engine_find_rule(g_engine, "es", "MORFOLOGIK_RULE_ES", &spell) == LL_OK &&
@@ -2884,6 +2884,52 @@ static void test_generic_native_rules(void) {
 
 
 
+
+static void test_spanish_agreement(void) {
+    static const struct { const char *text, *suggestion; } bad[] = {
+        {"Los niños que viven aquí juega en el parque.", "juegan"},
+        {"La persona que trabaja con mis hermanos tienen hambre.", "tiene"},
+        {"Juan y María juega en el parque.", "juegan"},
+        {"Mi hermano y mi hermana vive en Rosario.", "viven"},
+        {"Ayer los niños jugaba en el parque.", "jugaban"},
+        {"En la plaza los chicos corre todo el día.", "corren"},
+        {"Creo que los vecinos sabe la verdad.", "saben"},
+        {"Los libros sobre la mesa pertenece a Juan.", "pertenecen"},
+        {"La región y el mundo ha perdido a un gran hombre.", "han"},
+    };
+    static const char *const good[] = {
+        "Los niños que viven aquí juegan en el parque.",
+        "Juan y María juegan en el parque.",
+        "A Juan y María le gusta el cine.",
+        "Ortega y Gasset escribió mucho.",
+        "Los libros que compré los tiene Juan.",
+        "Las cosas que hago dice mi madre que están mal.",
+        "Las cosas que uno quiere cuestan mucho.",
+        "Los países que tienen una tasa fija son pequeños.",
+        "Las personas que trabajan aquí puede que vuelvan.",
+        "El dinero que ahorran pueden gastarlo en otra cosa.",
+        "El problema que tenemos son los precios.",
+        "El año que viene abren la tienda.",
+        "La mayoría de los que vinieron aprobaron.",
+        "Creo que el 68% de los vecinos creen que no.",
+        "Es cierto que el informe van Velzen es claro.",
+        "Hoy las políticas interna e internacional importan.",
+        "Los niños que",
+        "Juan y",
+        "Ayer",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        ll_result *res = check_rules(bad[i].text, "SUJETO_VERBO_CONCORDANCIA");
+        CHECK(res && ll_result_count(res) == 1 &&
+              result_has_suggestion(res, "SUJETO_VERBO_CONCORDANCIA", bad[i].suggestion), bad[i].text);
+        ll_result_free(res);
+    }
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        ll_result *res = check_rules(good[i], "SUJETO_VERBO_CONCORDANCIA");
+        CHECK(res && ll_result_count(res) == 0, good[i]);
+        ll_result_free(res);
+    }
+}
 
 static void test_french_native_rules(void) {
     static const char *const ids[] = {
@@ -4459,7 +4505,7 @@ static void test_extension_and_custom_rules(void) {
         CHECK(ll_engine_load_language(e, "es", es_dir) == 0,
               "load es with grammar-extension.xml and grammar_custom.xml");
         size_t nrules = 0;
-        CHECK(ll_engine_rule_count(e, "es", &nrules) == LL_OK && nrules == 1746,
+        CHECK(ll_engine_rule_count(e, "es", &nrules) == LL_OK && nrules == 1747,
               "extension and custom rule counts");
         ll_check_options opts;
         ll_check_options_init(&opts);
@@ -4552,6 +4598,7 @@ int main(void) {
     test_analysis_unload();
     test_user_rules();
     test_generic_native_rules();
+    test_spanish_agreement();
     test_french_native_rules();
     test_english_curated_suggestions();
     test_english_suggestion_filter();

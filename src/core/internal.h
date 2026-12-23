@@ -1004,6 +1004,8 @@ int ll_is_portuguese_code(const char *code);
 /* MessagesBundle_pt_BR / _pt_PT category name (the latter also for pt, pt-AO
  * and pt-MZ). */
 const char *ll_portuguese_category(const char *code, const char *category_id);
+/* src/lang/es/spanish_agreement.c */
+int ll_spanish_native_rules_init(ll_language *lang, const char *lang_code, char *err, size_t errsz);
 int ll_breton_native_rules_init(ll_language *lang, const char *lang_code, const char *data_dir,
                                 char *err, size_t errsz);
 int ll_romanian_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *out);

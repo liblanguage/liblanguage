@@ -30,6 +30,7 @@ What each source file does and how the main parts work. [`../AGENTS.md`](../AGEN
 | `src/lang/es/spanish_tokenizer.c` | Spanish tokenizer, email/URL joining, apostrophe lookup/abbreviation hooks. |
 | `src/lang/es/spanish_tagger.c` | Spanish additional tags (`-mente`, prefixes, hyphenated adjectives). |
 | `src/lang/es/spanish_filters.c` | All Spanish LanguageTool rule filters. |
+| `src/lang/es/spanish_agreement.c` | `SUJETO_VERBO_CONCORDANCIA`, native subject-verb number agreement (not in LanguageTool). |
 | `src/lang/es/spanish_spelling.c` | Spanish spelling hooks (`prepareLineForSpeller`, suggestion ordering, camel/digit top suggestions, rule loading). |
 | `src/lang/gl/galician.c` | Galician data loading and language-pack ops table. |
 | `src/lang/gl/galician_tokenizer.c` | Galician tokenizer (number/date/ordinal protection, email/URL joining) and apostrophe lookup hook. |
