@@ -58,10 +58,17 @@ static int is_capitalized(const ll_token *t) {
     return r;
 }
 
-static const char *const DET_SG[] = {"el", "la", "este", "esta", "ese", "esa", "aquel", "aquella",
-    "mi", "tu", "su", "nuestro", "nuestra", "vuestro", "vuestra", NULL};
-static const char *const DET_PL[] = {"los", "las", "estos", "estas", "esos", "esas", "aquellos",
-    "aquellas", "mis", "tus", "sus", "nuestros", "nuestras", "vuestros", "vuestras", NULL};
+static const char *const DET_SG[] = {"el", "la", "un", "una", "este", "esta", "ese", "esa",
+    "aquel", "aquella", "mi", "tu", "su", "nuestro", "nuestra", "vuestro", "vuestra", "algún",
+    "alguna", "ningún", "ninguna", "todo", "toda", "cada", "cierto", "cierta", "otro", "otra",
+    "cuanto", "cuanta", "tanto", "tanta", "poco", "poca", "mucho", "mucha", "demasiado",
+    "demasiada", NULL};
+static const char *const DET_PL[] = {"los", "las", "unos", "unas", "estos", "estas", "esos", "esas",
+    "aquellos", "aquellas", "mis", "tus", "sus", "nuestros", "nuestras", "vuestros", "vuestras",
+    "algunos", "algunas", "ningunos", "ningunas", "todos", "todas", "ambos", "ambas", "varios",
+    "varias", "otros", "otras", "cuantos", "cuantas", "tantos", "tantas", "pocos", "pocas",
+    "muchos", "muchas", "demasiados", "demasiadas", "diversos", "diversas", "distintos",
+    "distintas", "sendos", "sendas", NULL};
 /* "El año que viene abren", "La mayoría de los que vinieron saben" */
 static const char *const NOT_SUBJECT[] = {"segundo", "minuto", "hora", "día", "noche", "mañana",
     "tarde", "madrugada", "semana", "mes", "año", "década", "siglo", "lunes", "martes",
@@ -207,6 +214,10 @@ static size_t read_relative(const ll_token *t, size_t n, size_t i, size_t *limit
         }
     }
     if (!verb || !is_only_verb(&t[verb])) return 0; /* "las cosas que uno quiere" */
+    while (k + 1 < n && is_word(&t[k], AND) && is_finite(&t[k + 1])) {
+        if (!is_only_verb(&t[k + 1])) return 0;
+        k += 2; /* los niños que viven y trabajan aquí... */
+    }
     if (k < n && (has_lemma(&t[verb], SAY) || has_lemma(&t[verb], SKIP_VERB)) && is_finite(&t[k]))
         return 0; /* "las elecciones que se suponía iba a convocar" */
     size_t end = k;
