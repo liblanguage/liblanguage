@@ -69,6 +69,11 @@ static const char *const DET_PL[] = {"los", "las", "unos", "unas", "estos", "est
     "varias", "otros", "otras", "cuantos", "cuantas", "tantos", "tantas", "pocos", "pocas",
     "muchos", "muchas", "demasiados", "demasiadas", "diversos", "diversas", "distintos",
     "distintas", "sendos", "sendas", NULL};
+/* Determiners already covered by SUJETO_VERBO_NUMERO at the start of a sentence. */
+static const char *const XML_DET[] = {"el", "la", "este", "esta", "ese", "esa", "aquel", "aquella",
+    "mi", "tu", "su", "nuestro", "nuestra", "vuestro", "vuestra", "los", "las", "estos", "estas",
+    "esos", "esas", "aquellos", "aquellas", "mis", "tus", "sus", "nuestros", "nuestras",
+    "vuestros", "vuestras", NULL};
 /* "El año que viene abren", "La mayoría de los que vinieron saben" */
 static const char *const NOT_SUBJECT[] = {"segundo", "minuto", "hora", "día", "noche", "mañana",
     "tarde", "madrugada", "semana", "mes", "año", "década", "siglo", "lunes", "martes",
@@ -360,8 +365,9 @@ static int check_subject(ll_language *lang, ll_rule *rule, const ll_token *t, si
         k = e;
     }
     if (initial && complement < 2) {
-        /* Simple subjects at the start belong to SUJETO_VERBO_NUMERO; adverbs are ours. */
-        if (!(k < n && is_word(&t[k], ADVERB))) return 0;
+        /* Simple subjects at the start belong to SUJETO_VERBO_NUMERO; adverbs and
+         * determiners it does not know are handled here. */
+        if (!(k < n && is_word(&t[k], ADVERB)) && is_word(&t[i], XML_DET)) return 0;
     }
     return check_verb(lang, rule, t, n, k, num, out);
 }

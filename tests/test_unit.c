@@ -2911,6 +2911,8 @@ static void test_spanish_agreement(void) {
         {"Ayer cada niño juegan en el parque.", "juega"},
         {"Creo que muchos alumnos sabe la verdad.", "saben"},
         {"Los niños que viven y trabajan aquí juega en el parque.", "juegan"},
+        {"Unos niños juega en el parque.", "juegan"},
+        {"Cada niño juegan en el parque.", "juega"},
     };
     static const char *const good[] = {
         "Los niños que viven aquí juegan en el parque.",
@@ -2931,6 +2933,8 @@ static void test_spanish_agreement(void) {
         "Ayer cada niño juega en el parque.",
         "Creo que muchos alumnos saben la verdad.",
         "Los niños que viven y trabajan aquí juegan en el parque.",
+        "Unos niños juegan en el parque.",
+        "Cada niño juega en el parque.",
         "Creo que el matemático y filósofo pensó que era posible.",
         "El crecimiento chino e indio se vuelve más lento.",
         "La flor y nata se une en la aprobación.",
