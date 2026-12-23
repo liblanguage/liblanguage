@@ -75,6 +75,10 @@ static const char *const COLLECTIVE[] = {"mayoría", "minoría", "mitad", "parte
     "especie", "total", "masa", "muchedumbre", "variedad", "media", "sinnúmero", "millón", "generación", NULL};
 static const char *const CLITIC[] = {"me", "te", "se", "nos", "os", NULL};
 static const char *const OBJECT_CLITIC[] = {"lo", "la", "los", "las", "le", "les", NULL};
+static const char *const ADVERB[] = {"siempre", "nunca", "jamás", "también", "tampoco", "ya",
+    "aún", "todavía", "solo", "sólo", "solamente", "únicamente", "casi", "quizá", "quizás",
+    "además", "encima", "realmente", "actualmente", "normalmente", "generalmente", "simplemente",
+    "precisamente", "exactamente", NULL};
 static const char *const OPENING[] = {"¿", "¡", "\"", "«", "“", "—", "–", "-", NULL};
 static const char *const CONNECTOR[] = {"pero", "y", "porque", "aunque", "si", "cuando", NULL};
 static const char *const SUBORDINATOR[] = {"porque", "aunque", "cuando", "mientras", "si", NULL};
@@ -235,7 +239,10 @@ static int has_object_enclitic(const ll_token *t) {
 /* The subject has the number num: does the verb group at i have the other one? */
 static int check_verb(ll_language *lang, ll_rule *rule, const ll_token *t, size_t n, size_t i,
                       int num, ll_rule_match_vec *out) {
-    if (i < n && is_word(&t[i], NO)) i++;
+    for (int a = 0; a < 3 && i < n; a++) {
+        if (is_word(&t[i], NO) || is_word(&t[i], ADVERB)) i++;
+        else break;
+    }
     for (int c = 0; c < 2 && i < n && is_word(&t[i], CLITIC); c++) i++;
     if (i >= n || is_word(&t[i], OBJECT_CLITIC)) return 0; /* "Los precios los fija ella" */
     const ll_reading *r = third_person(&t[i], num == NUM_SG ? NUM_PL : NUM_SG);
@@ -294,10 +301,23 @@ static int check_subject(ll_language *lang, ll_rule *rule, const ll_token *t, si
         return 0;
     }
     if (k >= n || has_lemma(&t[head], NOT_SUBJECT)) return 0;
-    if (num == NUM_SG && is_word(&t[k], AND)) { /* mi hermano y mi hermana */
-        size_t e = read_np(t, n, k + 1, &num2, &head2);
-        if (e == 0 || has_lemma(&t[head2], NOT_SUBJECT)) return 0;
-        return check_verb(lang, rule, t, n, e, NUM_PL, out);
+    if (is_word(&t[k], AND)) { /* mi hermano y mi hermana, los niños y las niñas */
+        if (k + 1 < n && is_person(&t[k + 1]))
+            return check_verb(lang, rule, t, n, k + 2, NUM_PL, out);
+        if (k + 1 < n) {
+            size_t e = read_np(t, n, k + 1, &num2, &head2);
+            if (e != 0) {
+                if (has_lemma(&t[head2], NOT_SUBJECT)) return 0;
+                return check_verb(lang, rule, t, n, e, NUM_PL, out);
+            }
+            if (num == NUM_PL && noun_number(&t[k + 1]) == NUM_PL &&
+                !has_lemma(&t[k + 1], NOT_SUBJECT)) {
+                size_t e2 = k + 2; /* alumnos y alumnas */
+                if (e2 < n && is_adjective(&t[e2], NUM_PL)) e2++;
+                return check_verb(lang, rule, t, n, e2, NUM_PL, out);
+            }
+        }
+        return 0;
     }
     if (num == NUM_SG && has_lemma(&t[head], COLLECTIVE)) return 0;
     if (is_word(&t[k], QUE)) {
@@ -328,7 +348,10 @@ static int check_subject(ll_language *lang, ll_rule *rule, const ll_token *t, si
         if (e == 0) return 0;
         k = e;
     }
-    if (initial && complement < 2) return 0; /* SUJETO_VERBO_NUMERO */
+    if (initial && complement < 2) {
+        /* Simple subjects at the start belong to SUJETO_VERBO_NUMERO; adverbs are ours. */
+        if (!(k < n && is_word(&t[k], ADVERB))) return 0;
+    }
     return check_verb(lang, rule, t, n, k, num, out);
 }
 

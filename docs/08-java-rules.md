@@ -148,7 +148,7 @@ Registered automatically for every language by `ll_generic_native_rules_init`
 | `src/core/native_misc.c` | `EN_SPECIFIC_CASE`, `SPANISH_WRONG_WORD_IN_CONTEXT`, `ENGLISH_WRONG_WORD_IN_CONTEXT`, `EN_DASH_RULE`, `EN_CONSISTENT_APOS` |
 | `src/core/native_repeated.c` | `ES_REPEATEDWORDS`, `EN_REPEATEDWORDS`, `FR_REPEATEDWORDS` (synonyms data, synthesis, language-specific anti-patterns and postag adjustment) |
 | `src/lang/fr/french_native.c` | `FRENCH_WHITESPACE`, `FRENCH_WHITESPACE_STRICT` (`QuestionWhitespaceRule`/`QuestionWhitespaceStrictRule`, including their anti-patterns and thin/non-breaking space suggestions) |
-| `src/lang/es/spanish_agreement.c` | `SUJETO_VERBO_CONCORDANCIA`: not a port, a rule of our own (number agreement with relative clauses, coordinated subjects and subjects that are not at the start) |
+| `src/lang/es/spanish_agreement.c` | `SUJETO_VERBO_CONCORDANCIA`: not a port, a rule of our own (number agreement with relative clauses, coordinated subjects, adverbs and subjects that are not at the start) |
 | `src/lang/br/breton_native.c` | `BR_TOPO` (`TopoReplaceRule`, French place names from `topo.txt`) |
 | `src/lang/pt/portuguese_native.c` | `ACCENTUATION_CHECK_PT` (`PortugueseAccentuationCheckRule`), `PT_WORD_COHERENCY` |
 | `src/core/native_coherency.c` | shared `WordCoherencyRule` for `EN_WORD_COHERENCY` and `PT_WORD_COHERENCY` |
