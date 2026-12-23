@@ -10,11 +10,11 @@ Spanish (`--lang es`, default):
 
 | Item | Result |
 |---|---:|
-| Rules loaded from `grammar.xml` + `style.xml` + `grammar-extension.xml` | 1688 |
-| Rules tested against examples | **1688** |
-| Examples passed | **6859 / 6859 (100%)** |
-| Positive examples | 3153 / 3153 (100%) |
-| Negative examples | 3671 / 3671 (100%) |
+| Rules loaded from `grammar.xml` + `style.xml` + `grammar-extension.xml` | 1721 |
+| Rules tested against examples | **1721** |
+| Examples passed | **6984 / 6984 (100%)** |
+| Positive examples | 3203 / 3203 (100%) |
+| Negative examples | 3746 / 3746 (100%) |
 | `triggers_error` examples | 35 / 35 |
 | Rules skipped because of unimplemented filters | 0 |
 | Unsupported rules | 0 |
@@ -211,12 +211,12 @@ $ printf 'Capitulo 3.\n' | ./build/ll-check
     Sugerencias: Capítulo
 
 $ ./build/ll-conformance
-Reglas totales: 1688
-Reglas probadas: 1688 (omitidas por filtro: 0, no soportadas: 0)
-Ejemplos positivos: 3153/3153 (100.0%)
-Ejemplos negativos: 3671/3671 (100.0%)
+Reglas totales: 1721
+Reglas probadas: 1721 (omitidas por filtro: 0, no soportadas: 0)
+Ejemplos positivos: 3203/3203 (100.0%)
+Ejemplos negativos: 3746/3746 (100.0%)
 Ejemplos triggers_error: 35/35
-Total ejemplos:     6859/6859 (100.0%)
+Total ejemplos:     6984/6984 (100.0%)
 
 $ printf 'Os can está no prado.\n' | ./build/ll-check --lang gl
 <stdin>:1:1: Os can [GENERAL_NUMBER_AGREEMENT_ERRORS[1]] (Concordancia de número: Xeral)

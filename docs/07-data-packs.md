@@ -90,7 +90,7 @@ All thirteen language packs give the same conformance results when loaded from p
 
 | Language | Rules | Examples | Result |
 |---|---:|---:|---|
-| Spanish (`es`, includes main `style.xml` and `grammar-extension.xml`) | 1688 | 6859 | 6859/6859 (100%) |
+| Spanish (`es`, includes main `style.xml` and `grammar-extension.xml`) | 1721 | 6984 | 6984/6984 (100%) |
 | Galician (`gl`) | 308 | 702 | 702/702 (100%) |
 | Italian (`it`) | 141 | 275 | 275/275 (100%) |
 | Danish (`da`) | 78 | 233 | 233/233 (100%) |

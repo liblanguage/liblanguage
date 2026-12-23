@@ -2323,7 +2323,7 @@ static void test_api_v2(void) {
         if (strcmp(info.code, "es") == 0) {
             found_es = 1;
             CHECK(info.data_dir != NULL && (info.features & LL_FEATURE_SPELLING) &&
-                  info.rule_count == 1705 && info.category_count > 0,
+                  info.rule_count == 1738 && info.category_count > 0,
                   "engine es language info");
         }
     }
@@ -2331,7 +2331,7 @@ static void test_api_v2(void) {
 
     /* Rule/category introspection. */
     size_t nrules = 0, ncats = 0;
-    CHECK(ll_engine_rule_count(g_engine, "es", &nrules) == LL_OK && nrules == 1705,
+    CHECK(ll_engine_rule_count(g_engine, "es", &nrules) == LL_OK && nrules == 1738,
           "es rule count includes spelling");
     ll_rule_info spell = LL_RULE_INFO_INIT;
     CHECK(ll_engine_find_rule(g_engine, "es", "MORFOLOGIK_RULE_ES", &spell) == LL_OK &&
@@ -4459,7 +4459,7 @@ static void test_extension_and_custom_rules(void) {
         CHECK(ll_engine_load_language(e, "es", es_dir) == 0,
               "load es with grammar-extension.xml and grammar_custom.xml");
         size_t nrules = 0;
-        CHECK(ll_engine_rule_count(e, "es", &nrules) == LL_OK && nrules == 1706,
+        CHECK(ll_engine_rule_count(e, "es", &nrules) == LL_OK && nrules == 1739,
               "extension and custom rule counts");
         ll_check_options opts;
         ll_check_options_init(&opts);

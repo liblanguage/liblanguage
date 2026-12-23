@@ -89,12 +89,12 @@ It replicates `PatternRuleTest` for the rules of `grammar.xml`:
 Spanish (`./build/ll-conformance`):
 
 ```
-Reglas totales: 1688
-Reglas probadas: 1688 (omitidas por filtro: 0, no soportadas: 0)
-Ejemplos positivos: 3153/3153 (100.0%)
-Ejemplos negativos: 3671/3671 (100.0%)
+Reglas totales: 1721
+Reglas probadas: 1721 (omitidas por filtro: 0, no soportadas: 0)
+Ejemplos positivos: 3203/3203 (100.0%)
+Ejemplos negativos: 3746/3746 (100.0%)
 Ejemplos triggers_error: 35/35
-Total ejemplos:     6859/6859 (100.0%)
+Total ejemplos:     6984/6984 (100.0%)
 ```
 
 Galician (`./build/ll-conformance --lang gl`):
@@ -175,8 +175,8 @@ Ejemplos triggers_error: 20/20
 Total ejemplos:     17873/17873 (100.0%)
 ```
 
-- 1688 Spanish rules (1619 grammar + 31 main `style.xml` + 38 `grammar-extension.xml`), 308 Galician rules, 141 Italian rules, 78 Danish rules, 170 Slovak rules, 457 Romanian rules, 6162 English rules and 6984 French rules (5311 grammar + 1673 main `style.xml`) loaded (including rules inside `rulegroup`; Slovak also loads `grammar-typography.xml`; Spanish/English/French load main `style.xml`; English loads `en-US/grammar.xml` + `en-US/style.xml` extras, and the other English variants load main `style.xml` and their own `en-XX/` extras).
-- Spanish: all 1688 rules and **6859/6859 examples** pass (positive 3153/3153, negative 3671/3671, triggers 35/35; 0 skipped filters, 0 unsupported). The `mail-archive.com` case is handled by `disambiguation-global.xml` (`_IS_URL`) and the English tagger/`IsEnglishWordFilter`; `DOBLE_ESPACIO` is implemented as a generic `<regexp>` rule.
+- 1721 Spanish rules (1619 grammar + 31 main `style.xml` + 71 `grammar-extension.xml`), 308 Galician rules, 141 Italian rules, 78 Danish rules, 170 Slovak rules, 457 Romanian rules, 6162 English rules and 6984 French rules (5311 grammar + 1673 main `style.xml`) loaded (including rules inside `rulegroup`; Slovak also loads `grammar-typography.xml`; Spanish/English/French load main `style.xml`; English loads `en-US/grammar.xml` + `en-US/style.xml` extras, and the other English variants load main `style.xml` and their own `en-XX/` extras).
+- Spanish: all 1721 rules and **6984/6984 examples** pass (positive 3203/3203, negative 3746/3746, triggers 35/35; 0 skipped filters, 0 unsupported). The `mail-archive.com` case is handled by `disambiguation-global.xml` (`_IS_URL`) and the English tagger/`IsEnglishWordFilter`; `DOBLE_ESPACIO` is implemented as a generic `<regexp>` rule.
 - Galician: all 308 rules and **702/702 examples** pass (positive 423/423, negative 279/279, triggers 0/0; 0 skipped filters, 0 unsupported).
 - Italian: all 141 rules and **275/275 examples** pass (positive 169/169, negative 106/106, triggers 0/0; 0 skipped filters, 0 unsupported).
 - Danish: all 78 rules and **233/233 examples** pass (positive 105/105, negative 128/128, triggers 0/0; 0 skipped filters, 0 unsupported).
@@ -269,6 +269,10 @@ The same procedure is used for all languages (`--lang gl|it|da|sk`; `--lang ro -
   $ LL_FUZZ_LANG=gl LL_FUZZ_DATA=data ./build-fuzz/fuzz_text tests/fuzz/corpus/text -runs=50 -max_len=1024
   ```
 - **Benchmarks** (`tools/ll-bench.c`): measures language load time, average/min `ll_check`, average `ll_analyze`, match count and peak RSS; supports `--json`. `scripts/run_benchmarks.sh` runs all eight languages. These are smoke/diagnostic benchmarks, not hard CI thresholds.
+- **Rules over a corpus** (`scripts/check_rules_corpus.py`): runs selected rules over plain text or `.gz` corpora in parallel and prints counts and examples. Use it to look for false positives before publishing a rule; `--grep` scans whole files for rare cases:
+  ```console
+  $ scripts/check_rules_corpus.py --lang es --extension --corpus corpus.txt
+  ```
 - **Differential corpus check** (`scripts/diff_languagetool.py`, `tests/corpus/`): optional script comparing rule ids, byte/char offsets (converted from LanguageTool UTF-16 offsets to UTF-8 bytes) and replacement lists between a local LanguageTool installation and `ll-check --json` over corpus files. Examples:
   ```console
   $ scripts/diff_languagetool.py --all --lt-root /opt/LanguageTool-6.8
