@@ -244,6 +244,8 @@ static int check_verb(ll_language *lang, ll_rule *rule, const ll_token *t, size_
     if (se && has_lemma(&t[i], SABER)) return 0;
     if (i + 1 < n) {
         const ll_token *next = &t[i + 1];
+        /* impersonal "se encontró que", "se dice que"... */
+        if (se && is_word(next, QUE)) return 0;
         /* the subject goes after the verb: "se formaran una serie de...", "dice mi madre" */
         if (has_pos(next, "D") && (se || has_lemma(&t[i], SAY))) return 0;
         /* "las políticas interna e internacional" */

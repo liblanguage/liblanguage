@@ -2,7 +2,7 @@
 
 ## 7.1 Overview
 
-`ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12.2-lt68`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
+`ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12.3-lt68`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
 
 - `grammar.pack` — compiled from `grammar.xml` (and, when present, extra grammar files: Slovak `grammar-typography.xml` and `grammar-extension.xml`).
 - `style.pack` — compiled from the main `style.xml` when present (Spanish and English).
@@ -30,7 +30,7 @@ usage:
 
 ```console
 $ ./build/ll-data compile data/es --out /tmp/packs/es
-/tmp/packs/es/grammar.pack: 1657 rules, 1178050 payload bytes (v3)
+/tmp/packs/es/grammar.pack: 1697 rules, 1207614 payload bytes (v3)
 /tmp/packs/es/style.pack: 31 rules, 19935 payload bytes (v3)
 /tmp/packs/es/disambiguation.pack: 798 rules, 182359 payload bytes (v3)
 $ ./build/ll-data compile data/fr --out /tmp/packs/fr
@@ -90,7 +90,7 @@ All thirteen language packs give the same conformance results when loaded from p
 
 | Language | Rules | Examples | Result |
 |---|---:|---:|---|
-| Spanish (`es`, includes main `style.xml` and `grammar-extension.xml`) | 1728 | 7007 | 7007/7007 (100%) |
+| Spanish (`es`, includes main `style.xml` and `grammar-extension.xml`) | 1728 | 7010 | 7010/7010 (100%) |
 | Galician (`gl`) | 308 | 702 | 702/702 (100%) |
 | Italian (`it`) | 141 | 275 | 275/275 (100%) |
 | Danish (`da`) | 78 | 233 | 233/233 (100%) |

@@ -199,6 +199,12 @@ static void test_filters(void) {
     res = check_rules("Trabaja cómo profesor.", "COMO_NO_TILDE[2]");
     CHECK(res && result_has_suggestion(res, "COMO_NO_TILDE[2]", "como"), "COMO_NO_TILDE suggestion");
     ll_result_free(res);
+    res = check_rules("Es un misterio cómo diablos funciona el país.", "COMO_NO_TILDE[2]");
+    CHECK(res && ll_result_count(res) == 0, "COMO_NO_TILDE indirect question");
+    ll_result_free(res);
+    res = check_rules("Cómo saber si los militares retiran sus tropas.", "COMO_NO_TILDE[2]");
+    CHECK(res && ll_result_count(res) == 0, "COMO_NO_TILDE infinitive");
+    ll_result_free(res);
     res = check_rules("Pasaremos la navidad en casa.", "ES_CHECKCASE_NAVIDAD");
     CHECK(res && result_has_suggestion(res, "ES_CHECKCASE_NAVIDAD", "Navidad"),
           "ES_CHECKCASE_NAVIDAD suggestion");
@@ -2896,6 +2902,7 @@ static void test_spanish_agreement(void) {
         {"Creo que los vecinos sabe la verdad.", "saben"},
         {"Los libros sobre la mesa pertenece a Juan.", "pertenecen"},
         {"La región y el mundo ha perdido a un gran hombre.", "han"},
+        {"El café y las colas nos mantiene en pie.", "mantienen"},
     };
     static const char *const good[] = {
         "Los niños que viven aquí juegan en el parque.",
@@ -2907,6 +2914,7 @@ static void test_spanish_agreement(void) {
         "Las cosas que uno quiere cuestan mucho.",
         "Los países que tienen una tasa fija son pequeños.",
         "Las personas que trabajan aquí puede que vuelvan.",
+        "Las preocupaciones se plantearon cuando estos depósitos se encontró que incluyen mercurio.",
         "El dinero que ahorran pueden gastarlo en otra cosa.",
         "El problema que tenemos son los precios.",
         "El año que viene abren la tienda.",
