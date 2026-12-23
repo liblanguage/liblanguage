@@ -528,3 +528,6 @@ Acceptance criteria:
   - `Los puntos de la recta pertenece` was left to `SUJETO_VERBO_NUMERO`, which only knows complements of singular subjects; `SUJETO_VERBO_CONCORDANCIA` covers it now, and also subjects with a name (`Las matrices A y B tiene`), locutions (`en el interior de`), ordinals that are verbs too (`segunda`) and collective nouns when a singular adjective follows (`la masa son despreciable`).
   - Impersonal verbs after a fronted object are left alone: `está previsto que`, `depende de vos cambiarlas`.
   - A new set of 40 sentences, half of them on maths, written before it was run: 18 of 20 errors, and 2 false alarms in 20 (the two impersonal cases, fixed afterwards).
+
+- **2026-12-23 — Version 0.5.0 (ABI 1).**
+  - Spans for formulas, code and footnote marks (`ll_check_options.spans`), agreement across them in Spanish and English, public extension rules and fixes to LanguageTool rules, and native Spanish subject-verb agreement. Programs compiled with 0.4 keep working.
