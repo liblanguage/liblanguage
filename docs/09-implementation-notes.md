@@ -90,7 +90,7 @@ What each source file does and how the main parts work. [`../AGENTS.md`](../AGEN
 | `src/lang/ca/catalan_verbs.c`, `catalan_phrase_filters.c`, `catalan_filters.c` | Weak pronoun and verb synthesis helpers, filters that rewrite verb and noun phrases, other Catalan filters. |
 | `src/lang/ca/catalan_spelling.c` | `MorfologikCatalanSpellerRule` hooks (joined pronouns, apostrophes, multitoken suggestions). |
 | `src/lang/ca/catalan_native.c` | Catalan-specific Java rules, `IGNORE_PROPER_NOUNS` and the registration order of all Catalan Java rules. |
-| `data/` | Fetched raw LanguageTool data snapshot (git-ignored; populated by `scripts/fetch_data.py` from `liblanguage/liblanguage-data` tag `data-2026.12.1-lt68`). Do not commit or edit by hand. |
+| `data/` | Fetched raw LanguageTool data snapshot (git-ignored; populated by `scripts/fetch_data.py` from `liblanguage/liblanguage-data` tag `data-2026.12.2-lt68`). Do not commit or edit by hand. |
 | `scripts/fetch_data.py` | Downloads/extracts/verifies the pinned raw data snapshot (GitHub archive, local data-repo checkout, or archive) and verifies all `data/<lang>/manifest.json` files. |
 | `tools/`, `tests/` | `ll-check`, `ll-conformance`, `ll-data` pack compiler, and C unit tests. |
 | `bindings/python/` | Python ctypes binding (`liblanguage.py`), example, unittest suite and `pyproject.toml`. |

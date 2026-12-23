@@ -2,7 +2,7 @@
 
 ## 7.1 Overview
 
-`ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12.1-lt68`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
+`ll-data` compiles LanguageTool's XML rule files into versioned binary packs. Raw data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12.2-lt68`); run `python3 scripts/fetch_data.py` first to populate the git-ignored `data/` directory and verify its manifests, or pass a local data directory from a data-repo checkout:
 
 - `grammar.pack` — compiled from `grammar.xml` (and, when present, extra grammar files: Slovak `grammar-typography.xml` and `grammar-extension.xml`).
 - `style.pack` — compiled from the main `style.xml` when present (Spanish and English).

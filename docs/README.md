@@ -2,7 +2,7 @@
 
 This directory contains the technical documentation for **liblanguage**, a portable C11 library for native, Java-free grammar checking based on LanguageTool's XML rules and dictionaries. The library supports multiple languages through a shared engine and per-language data/ops packs; Spanish (`es`), Galician (`gl`), Italian (`it`), Danish (`da`), Slovak (`sk`), Romanian (`ro`), English (`en`) and French (`fr`) are implemented and pass their complete `grammar.xml` conformance suites, both from XML and from compiled binary packs.
 
-Raw language data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12.1-lt68`) and fetched into the git-ignored `data/` directory with `python3 scripts/fetch_data.py`; user artifacts (`.llpack` bundles) are built by the release workflow and attached to GitHub Releases.
+Raw language data is kept in the companion `liblanguage/liblanguage-data` repository (pinned tag `data-2026.12.2-lt68`) and fetched into the git-ignored `data/` directory with `python3 scripts/fetch_data.py`; user artifacts (`.llpack` bundles) are built by the release workflow and attached to GitHub Releases.
 
 ## Index
 

@@ -10,7 +10,7 @@ permissions:
 
 env:
   LL_DATA_REPO: liblanguage/liblanguage-data
-  LL_DATA_TAG: data-2026.12.1-lt68
+  LL_DATA_TAG: data-2026.12.2-lt68
 
 jobs:
   release:
