@@ -523,3 +523,8 @@ Acceptance criteria:
   - Subjects can have several complements, complements without a determiner (`de orden n`), `a lo largo de`, letters and objects as names (`las rectas r y s`), and nouns that are verbs too after a determiner (`la derivada`). They can go after a fronted phrase and its comma. After such complements only `ser` and `estar` are checked, and only when what follows has the number of the subject.
   - Sentences on maths, 20 with an error and 10 or 20 without: 19 and 20 of 20 on the two sets used for the work, **14 of 20 on a set written before it was run**, no false alarm on any. With only the rules of LanguageTool 6.8 the first set gives 1 of 20.
   - On 325,000 lines of the corpora almost all the matches are real errors.
+
+- **2026-12-23 — Spanish agreement: plural subjects with a complement.**
+  - `Los puntos de la recta pertenece` was left to `SUJETO_VERBO_NUMERO`, which only knows complements of singular subjects; `SUJETO_VERBO_CONCORDANCIA` covers it now, and also subjects with a name (`Las matrices A y B tiene`), locutions (`en el interior de`), ordinals that are verbs too (`segunda`) and collective nouns when a singular adjective follows (`la masa son despreciable`).
+  - Impersonal verbs after a fronted object are left alone: `está previsto que`, `depende de vos cambiarlas`.
+  - A new set of 40 sentences, half of them on maths, written before it was run: 18 of 20 errors, and 2 false alarms in 20 (the two impersonal cases, fixed afterwards).

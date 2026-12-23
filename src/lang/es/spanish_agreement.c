@@ -101,8 +101,9 @@ static const char *const BEFORE_QUE[] = {"tal", "ya", "así", "puesto", "dado", 
 static const char *const WHOSE_SG[] = {"cuyo", "cuya", NULL};
 static const char *const OF[] = {"de", "del", NULL};
 static const char *const OTHER_PREP[] = {"con", "a", "entre", NULL};
-/* One-letter words, which are not taken for the name of something ("la recta r") */
-static const char *const NOT_SYMBOL[] = {"a", "e", "o", "u", "y", NULL};
+/* One-letter words, which are not taken for the name of something ("la recta r"); "q" and "k"
+ * stand for "que" in informal texts */
+static const char *const NOT_SYMBOL[] = {"a", "e", "o", "u", "y", "q", "k", NULL};
 static const char *const EACH[] = {"cada", "todo", "toda", "ningún", "ninguna", NULL};
 static const char *const WHOSE_PL[] = {"cuyos", "cuyas", NULL};
 static const char *const FRONTED[] = {"ayer", "hoy", "ahora", "entonces", "después", "luego",
@@ -153,7 +154,7 @@ static int noun_number(const ll_token *t) { return noun_number_after(t, 0); }
 
 /* An adjective or participle that can go with a noun of that number, and is not a verb. */
 static int is_adjective(const ll_token *t, int num) {
-    int ok = 0;
+    int ok = 0, ordinal = has_pos(t, "AO"); /* "segunda" is a verb too */
     if (is_capitalized(t)) return 0;
     for (size_t i = 0; i < t->n_readings; i++) {
         const char *p = real_pos(&t->readings[i]);
@@ -162,7 +163,7 @@ static int is_adjective(const ll_token *t, int num) {
         char want = num == NUM_SG ? 'S' : 'P';
         if (p[0] == 'A' && n >= 5 && (p[4] == want || p[4] == 'N')) ok = 1;
         else if (p[0] == 'V' && n >= 6 && p[2] == 'P') ok |= p[5] == want;
-        else if (p[0] == 'V') return 0;
+        else if (p[0] == 'V' && !ordinal) return 0;
     }
     return ok;
 }
@@ -174,7 +175,7 @@ static int is_symbol(const ll_token *t) {
     for (const char *p = t->text; *p; p++) n += (*p & 0xC0) != 0x80;
     unsigned char c = (unsigned char)t->text[0];
     return n == 1 && (c >= 0xC3 || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) && c < 0xE0 &&
-           !is_word(t, NOT_SYMBOL);
+           !word_in(t->text, NOT_SYMBOL);
 }
 
 /* Skips what can follow a noun of that number: "las rectas r y s paralelas". */
@@ -328,9 +329,14 @@ static int predicate_agrees(const ll_token *t, size_t n, size_t i, int num) {
     size_t head = 0, e = read_np(t, n, i, &num2, &head);
     if (e == 0) return num == NUM_PL && noun_number_after(&t[i], 1) == NUM_PL; /* "es números complejos" */
     if (num2 != num) return 0;
-    /* "El resultado son una serie de problemas", but "la mitad del total" */
-    return !has_lemma(&t[head], COLLECTIVE) || (e < n && strcmp(t[e].text, "del") == 0) ||
-           (e + 1 < n && is_word(&t[e], OF) && is_word(&t[e + 1], DET_SG));
+    /* "El resultado son el testimonio y las fotos" */
+    for (size_t k = e; num == NUM_SG && k + 1 < n && !is_finite(&t[k]); k++) {
+        if (strcmp(t[k].text, ",") != 0 && ll_native_is_punctuation_mark(t[k].text)) break;
+        if ((is_word(&t[k], AND) || strcmp(t[k].text, ",") == 0) && has_pos(&t[k + 1], "D")) return 0;
+    }
+    /* "El resultado son una serie de problemas", but "la mitad del total", "un número positivo" */
+    if (!has_lemma(&t[head], COLLECTIVE) || (e < n && strcmp(t[e].text, "del") == 0)) return 1;
+    return e < n && is_word(&t[e], OF) ? e + 1 < n && is_word(&t[e + 1], DET_SG) : e > head + 1;
 }
 
 /* The subject has the number num: does the verb group at i have the other one?
@@ -366,6 +372,14 @@ static int check_verb(ll_language *lang, ll_rule *rule, const ll_token *t, size_
         /* "dar forma a", "una tasa fija son" */
         if (has_lemma(&t[i - 1], DAR) || (is_finite(next) && is_only_verb(next))) return 0;
         if (num == NUM_SG && has_object_enclitic(next)) return 0; /* "El dinero pueden gastarlo" */
+        /* "Las obras está previsto que terminen" */
+        if (num == NUM_PL && i + 2 < n && has_lemma(&t[i], COPULA) && is_word(&t[i + 2], QUE)) return 0;
+        /* "Las reglas depende de vos cambiarlas" */
+        for (size_t k = i + 1; num == NUM_PL && k < n && k < i + 6; k++) {
+            size_t len = strlen(t[k].text);
+            if (ll_native_is_punctuation_mark(t[k].text)) break;
+            if (len > 1 && t[k].text[len - 1] == 's' && has_object_enclitic(&t[k])) return 0;
+        }
         /* "puede que", "se puede ver que" */
         if (is_word(next, QUE) && has_lemma(&t[i], PODER)) return 0;
         if (se && i + 2 < n && is_infinitive(next) && is_word(&t[i + 2], QUE)) return 0;
@@ -421,6 +435,7 @@ static size_t read_complement(const ll_token *t, size_t n, size_t i, int *bare) 
     if (i + 4 < n && is_word(&t[i], (const char *const[]){"a", NULL}) && strcmp(t[i + 1].text, "lo") == 0 &&
         strcmp(t[i + 2].text, "largo") == 0 && is_word(&t[i + 3], OF))
         i += 3;
+    while (i + 1 < n && has_pos(&t[i], "LOC_PREP") && has_pos(&t[i + 1], "LOC_PREP")) i++; /* "en el interior de" */
     if (i + 1 >= n) return 0;
     if (strcmp(t[i].text, "del") != 0) {
         size_t e = read_np(t, n, i + 1, &num, &head);
@@ -467,7 +482,13 @@ static int check_subject(ll_language *lang, ll_rule *rule, const ll_token *t, si
         }
         return 0;
     }
-    if (num == NUM_SG && has_lemma(&t[head], COLLECTIVE)) return 0;
+    if (num == NUM_SG && has_lemma(&t[head], COLLECTIVE)) {
+        /* "La mayoría son buenos" is right, but "la masa del péndulo son despreciable" is not */
+        int bare;
+        while (k < n && is_word(&t[k], OF) && (k = read_complement(t, n, k, &bare)) != 0) {}
+        if (k == 0 || k + 1 >= n || !has_lemma(&t[k], COPULA) || !predicate_adjective(t, n, k + 1, num)) return 0;
+        return check_verb(lang, rule, t, n, k, num, 1, out);
+    }
     if (is_word(&t[k], QUE)) {
         size_t limit = 0, v = read_relative(t, n, k, &limit);
         if (v == 0) return 0;
@@ -481,22 +502,23 @@ static int check_subject(ll_language *lang, ll_rule *rule, const ll_token *t, si
         }
         return 0;
     }
-    int complement = 0;
+    int complement = 0, named = 0;
+    for (size_t c = head; c < k; c++) named |= is_symbol(&t[c]);
     /* "la intersección de la superficie con el plano": after the first one, only what is safe */
     for (int c = 0; c < 4 && k < n; c++) {
         int bare = 0;
-        if (!is_word(&t[k], NP_PREP) && !is_word(&t[k], OTHER_PREP)) break;
-        if (c > 0 || !is_word(&t[k], NP_PREP)) only_copula = 1;
-        if (c == 0) complement = is_word(&t[k], OF) ? 1 : 2;
+        int locution = has_pos(&t[k], "LOC_PREP");
+        if (!is_word(&t[k], NP_PREP) && !is_word(&t[k], OTHER_PREP) && !locution) break;
+        if (c > 0 || !is_word(&t[k], NP_PREP) || locution) only_copula = 1;
+        complement = 1;
         k = read_complement(t, n, k, &bare);
         if (k == 0) return 0;
         if (bare) only_copula = 1;
     }
-    if (initial && complement < 2) {
-        /* Simple subjects at the start belong to SUJETO_VERBO_NUMERO; adverbs, "ser" and
-         * determiners it does not know are handled here. */
-        if (!(k < n && is_word(&t[k], ADVERB)) && is_word(&t[i], XML_DET)) only_copula = 1;
-    }
+    /* Simple subjects at the start belong to SUJETO_VERBO_NUMERO; adverbs, "ser", names and
+     * determiners it does not know are handled here. */
+    if (initial && !complement && !named && !(k < n && is_word(&t[k], ADVERB)) && is_word(&t[i], XML_DET))
+        only_copula = 1;
     return check_verb(lang, rule, t, n, k, num, only_copula, out);
 }
 
