@@ -4661,6 +4661,9 @@ static void test_spans(void) {
     expect_spans("es", "[[x]]", NULL, NULL);
     expect_spans("es", "{{x}}", NULL, NULL);
 
+    /* U+2011 has three bytes, although the token is "-". */
+    expect_spans("es", "Esto es bien\xE2\x80\x91herror hoy.", "herror", "error");
+
     /* Lines and columns are those of the text, also after a line break in a span. */
     char text[512];
     ll_result *res = check_spans("es", "Sea [[\xC3\xA1\nb]] y los solución.", text);

@@ -213,17 +213,21 @@ int ll_spanish_tokenize(ll_language *lang, const char *text, ll_raw_token_vec *o
             ll_raw_push_owned(&split, t.text, t.start, t.end);
             continue;
         }
-        size_t seg_start = 0, tl = strlen(t.text);
+        /* src follows j in the text, where U+2010 and U+2011 have three bytes. */
+        size_t seg_start = 0, seg_src = t.start, src = t.start, tl = strlen(t.text);
         for (size_t j = 0; j < tl; j++) {
-            if (t.text[j] == '-') {
-                if (j > seg_start)
-                    ll_raw_push_n(&split, t.text + seg_start, j - seg_start, t.start + seg_start, t.start + j);
-                ll_raw_push_n(&split, "-", 1, t.start + j, t.start + j + 1);
-                seg_start = j + 1;
+            if (t.text[j] != '-') {
+                src++;
+                continue;
             }
+            if (j > seg_start) ll_raw_push_n(&split, t.text + seg_start, j - seg_start, seg_src, src);
+            size_t hyphen = text[src] == '-' ? 1 : 3;
+            ll_raw_push_n(&split, "-", 1, src, src + hyphen);
+            src += hyphen;
+            seg_start = j + 1;
+            seg_src = src;
         }
-        if (seg_start < tl)
-            ll_raw_push_n(&split, t.text + seg_start, tl - seg_start, t.start + seg_start, t.end);
+        if (seg_start < tl) ll_raw_push_n(&split, t.text + seg_start, tl - seg_start, seg_src, t.end);
         free(t.text);
     }
     free(out->items);

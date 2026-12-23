@@ -101,9 +101,8 @@ int ll_span_map_touches(const ll_span_map *map, size_t from, size_t to) {
 static int is_joined(const char *text, size_t from, size_t to) {
     size_t n = to - from;
     if (n == 0 || (n == 1 && text[from] == '-')) return 1;
-    /* U+2010 and U+2011. The tokenizers that read them as "-" count one byte, so
-     * the word can start inside of them. */
-    return n <= 3 && (strncmp(text + from, "\xE2\x80\x90", 3) == 0 || strncmp(text + from, "\xE2\x80\x91", 3) == 0);
+    /* U+2010 and U+2011 */
+    return n == 3 && (strncmp(text + from, "\xE2\x80\x90", 3) == 0 || strncmp(text + from, "\xE2\x80\x91", 3) == 0);
 }
 
 int ll_span_map_joined(const ll_span_map *map, size_t from, size_t to) {
