@@ -148,7 +148,7 @@ Implemented natively in C:
 
 ## Build
 
-Dependencies: C11 compiler, CMake ≥ 3.16, PCRE2 (`libpcre2-8`), libxml2 (optional with `-DLL_USE_XML=OFF`) and Python 3 for the data fetch helper. `utf8proc` is vendored in `third_party/utf8proc`. For Galician, Danish and German spelling, `libhunspell` is loaded at runtime with `dlopen` if available (the library builds and runs without it).
+Dependencies: C11 compiler, CMake ≥ 3.16, PCRE2 10.43 or newer (`libpcre2-8`; Debian 12 and Ubuntu 24.04 have an older one), libxml2 (optional with `-DLL_USE_XML=OFF`) and Python 3 for the data fetch helper. `utf8proc` is vendored in `third_party/utf8proc`. For Galician, Danish and German spelling, `libhunspell` is loaded at runtime with `dlopen` if available (the library builds and runs without it).
 
 Raw LanguageTool data is **not** committed to this repository: it lives in the companion [`liblanguage/liblanguage-data`](https://github.com/liblanguage/liblanguage-data) repository (snapshot tag `data-2026.12.1-lt68`, LanguageTool 6.8). Fetch the pinned snapshot into the ignored `data/` directory before building/testing:
 

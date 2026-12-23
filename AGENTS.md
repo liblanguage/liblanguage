@@ -43,7 +43,7 @@ ASAN_OPTIONS=detect_leaks=1 ./build-asan/ll-test-unit
 ASAN_OPTIONS=detect_leaks=1 ./build-asan/ll-conformance --lang gl --max-fail 1
 ```
 
-Dependencies: PCRE2 (`libpcre2-8`); libxml2, unless built with `-DLL_USE_XML=OFF`; optional zlib (compressed bundles) and `libhunspell` (German, Galician and Danish spelling, loaded at run time with `dlopen`). Do not add GLib to the core.
+Dependencies: PCRE2 10.43 or newer (`libpcre2-8`), for the lookbehinds of variable length; libxml2, unless built with `-DLL_USE_XML=OFF`; optional zlib (compressed bundles) and `libhunspell` (German, Galician and Danish spelling, loaded at run time with `dlopen`). Do not add GLib to the core.
 
 ## Baseline (do not break)
 

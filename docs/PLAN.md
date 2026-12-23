@@ -9,7 +9,7 @@
 - **Name:** `liblanguage` (C library, C11, no Java).
 - **Core:** language-independent engine: data loading, rule model, pattern matcher, disambiguator actions, unifier, suggestion/synthesis pipeline, filter interface, SRX engine, conformance harness.
 - **Language packs:** per-language data + callbacks: tokenizer, token preparation, tag-word, chunker, abbreviation lookup, multitoken line preparation, additional tags, filter support/dispatch, SRX language code, multiword chunker flags; implemented packs: Spanish (`es`), Galician (`gl`), Italian (`it`), Danish (`da`), Slovak (`sk`), Romanian (`ro`), English (`en` + variants), French (`fr`).
-- **Dependencies:** PCRE2 (`libpcre2-8`), libxml2 (optional with `LL_USE_XML=OFF`), vendored `utf8proc`; optional `libhunspell` loaded at runtime with `dlopen` for Galician/Danish spelling; no GLib.
+- **Dependencies:** PCRE2 10.43 or newer (`libpcre2-8`), libxml2 (optional with `LL_USE_XML=OFF`), vendored `utf8proc`; optional `libhunspell` loaded at runtime with `dlopen` for Galician/Danish spelling; no GLib.
 - **Data:** original LanguageTool XML rules, entities, multiwords and Morfologik dictionaries remain the source of truth; `ll-data` compiles grammar/disambiguation XML into versioned binary packs (`grammar.pack`, `disambiguation.pack`) that language loaders prefer at runtime for faster startup, smaller memory footprint and no runtime XML parsing, falling back to XML when packs are absent.
 - **Public API:** opaque handles, UTF-8 byte offsets, 1-based line/column, explicit errors, thread-safe read-only loaded data, per-call mutable state.
 - **License:** LGPL-2.1-or-later for code; each data pack retains its upstream license and notices.
@@ -422,3 +422,7 @@ Acceptance criteria:
 
 - **2026-12-22 — Version 0.4.0 (ABI 1).**
   - The public speller of Galician and Danish, `ll_language_has_speller()` and the fixes of the German speller. Same data snapshot and pack format as 0.3.0.
+
+- **2026-12-22 — Require PCRE2 10.43.**
+  - With an older version (Ubuntu 22.04 and 24.04, Debian 12) the library compiled, but some rules of English, French, Portuguese, German and Galician did not ("lookbehind assertion is not fixed length"): they were missing when loading from XML, and the language packs did not load at all. CMake now stops and says so.
+  - 10.43 is enough: the whole conformance table is the same as with 10.49.

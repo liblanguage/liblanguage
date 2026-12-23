@@ -16,7 +16,23 @@ set(LL_DATA_ROOT "" CACHE PATH "Root directory containing per-language data dire
 include(GNUInstallDirs)
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-pkg_check_modules(PCRE2 REQUIRED IMPORTED_TARGET libpcre2-8)
+# The rules of several languages have lookbehinds of variable length, which older
+# versions reject: those rules would be lost, and the language packs not load.
+set(LL_PCRE2_MINIMUM 10.43)
+pkg_check_modules(PCRE2 IMPORTED_TARGET libpcre2-8>=${LL_PCRE2_MINIMUM})
+if(NOT PCRE2_FOUND)
+    pkg_check_modules(PCRE2_ANY QUIET libpcre2-8)
+    if(PCRE2_ANY_FOUND)
+        set(LL_PCRE2_STATUS "version ${PCRE2_ANY_VERSION} was found")
+    else()
+        set(LL_PCRE2_STATUS "it was not found")
+    endif()
+    message(FATAL_ERROR "liblanguage needs PCRE2 (libpcre2-8) ${LL_PCRE2_MINIMUM} or newer, "
+        "but ${LL_PCRE2_STATUS}. An older one cannot compile some rules of "
+        "English, French, Portuguese, German and Galician. If your system has no newer package, build PCRE2 from "
+        "https://github.com/PCRE2Project/pcre2/releases and set PKG_CONFIG_PATH to the "
+        "lib/pkgconfig directory where you installed it.")
+endif()
 set(LL_XML_LINK "")
 if(LL_USE_XML)
     pkg_check_modules(LIBXML2 REQUIRED IMPORTED_TARGET libxml-2.0)
