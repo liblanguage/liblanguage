@@ -85,7 +85,7 @@ typedef struct {
     ll_strmap ignored_in_compounds; /* "word-*" lines */
     char **prohibited_starts, **prohibited_ends;
     size_t n_starts, n_ends;
-    char **sorted_ignored; /* keys of ignore_words, in order */
+    char **sorted_ignored; /* copies of the keys of ignore_words, in order */
     size_t n_sorted;
     ll_strmap phrases; /* first token -> phrase */
     ll_strmap infix_s, verb_stems, verb_prefixes, other_prefixes, old_spelling;
@@ -1787,8 +1787,13 @@ static int sort_ignored(ll_language *lang, spelling_state *s) {
     const ll_strmap *m = &lang->spelling->ignore_words;
     s->sorted_ignored = (char **)malloc((m->n + 1) * sizeof(char *));
     if (!s->sorted_ignored) return -1;
-    for (size_t i = 0; i < m->cap && s->n_sorted < m->n; i++)
-        if (m->entries[i].used == 1 && m->entries[i].key) s->sorted_ignored[s->n_sorted++] = m->entries[i].key;
+    /* Copies: ll_strmap_remove() frees the keys when the user removes a word. */
+    for (size_t i = 0; i < m->cap && s->n_sorted < m->n; i++) {
+        if (m->entries[i].used != 1 || !m->entries[i].key) continue;
+        char *key = ll_arena_strdup(&lang->arena, m->entries[i].key);
+        if (!key) return -1;
+        s->sorted_ignored[s->n_sorted++] = key;
+    }
     qsort(s->sorted_ignored, s->n_sorted, sizeof(char *), compare);
     return 0;
 }

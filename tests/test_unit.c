@@ -2546,6 +2546,10 @@ static void test_hunspell_spellers(void) {
         CHECK(ll_speller_add_ignore_word(sp, "xqzzten") == LL_OK, "ignore");
         CHECK(ll_speller_check(sp, "xqzzten", &bad) == LL_OK && bad == 0, "ignored word");
         ll_speller_remove_ignore_word(sp, "xqzzten");
+        /* German kept pointers to the words that this frees (for ASan). */
+        ll_result *after = NULL;
+        CHECK(ll_check(g_engine, code, "Das ist ein Gliedxyz.", NULL, &after) == LL_OK, "check after remove");
+        ll_result_free(after);
     }
 }
 

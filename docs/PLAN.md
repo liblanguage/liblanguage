@@ -494,3 +494,6 @@ Acceptance criteria:
   - Added `APOCOPE` (three rules for `alguno`/`ninguno`/`cualquiera` before a singular noun), `COMPARATIVO_DOBLE` (`más mejor`/`más peor`), `A_LA_GENTE_LES`, `A_MENOS_DE_QUE` and `TENER_EN_CUENTA_DE_QUE`. Broader triggers in `INTERROGATIVA_INDIRECTA_TILDE` (`saber`, `preguntar`, `averiguar`, etc.) and infinitive complements catch `No sé donde ir` and `Quiero saber como se hace`; temporal `recordar/entender cuando` remain excluded.
   - A 100,000-line corpus pass found no false positives after excluding adjectival participles (`alguno conocido`) and keeping `cuando` temporal clauses out.
   - Spanish conformance is now **1735 rules / 7044/7044 examples** (positive 3216/3216, negative 3793/3793, triggers 35/35; engine total 1753 rules), from XML and packs. Included in the data snapshot `data-2026.12.5-lt68`.
+
+- **2026-12-23 — Use after free in the German speller.**
+  - Removing an ignored word (`ll_speller_remove_ignore_word()`) freed the words that the sorted list of the German speller pointed to. The list has its own copies now.
