@@ -4704,6 +4704,249 @@ static ll_result *check_spans(const char *code, const char *marked, char *text) 
     return res;
 }
 
+static int file_is(const char *path, const char *want) {
+    char buf[1024] = {0};
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    size_t got = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    return got == strlen(want) && strcmp(buf, want) == 0;
+}
+
+static ll_speller *load_speller(ll_engine **e, const char *code) {
+    ll_speller *sp = NULL;
+    *e = NULL;
+    CHECK(ll_engine_new(e) == LL_OK && ll_engine_load_language(*e, code, NULL) == LL_OK &&
+          ll_engine_get_speller(*e, code, &sp) == LL_OK, "load a speller");
+    return sp;
+}
+
+static int is_wrong(const ll_speller *sp, const char *word) {
+    int miss = -1;
+    return ll_speller_check(sp, word, &miss) == LL_OK && miss == 1;
+}
+
+static void test_user_dictionary_file(void) {
+    char tmp[] = "/tmp/ll-user-test-XXXXXX";
+    char *dir = mkdtemp(tmp);
+    CHECK(dir != NULL, "mkdtemp user dictionary");
+    if (!dir) return;
+    char *path = join_tmp(dir, "words.dic"), *link = join_tmp(dir, "link.dic"), *other = join_tmp(dir, "other.dic");
+    ll_engine *a, *b;
+    ll_speller *sa = load_speller(&a, "es"), *sb = load_speller(&b, "es");
+    if (path && link && other && sa && sb) {
+        /* Two programs with the same file. */
+        CHECK(write_text_file(path, "# mine\n\nzzone # x") == 0 && chmod(path, 0600) == 0 &&
+              symlink(path, link) == 0, "write a shared user dictionary");
+        CHECK(ll_speller_set_user_dictionary(sa, path) == LL_OK &&
+              ll_speller_set_user_dictionary(sb, link) == LL_OK, "two programs share a user dictionary");
+        CHECK(ll_speller_add_word(sa, "zztwo") == LL_OK && ll_speller_add_word(sb, "C#") == LL_OK &&
+              ll_speller_add_word(sb, "zztwo") == LL_OK, "both add words");
+        CHECK(file_is(path, "# mine\n\nzzone # x\nzztwo\nC#\n"), "the words of both and the comment stay");
+        struct stat st;
+        CHECK(lstat(link, &st) == 0 && S_ISLNK(st.st_mode) && stat(path, &st) == 0 && (st.st_mode & 0777) == 0600,
+              "the link and the permissions stay");
+        CHECK(ll_speller_remove_word(sa, "zztwo") == LL_OK && file_is(path, "# mine\n\nzzone # x\nC#\n"),
+              "one word is removed");
+        CHECK(ll_speller_add_word(sa, "zz\nyy") == LL_ERROR_INVALID_ARGUMENT &&
+              ll_speller_add_word(sa, "#zz") == LL_ERROR_INVALID_ARGUMENT, "words that a line cannot hold");
+        CHECK(ll_speller_set_user_dictionary(sb, other) == LL_OK && ll_speller_add_word(sb, "zzthree") == LL_OK &&
+              file_is(other, "zzthree\n"), "words are not copied to another dictionary");
+        ll_engine_free(b);
+        sb = load_speller(&b, "es");
+        CHECK(is_wrong(sb, "C#") && ll_speller_set_user_dictionary(sb, path) == LL_OK && !is_wrong(sb, "C#"),
+              "C# is read back");
+    }
+    ll_engine_free(a);
+    ll_engine_free(b);
+    remove_flat_dir(dir);
+    rmdir(dir);
+    free(path);
+    free(link);
+    free(other);
+}
+
+static void test_dictionary_encoding(void) {
+    char tmp[] = "/tmp/ll-enc-test-XXXXXX";
+    if (!ll_hunspell_available()) return;
+    char *dir = mkdtemp(tmp);
+    CHECK(dir != NULL, "mkdtemp encodings");
+    if (!dir) return;
+    /* The same word in each encoding: "ni\u00f1o", "\u0436\u0443\u043a". */
+    static const struct { const char *name, *aff, *dic, *word, *wrong; } cases[] = {
+        {"xa_XA", "SET ISO8859-1\nTRY o\n", "1\nni\xf1o\n", "ni\xc3\xb1o", "ni\xc3\xb1"},
+        {"xb_XB", "TRY o\n", "1\nni\xf1o\n", "ni\xc3\xb1o", "ni\xc3\xb1"},
+        {"xc_XC", "SET KOI8-R\nTRY \xcb\n", "1\n\xd6\xd5\xcb\n", "\xd0\xb6\xd1\x83\xd0\xba", "\xd0\xb6\xd1\x83"},
+        {"xd_XD", "SET microsoft-cp1251\nTRY \xea\n", "1\n\xe6\xf3\xea\n", "\xd0\xb6\xd1\x83\xd0\xba", "\xd0\xb6\xd1\x83"},
+        {"xe_XE", "SET NO-SUCH\n", "1\nhola\n", NULL, NULL},
+    };
+    const char *old_path = getenv("LIBLANGUAGE_HUNSPELL_PATH");
+    char *saved_path = old_path ? strdup(old_path) : NULL;
+    setenv("LIBLANGUAGE_HUNSPELL_PATH", dir, 1);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char name[32];
+        snprintf(name, sizeof(name), "%s.aff", cases[i].name);
+        char *aff = join_tmp(dir, name);
+        snprintf(name, sizeof(name), "%s.dic", cases[i].name);
+        char *dic = join_tmp(dir, name);
+        CHECK(aff && dic && write_text_file(aff, cases[i].aff) == 0 && write_text_file(dic, cases[i].dic) == 0,
+              "write an encoded dictionary");
+        free(aff);
+        free(dic);
+        if (!cases[i].word) {
+            ll_engine *e = NULL;
+            CHECK(ll_engine_new(&e) == LL_OK && ll_engine_load_language(e, cases[i].name, NULL) == LL_ERROR_LOAD_FAILED &&
+                  strstr(ll_last_error(), "NO-SUCH"), "an unknown encoding is an error");
+            ll_engine_free(e);
+            continue;
+        }
+        ll_engine *e;
+        ll_speller *sp = load_speller(&e, cases[i].name);
+        char **sug = NULL;
+        size_t n = 0;
+        CHECK(sp && !is_wrong(sp, cases[i].word) && is_wrong(sp, cases[i].wrong) && is_wrong(sp, "\xe6\xbc\xa2" "a"),
+              cases[i].name);
+        char text[64];
+        ll_result *res = NULL;
+        snprintf(text, sizeof(text), "%s 12 %s", cases[i].word, cases[i].wrong);
+        CHECK(ll_check(e, cases[i].name, text, NULL, &res) == LL_OK && ll_result_count(res) == 1,
+              "one mistake in the text");
+        ll_result_free(res);
+        CHECK(sp && ll_speller_suggest(sp, cases[i].wrong, 0, &sug, &n) == LL_OK && n > 0 &&
+              strcmp(sug[0], cases[i].word) == 0, "suggestions are in UTF-8");
+        ll_suggestions_free(sug, n);
+        ll_engine_free(e);
+    }
+    if (saved_path) setenv("LIBLANGUAGE_HUNSPELL_PATH", saved_path, 1);
+    else unsetenv("LIBLANGUAGE_HUNSPELL_PATH");
+    free(saved_path);
+    remove_flat_dir(dir);
+    rmdir(dir);
+}
+
+static int code_is(const char *code, const char *asked) {
+    for (; *code && *asked; code++, asked++)
+        if (*code != *asked && !(*code == '-' && *asked == '_')) return 0;
+    return !*code && !*asked;
+}
+
+/* The entry of a code in the list of available languages, or NULL. */
+static const char *available_name(ll_engine *e, const char *code, ll_language_info *out) {
+    size_t n = 0;
+    CHECK(ll_engine_available_count(e, &n) == LL_OK, "available count");
+    for (size_t i = 0; i < n; i++) {
+        *out = (ll_language_info)LL_LANGUAGE_INFO_INIT;
+        if (ll_engine_available_info(e, i, out) == LL_OK && strcmp(out->code, code) == 0) return out->name;
+    }
+    return NULL;
+}
+
+static void test_available_languages(void) {
+    char tmp[] = "/tmp/ll-available-XXXXXX";
+    char *dir = mkdtemp(tmp);
+    CHECK(dir != NULL, "mkdtemp available languages");
+    if (!dir) return;
+    char *aff = join_tmp(dir, "es_AR.aff"), *dic = join_tmp(dir, "es_AR.dic");
+    char *aff2 = join_tmp(dir, "es_ES.aff"), *dic2 = join_tmp(dir, "es_ES.dic");
+    char *pack = join_tmp(dir, "it.llpack");
+    CHECK(aff && dic && aff2 && dic2 && pack && write_text_file(aff, "SET UTF-8\n") == 0 &&
+          write_text_file(dic, "1\nhola\n") == 0 && write_text_file(aff2, "SET UTF-8\n") == 0 &&
+          write_text_file(dic2, "1\nhola\n") == 0, "write available dictionaries");
+    const char *old_path = getenv("LIBLANGUAGE_HUNSPELL_PATH");
+    char *saved_path = old_path ? strdup(old_path) : NULL;
+    setenv("LIBLANGUAGE_HUNSPELL_PATH", dir, 1);
+    int hunspell = ll_hunspell_available();
+    ll_engine *e = NULL;
+    CHECK(ll_engine_new(&e) == LL_OK, "available engine_new");
+
+    ll_language_info in = LL_LANGUAGE_INFO_INIT, it = LL_LANGUAGE_INFO_INIT;
+    const char *name = available_name(e, "es", &in);
+    CHECK(name && strcmp(name, "Spanish") == 0 && in.data_dir && (in.features & LL_FEATURE_GRAMMAR) &&
+          (in.features & LL_FEATURE_SPELLING), "es is available");
+    name = available_name(e, "es-AR", &in);
+    CHECK(!!name == hunspell && (!name || (strcmp(name, "Spanish") == 0 && (in.features & LL_FEATURE_GRAMMAR))),
+          "a region with a dictionary is listed with the grammar of its language");
+    CHECK(!available_name(e, "es-ES", &in), "es-ES is es");
+    name = available_name(e, "de", &in);
+    CHECK(name && !(in.features & LL_FEATURE_SPELLING) == !hunspell, "German spelling needs libhunspell");
+    CHECK(available_name(e, "it", &it) && (it.features & LL_FEATURE_SPELLING), "Italian has spelling");
+    in = (ll_language_info)LL_LANGUAGE_INFO_INIT;
+    CHECK(ll_engine_find_available(e, "es_mx", &in) == LL_OK && strcmp(in.code, "es-MX") == 0 &&
+          (in.features & LL_FEATURE_GRAMMAR), "a region that is not listed");
+    size_t n = 0;
+    CHECK(ll_engine_available_count(e, &n) == LL_OK &&
+          ll_engine_available_info(e, n, &in) == LL_ERROR_INVALID_ARGUMENT, "available bounds");
+    ll_language_info zero = {0};
+    CHECK(ll_engine_available_info(e, 0, &zero) == LL_ERROR_ABI_MISMATCH &&
+          ll_engine_find_available(e, "es", &zero) == LL_ERROR_ABI_MISMATCH, "available ABI");
+
+    /* A directory of the engine comes before the compiled-in ones, also for
+     * what is put there later. */
+    CHECK(ll_engine_add_data_path(e, "") == LL_ERROR_INVALID_ARGUMENT &&
+          ll_engine_add_data_path(e, "/nonexistent/packs") == LL_OK &&
+          ll_engine_add_data_path(e, dir) == LL_OK && ll_engine_add_data_path(e, dir) == LL_OK, "add data paths");
+    CHECK(available_name(e, "it", &in) && in.data_dir == it.data_dir, "Italian is still the compiled-in one");
+    CHECK(write_text_file(pack, "not a pack") == 0, "write a damaged pack");
+    CHECK(available_name(e, "it", &in) && strcmp(in.data_dir, pack) == 0, "the new pack comes first");
+    CHECK(ll_engine_load_language(e, "it", NULL) == LL_ERROR_LOAD_FAILED, "a damaged pack does not load");
+    ll_engine_free(e);
+
+    /* Only the dictionary, without the Spanish pack: nothing at data_dir is
+     * still an error when it was given. */
+    CHECK(ll_engine_new(&e) == LL_OK, "second available engine_new");
+    CHECK(ll_engine_load_language(e, "es-AR", dir) == LL_ERROR_NOT_FOUND, "no pack in data_dir");
+    ll_engine_free(e);
+    if (saved_path) setenv("LIBLANGUAGE_HUNSPELL_PATH", saved_path, 1);
+    else unsetenv("LIBLANGUAGE_HUNSPELL_PATH");
+    free(saved_path);
+    free(aff); free(dic); free(aff2); free(dic2); free(pack);
+    remove_flat_dir(dir);
+    rmdir(dir);
+}
+
+static void test_region_variants(void) {
+    if (!ll_hunspell_available()) return;
+    static const struct { const char *code, *rule; } cases[] = {
+        {"de-LI", "SWISS_GERMAN_SPELLER_RULE"}, {"de_LU", "GERMAN_SPELLER_RULE"}};
+    for (size_t i = 0; i < 2; i++) {
+        ll_engine *e = NULL;
+        ll_language_info li = LL_LANGUAGE_INFO_INIT;
+        ll_rule_info ri = LL_RULE_INFO_INIT;
+        CHECK(ll_engine_new(&e) == LL_OK && ll_engine_load_language(e, cases[i].code, NULL) == LL_OK, cases[i].code);
+        CHECK(ll_engine_find_rule(e, cases[i].code, cases[i].rule, &ri) == LL_OK && ri.is_spelling,
+              "the speller of the variant");
+        CHECK(ll_engine_language_info(e, 0, &li) == LL_OK && strcmp(li.name, "German") == 0 &&
+              code_is(li.code, cases[i].code), "the code that was asked for");
+        ll_result *res = NULL;
+        CHECK(ll_check(e, cases[i].code, "Die Straße ist lang.", NULL, &res) == LL_OK &&
+              ll_result_count(res) == (i == 0), "ß is a mistake in Liechtenstein only");
+        for (size_t j = 0; j < ll_result_count(res); j++) {
+            const ll_match *m = ll_result_get(res, j);
+            CHECK(m->is_spelling && m->suggestion_count && strcmp(m->suggestions[0], "Strasse") == 0,
+                  "Swiss suggestion");
+        }
+        ll_result_free(res);
+        CHECK(ll_engine_unload_language(e, i ? "DE-lu" : "de_li") == LL_OK, "unload with another spelling");
+        CHECK(ll_engine_unload_language(e, cases[i].code) == LL_ERROR_LANGUAGE_NOT_LOADED, "it was unloaded");
+        ll_engine_free(e);
+    }
+}
+
+static void test_match_is_spelling(void) {
+    ll_result *res = NULL;
+    CHECK(ll_check(g_engine, "es", "Los niños juega con la pelotta.", NULL, &res) == LL_OK, "check spelling flag");
+    size_t spelling = 0, grammar = 0;
+    for (size_t i = 0; i < ll_result_count(res); i++) {
+        const ll_match *m = ll_result_get(res, i);
+        CHECK(m->struct_size == sizeof(*m) &&
+              m->is_spelling == (strncmp(m->rule_id, "MORFOLOGIK_RULE", 15) == 0), "is_spelling");
+        if (m->is_spelling) spelling++;
+        else grammar++;
+    }
+    CHECK(spelling == 1 && grammar >= 1, "a match of each kind");
+    ll_result_free(res);
+}
+
 static void test_system_and_user_dictionaries(void) {
     char tmp[] = "/tmp/ll-dict-test-XXXXXX";
     char *dir = mkdtemp(tmp);
@@ -4731,17 +4974,16 @@ static void test_system_and_user_dictionaries(void) {
     ll_engine *e = NULL;
     CHECK(ll_engine_new(&e) == LL_OK, "dictionary engine_new");
     if (e) {
-        size_t nd = 0;
-        CHECK(ll_engine_dictionary_count(e, &nd) == LL_OK && nd == 1,
-              "engine dictionary catalog");
-        ll_dictionary_info di = LL_DICTIONARY_INFO_INIT;
-        CHECK(nd == 1 && ll_engine_dictionary_info(e, 0, &di) == LL_OK &&
-              strcmp(di.code, "xx-XX") == 0 && (di.features & LL_FEATURE_SPELLING) &&
-              di.aff_path && di.dic_path && strstr(di.aff_path, "xx_XX.aff"),
-              "engine dictionary info");
-        ll_dictionary_info bad = LL_DICTIONARY_INFO_INIT;
-        CHECK(ll_engine_dictionary_info(e, nd, &bad) == LL_ERROR_INVALID_ARGUMENT,
-              "engine dictionary bounds");
+        ll_language_info di = LL_LANGUAGE_INFO_INIT;
+        if (ll_hunspell_available())
+            CHECK(ll_engine_find_available(e, "xx_xx", &di) == LL_OK && strcmp(di.code, "xx-XX") == 0 &&
+                  di.features == LL_FEATURE_SPELLING && strcmp(di.data_dir, dir) == 0,
+                  "available system dictionary");
+        else
+            CHECK(ll_engine_find_available(e, "xx_xx", &di) == LL_ERROR_NOT_SUPPORTED,
+                  "a system dictionary is not available without libhunspell");
+        CHECK(ll_engine_find_available(e, "xx-YY", &di) == LL_ERROR_UNSUPPORTED_LANGUAGE,
+              "unknown language is not available");
         CHECK(ll_language_is_installed("xx_XX", NULL) == 1, "system dictionary installed");
         CHECK(ll_language_is_installed("xx-YY", NULL) == 0, "missing system dictionary");
         CHECK(ll_language_has_speller("xx-XX") == ll_hunspell_available(),
@@ -4854,7 +5096,9 @@ static void test_system_and_user_dictionaries(void) {
                   "es-AR rejects holaa");
             if (ll_hunspell_available()) {
                 CHECK(sp && ll_speller_check(sp, "zzarg", &miss) == LL_OK && miss == 0,
-                      "es-AR uses exact system dictionary for spelling");
+                      "es-AR accepts the words of its system dictionary");
+                CHECK(sp && !is_wrong(sp, "ortonormal") && !is_wrong(sp, "birome"),
+                      "es-AR keeps the words of the pack");
                 CHECK(sp && ll_speller_check(sp, "zzesp", &miss) == LL_OK && miss == 1,
                       "es-AR does not use another region dictionary");
             }
@@ -5148,6 +5392,11 @@ int main(void) {
     test_english_coherency();
     test_english_variants();
     test_public_api();
+    test_user_dictionary_file();
+    test_dictionary_encoding();
+    test_available_languages();
+    test_region_variants();
+    test_match_is_spelling();
     test_system_and_user_dictionaries();
     test_spans();
     test_extension_and_custom_rules();

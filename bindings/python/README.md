@@ -51,13 +51,17 @@ with Engine() as engine:
 
 Module-level `supported_languages()` lists the compiled-in language packs
 (`es`, `gl`, `it`, `da`, `sk`, `ro`, `en`, `fr`, ...) and
-`system_dictionaries()` / `Engine.dictionaries()` list installed Hunspell
-dictionaries (set `LIBLANGUAGE_HUNSPELL_PATH` to override the search path;
-`-DLL_USE_HUNSPELL=OFF` builds without Hunspell). Locale codes are normalized
+`Engine.available()` the languages that can be loaded on this machine, system
+Hunspell dictionaries included: `features` has `FEATURE_GRAMMAR` when there is
+more than spelling. `Engine.find_available("es-MX")` tells about one code, and
+`Engine.add_data_path(dir)` adds a directory with packs. Set
+`LIBLANGUAGE_HUNSPELL_PATH` to look for the dictionaries elsewhere;
+`-DLL_USE_HUNSPELL=OFF` builds without Hunspell. Locale codes are normalized
 (`es_AR`/`ES-AR` → `es-AR`): `Engine.load_language("es-AR")` loads the Spanish
-grammar pack and uses the `es_AR` system dictionary for spelling when
+pack and accepts also the words of the `es_AR` system dictionary when
 available; `es-ES` keeps the curated Spanish dictionary. Codes with no
 compiled-in base language load as spelling-only languages.
+`Match.is_spelling` tells the spelling mistakes from the rest.
 `CheckOptions` supports `rules`, `exclude_rules`, `categories`,
 `exclude_categories`, `include_disabled`, `include_picky`,
 `keep_overlapping_matches`, `include_spelling`, `max_suggestions`,

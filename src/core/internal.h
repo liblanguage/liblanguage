@@ -694,7 +694,8 @@ typedef struct ll_system_dict_vec {
 } ll_system_dict_vec;
 
 struct ll_language {
-    char *code;
+    char *code;          /* as it was asked for: "de-LI" */
+    const char *variant; /* the one of ours that was loaded: "de-CH" (see ll_language_variant) */
     char *data_dir;
     char *name;   /* optional display name (system dictionary languages) */
     char *locale; /* optional locale (system dictionary languages) */
@@ -711,6 +712,7 @@ struct ll_language {
     void *state; /* owned by the language pack, see ll_language_ops.free_state */
     ll_speller *speller;
     ll_hunspell *hunspell;
+    ll_hunspell *regional; /* system dictionary of the locale: its words are accepted too */
     ll_speller *personal; /* words added by the user; also the speller of Hunspell-only languages */
     char *user_dictionary_path; /* file rewritten by add/remove word, or NULL */
     ll_spelling_rule *spelling;
@@ -737,7 +739,20 @@ struct ll_engine {
     size_t n_langs;
     ll_system_dict_vec system_dicts;
     int system_dicts_loaded;
+    char **data_paths; /* ll_engine_add_data_path() */
+    size_t n_data_paths;
+    ll_language_info *available; /* ll_engine_available_count() */
+    size_t n_available;
+    const char **strings; /* of the available languages, in the arena */
+    size_t n_strings;
+    ll_arena arena;
 };
+
+/* The code to compare with those of the variants. The loaders run before
+ * variant is set, when code is still the same. */
+static inline const char *ll_language_variant(const ll_language *lang) {
+    return lang->variant ? lang->variant : lang->code ? lang->code : "";
+}
 
 /* Spans of the text that are not prose (src/core/spans.c). */
 typedef struct ll_span_place {
@@ -811,7 +826,10 @@ int ll_speller_add_personal_word(ll_speller *sp, const char *word);
 int ll_speller_remove_personal_word(ll_speller *sp, const char *word);
 int ll_speller_set_user_dictionary_internal(ll_speller *sp, const char *path, char *err,
                                             size_t errsz);
-int ll_speller_save_user_dictionary_internal(ll_speller *sp, char *err, size_t errsz);
+/* Adds or removes one word in the file; does nothing without a file. */
+int ll_speller_update_user_dictionary_internal(ll_speller *sp, const char *word, int add, char *err,
+                                               size_t errsz);
+int ll_speller_user_word_is_storable(const char *word);
 size_t ll_speller_user_word_count_internal(const ll_speller *sp);
 const char *ll_speller_user_word_internal(const ll_speller *sp, size_t index);
 int ll_speller_add_ignore(const ll_speller *sp, const char *word);
@@ -859,6 +877,9 @@ int ll_spelling_add_ignore_word(ll_language *lang, const char *word);
 int ll_spelling_remove_ignore_word(ll_language *lang, const char *word);
 int ll_spelling_add_prohibit_word(ll_language *lang, const char *word);
 int ll_spelling_remove_prohibit_word(ll_language *lang, const char *word);
+
+/* Makes h accept the words of regional too. */
+void ll_hunspell_set_regional(ll_hunspell *h, ll_hunspell *regional);
 
 /* System Hunspell dictionary discovery (src/core/system_dict.c). */
 void ll_system_dict_vec_free(ll_system_dict_vec *v);

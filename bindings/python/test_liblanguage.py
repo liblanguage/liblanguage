@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from liblanguage import (
+    FEATURE_GRAMMAR,
     FEATURE_SPELLING,
     CheckOptions,
     Engine,
@@ -13,7 +14,6 @@ from liblanguage import (
     Span,
     __version__,
     supported_languages,
-    system_dictionaries,
     version,
 )
 
@@ -257,6 +257,30 @@ class TestLibLanguage(unittest.TestCase):
                 self.assertEqual(cm.exception.status, -5)  # LL_ERROR_LOAD_FAILED
                 self.assertIn("language.llpack", str(cm.exception))
 
+    def test_data_paths(self):
+        data = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data"))
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
+            with Engine(data_root=root) as engine:
+                # Only data_root counts, not the compiled-in directories.
+                self.assertFalse([x.code for x in engine.available() if x.features & FEATURE_GRAMMAR])
+                os.symlink(os.path.join(data, "gl"), os.path.join(root, "gl"))
+                os.symlink(os.path.join(data, "sk"), os.path.join(other, "sk"))
+                self.assertIsNone(engine.find_available("sk"))
+                engine.add_data_path(other)
+                found = [x.code for x in engine.available() if x.features & FEATURE_GRAMMAR]
+                self.assertTrue({"gl", "sk"} <= {code.split("-")[0] for code in found})
+                self.assertNotIn("es", found)
+                engine.load_language("sk")
+                self.assertEqual(engine.find_available("sk").data_dir, os.path.join(other, "sk"))
+                self.assertIsNone(engine.find_available("es"))
+
+    def test_is_spelling(self):
+        with Engine() as engine:
+            engine.load_language("es")
+            matches = engine.check("Los niños juega con la pelotta.", "es")
+            self.assertEqual([m.text for m in matches if m.is_spelling], ["pelotta"])
+            self.assertTrue([m for m in matches if not m.is_spelling])
+
     def test_errors(self):
         with Engine() as engine:
             with self.assertRaises(LanguageError) as cm:
@@ -444,16 +468,13 @@ class TestLibLanguage(unittest.TestCase):
             old = os.environ.get("LIBLANGUAGE_HUNSPELL_PATH")
             os.environ["LIBLANGUAGE_HUNSPELL_PATH"] = tmp
             try:
-                dictionaries = system_dictionaries()
-                self.assertIn("xx-XX", [d.code for d in dictionaries])
                 with Engine() as engine:
-                    info = engine.dictionaries()[0]
-                    self.assertEqual(info.code, "xx-XX")
-                    self.assertEqual(info.features & FEATURE_SPELLING, FEATURE_SPELLING)
-                    self.assertTrue(info.aff_path.endswith("xx_XX.aff"))
-                    self.assertTrue(engine.is_installed("xx-XX"))
                     if not engine.has_speller("xx-XX"):
                         self.skipTest("needs libhunspell")
+                    info = {language.code: language for language in engine.available()}["xx-XX"]
+                    self.assertEqual(info.features, FEATURE_SPELLING)
+                    self.assertEqual(info, engine.find_available("xx_xx"))
+                    self.assertTrue(engine.is_installed("xx-XX"))
                     engine.load_language("xx_XX")
                     speller = engine.speller("xx-XX")
                     self.assertFalse(speller.check("hola"))

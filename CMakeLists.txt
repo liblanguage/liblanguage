@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(liblanguage VERSION 0.5.0 LANGUAGES C)
+project(liblanguage VERSION 0.6.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -71,6 +71,13 @@ if(LL_USE_HUNSPELL)
         endif()
     endif()
     if(LL_HUNSPELL_LINK)
+        # Many dictionaries are not in UTF-8. It is part of the C library in
+        # Linux and a library of its own in macOS and MinGW.
+        find_package(Iconv REQUIRED)
+        list(APPEND LL_HUNSPELL_LINK Iconv::Iconv)
+        if(NOT Iconv_IS_BUILT_IN)
+            string(APPEND LL_PC_PRIVATE_LIBS " -liconv")
+        endif()
         message(STATUS "liblanguage: libhunspell found; Hunspell spelling enabled")
     else()
         message(STATUS "liblanguage: libhunspell not found; building without Hunspell spelling (use -DLL_USE_HUNSPELL=OFF to skip the search)")

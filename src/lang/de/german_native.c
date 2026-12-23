@@ -432,7 +432,7 @@ static int old_spelling_push(ll_language *lang, ll_rule *rule, const char *text,
         only_ss = strlen(covered) == strlen(sugs[0]) && memcmp(covered, sugs[0], head) == 0 &&
                   strncmp(covered + head, "ß", 2) == 0 && strcmp(covered + head + 2, ss + 2) == 0;
     }
-    char *lower = only_ss && strcmp(lang->code, "de-AT") == 0 ? ll_utf8_tolower(covered) : NULL;
+    char *lower = only_ss && strcmp(ll_language_variant(lang), "de-AT") == 0 ? ll_utf8_tolower(covered) : NULL;
     /* "Geschoß" is still right in Austria. */
     if (rc == 0 && !(lower && strstr(lower, "geschoß")))
         rc = ll_native_push_match(out, rule, base + from, base + to, only_ss ? msg_ss : msg, "Alte Rechtschreibung",

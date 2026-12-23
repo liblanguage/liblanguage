@@ -550,3 +550,14 @@ Acceptance criteria:
 - **2026-12-23 — Locale and regional dictionary resolution.**
   - `ll_engine_load_language()` now normalizes locale codes (`es_ar`/`ES-AR` → `es-AR`) and resolves in order: exact compiled-in code (`en-GB`), compiled-in locale (`es-ES` → `es` pack with curated dictionary), base language of a regional locale (`es-AR` → `es` pack for grammar/tagging + exact system dictionary as spelling backend when available, keeping rule id `MORFOLOGIK_RULE_ES`; otherwise curated base dictionary), or spelling-only system dictionary for languages without a compiled-in base (`nl-NL`). `ll_language_is_installed()` and `ll_language_has_speller()` use the same resolution.
   - Regional dictionary overrides keep user dictionaries working; a failed system dictionary open records a `spelling_dictionary_unavailable` load diagnostic and falls back to the base dictionary. Python `_data_path`/user-dictionary filenames use the same normalization and tests cover `es_AR`/`es_ES`; builds without libhunspell still load regional locales with the curated base dictionary.
+
+- **2026-12-23 — Version 0.6.0 (ABI 1): fixes to the dictionaries of the system and of the user.**
+  - System dictionaries that are not in UTF-8 (20 of the 47 in Fedora's `hunspell-en` and `hunspell-es`): words are converted with `iconv` to the encoding of the dictionary, and suggestions back. `café` was a mistake in `en_IN`.
+  - System dictionaries in Cyrillic, Greek and other scripts accepted every word, because `HunspellRule` skips words without Latin letters. The script is taken from the first words of the dictionary.
+  - The dictionary of a locale adds words to those of the pack instead of replacing it: `es-AR` rejected `autovalor`, `ortonormal` and `birome`, which `es` accepts.
+  - `add_word`/`remove_word` change one line of the user dictionary, with the file locked, instead of writing the words in memory: two programs lost each other's words. Comments, permissions and symbolic links stay, `C#` is a word, and a word with a line break is refused.
+  - CI installs `libhunspell-dev`: Galician, Danish and German need it at build time.
+  - One list of languages: `ll_engine_available_count/info()` and `ll_engine_find_available()` replace `ll_engine_dictionary_count/info()`, which no release had. They give what can be loaded on the machine, packs and system dictionaries, and whether it has grammar.
+  - `ll_engine_add_data_path()`: directories where the engine looks for packs, so that each program does not search by itself. Without the pack of a language, its system dictionary is loaded for spelling.
+  - `de-BE` and `de-LU` use `de-DE`, `de-LI` uses `de-CH` (it was a mistake to write `Strasse`), `ca-valencia` is `ca-ES-valencia`. The engine compares `ll_language_variant()`, not the code that was asked for.
+  - `ll_match.is_spelling`. `ll_engine_unload_language()` accepts `es_AR`. The static information of Italian and Slovak says that they have spelling.

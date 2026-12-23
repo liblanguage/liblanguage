@@ -33,7 +33,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config libpcre2-dev libxml2-dev zlib1g-dev python3
+          sudo apt-get install -y cmake ninja-build pkg-config libpcre2-dev libxml2-dev zlib1g-dev libhunspell-dev python3
       - name: Install and verify language data
         run: python3 scripts/fetch_data.py --repo .data-repo
       - name: Configure

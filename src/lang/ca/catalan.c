@@ -23,8 +23,8 @@ static const ll_ca_variant variants[] = {
 };
 
 const ll_ca_variant *ll_catalan_variant(const ll_language *lang) {
-    for (size_t i = 0; lang && lang->code && i < sizeof(variants) / sizeof(variants[0]); i++)
-        if (strcmp(variants[i].code, lang->code) == 0) return &variants[i];
+    for (size_t i = 0; lang && i < sizeof(variants) / sizeof(variants[0]); i++)
+        if (strcmp(variants[i].code, ll_language_variant(lang)) == 0) return &variants[i];
     return &variants[0];
 }
 

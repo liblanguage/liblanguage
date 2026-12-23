@@ -350,6 +350,14 @@ static void spelling_calc_suggestions(ll_spelling_rule *sr, const char *word, ll
     if (sr->hooks && sr->hooks->order_suggestions)
         sr->hooks->order_suggestions(sr->lang, &combined, word);
     for (size_t i = 0; i < combined.n; i++) ll_strvec_push(out, combined.items[i]);
+    if (sr->lang->regional) {
+        ll_strvec more = {0};
+        ll_hunspell_suggest(sr->lang->regional, word, &more);
+        spelling_filter_suggestions(sr, &more);
+        for (size_t i = 0; i < more.n; i++)
+            if (!strvec_has(out, more.items[i])) ll_strvec_push(out, more.items[i]);
+        ll_strvec_free(&more);
+    }
     ll_strvec_free(&combined);
 }
 

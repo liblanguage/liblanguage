@@ -387,7 +387,7 @@ static const struct { const char *id; int priority; } british_prio_map[] = {
 
 int ll_english_priority_for_id(ll_language *lang, const char *id) {
     if (!id) return 0;
-    if (lang && lang->code && strcmp(lang->code, "en-GB") == 0) {
+    if (lang && strcmp(ll_language_variant(lang), "en-GB") == 0) {
     for (size_t i = 0; i < sizeof(british_prio_map) / sizeof(british_prio_map[0]); i++) {
         if (strcmp(id, british_prio_map[i].id) == 0) return british_prio_map[i].priority;
     }

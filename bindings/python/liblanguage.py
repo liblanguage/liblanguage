@@ -22,8 +22,8 @@ defaults (``LL_DATA_DIR`` / ``LL_DATA_ROOT``). Set ``data_root`` on the engine
 (or ``LIBLANGUAGE_DATA_ROOT``) to resolve ``<data_root>/<lang_code>`` from
 Python instead.
 
-System Hunspell dictionaries (discovered by ``Engine.dictionaries()`` or
-``system_dictionaries()``) can be loaded as spelling-only languages with
+``Engine.available()`` lists what can be loaded here. System Hunspell
+dictionaries can be loaded as spelling-only languages with
 ``engine.load_language(code)``; set ``LIBLANGUAGE_HUNSPELL_PATH`` to override
 the search path. User dictionaries are optional UTF-8 word-per-line files:
 use ``speller.set_user_dictionary(path)`` or ``Engine(user_dictionary_dir=...)``.
@@ -45,7 +45,6 @@ __all__ = [
     "AnalysisToken",
     "CategoryInfo",
     "CheckOptions",
-    "DictionaryInfo",
     "Engine",
     "LanguageError",
     "LanguageInfo",
@@ -58,12 +57,11 @@ __all__ = [
     "TokenReading",
     "Diagnostic",
     "supported_languages",
-    "system_dictionaries",
     "version",
     "__version__",
 ]
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 _ABI_VERSION = 1
 
 
@@ -99,6 +97,7 @@ class _LlMatch(ctypes.Structure):
         ("column", ctypes.c_size_t),
         ("suggestions", ctypes.POINTER(ctypes.c_char_p)),
         ("suggestion_count", ctypes.c_size_t),
+        ("is_spelling", ctypes.c_int),
     ]
 
 
@@ -153,21 +152,6 @@ class _LlLanguageInfo(ctypes.Structure):
         ("reserved2", ctypes.c_uint32),
         ("rule_count", ctypes.c_size_t),
         ("category_count", ctypes.c_size_t),
-    ]
-
-
-class _LlDictionaryInfo(ctypes.Structure):
-    _fields_ = [
-        ("struct_size", ctypes.c_size_t),
-        ("abi_version", ctypes.c_uint32),
-        ("reserved", ctypes.c_uint32),
-        ("code", ctypes.c_char_p),
-        ("name", ctypes.c_char_p),
-        ("locale", ctypes.c_char_p),
-        ("aff_path", ctypes.c_char_p),
-        ("dic_path", ctypes.c_char_p),
-        ("features", ctypes.c_uint32),
-        ("reserved2", ctypes.c_uint32),
     ]
 
 
@@ -344,6 +328,7 @@ class Match:
     text: str
     category_name: str = ""
     rule_url: str | None = None
+    is_spelling: bool = False
 
 
 @dataclass(frozen=True)
@@ -355,22 +340,6 @@ class LanguageInfo:
     features: int
     rule_count: int
     category_count: int
-
-
-@dataclass(frozen=True)
-class DictionaryInfo:
-    """A system Hunspell dictionary found on the machine.
-
-    Codes without a compiled-in language pack load as spelling-only languages
-    with ``Engine.load_language(code)``.
-    """
-
-    code: str
-    name: str
-    locale: str
-    aff_path: str
-    dic_path: str
-    features: int
 
 
 @dataclass(frozen=True)
@@ -571,12 +540,14 @@ def _load_library(library_path: str | os.PathLike[str] | None = None) -> ctypes.
     lib.ll_engine_language_count.restype = ctypes.c_int
     lib.ll_engine_language_info.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(_LlLanguageInfo)]
     lib.ll_engine_language_info.restype = ctypes.c_int
-    lib.ll_engine_dictionary_count.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t)]
-    lib.ll_engine_dictionary_count.restype = ctypes.c_int
-    lib.ll_engine_dictionary_info.argtypes = [
-        ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(_LlDictionaryInfo)
-    ]
-    lib.ll_engine_dictionary_info.restype = ctypes.c_int
+    lib.ll_engine_add_data_path.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    lib.ll_engine_add_data_path.restype = ctypes.c_int
+    lib.ll_engine_available_count.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t)]
+    lib.ll_engine_available_count.restype = ctypes.c_int
+    lib.ll_engine_available_info.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(_LlLanguageInfo)]
+    lib.ll_engine_available_info.restype = ctypes.c_int
+    lib.ll_engine_find_available.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(_LlLanguageInfo)]
+    lib.ll_engine_find_available.restype = ctypes.c_int
     lib.ll_engine_rule_count.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_size_t)]
     lib.ll_engine_rule_count.restype = ctypes.c_int
     lib.ll_engine_rule_info.argtypes = [
@@ -685,17 +656,6 @@ def _language_info_from_struct(s: _LlLanguageInfo) -> LanguageInfo:
     )
 
 
-def _dictionary_info_from_struct(s: _LlDictionaryInfo) -> DictionaryInfo:
-    return DictionaryInfo(
-        code=_decode(s.code),
-        name=_decode(s.name),
-        locale=_decode(s.locale),
-        aff_path=_decode(s.aff_path),
-        dic_path=_decode(s.dic_path),
-        features=int(s.features),
-    )
-
-
 def _rule_info_from_struct(s: _LlRuleInfo) -> RuleInfo:
     return RuleInfo(
         id=_decode(s.id),
@@ -741,21 +701,6 @@ def supported_languages(library_path: str | os.PathLike[str] | None = None) -> l
             raise LanguageError(_last_error(lib), rc)
         result.append(_language_info_from_struct(info))
     return result
-
-
-def system_dictionaries(
-    library_path: str | os.PathLike[str] | None = None,
-) -> list[DictionaryInfo]:
-    """List Hunspell dictionaries found on the system.
-
-    A dictionary whose code has no compiled-in language pack can be loaded
-    with ``Engine.load_language(info.code)`` as a spelling-only language; a
-    code shared with a compiled-in pack loads the curated pack instead. Set
-    ``LIBLANGUAGE_HUNSPELL_PATH`` (colon-separated directories) before
-    creating the engine to override the search path.
-    """
-    with Engine(library_path=library_path) as engine:
-        return engine.dictionaries()
 
 
 def _new_check_options_struct() -> _LlCheckOptions:
@@ -835,7 +780,7 @@ class Speller:
         self._mutate("ll_speller_remove_word", word)
 
     def set_user_dictionary(self, path: str | os.PathLike[str] | None) -> None:
-        """Load ``path`` and rewrite it on every add/remove word.
+        """Load ``path`` and update it on every add/remove word.
 
         A missing file is fine (it is created by the first added word).
         Passing ``None`` or an empty string disables saving; words already in
@@ -898,6 +843,9 @@ class Engine:
         if data_root is None:
             data_root = os.environ.get("LIBLANGUAGE_DATA_ROOT")
         self._data_root = os.fspath(data_root) if data_root is not None else None
+        self._data_paths: list[str] = []
+        if self._data_root:
+            self.add_data_path(self._data_root)
         if user_dictionary_dir is None:
             user_dictionary_dir = os.environ.get("LIBLANGUAGE_USER_DICTIONARY_DIR")
         self._user_dictionary_dir = (
@@ -929,26 +877,25 @@ class Engine:
         return self._engine
 
     def _data_path(self, lang_code: str, data_dir: str | os.PathLike[str] | None) -> bytes | None:
-        """Return the data path to give to the C library (None: compiled-in)."""
+        """Return the data path to give to the C library (None: it looks for it)."""
         if data_dir is not None:
-            path = os.fspath(data_dir)
-        elif self._data_root is not None:
-            code = _normalize_lang_code(lang_code)
-            path = os.path.join(self._data_root, code)
-            if not os.path.isdir(path):
-                path = os.path.join(self._data_root, code.split("-", 1)[0])
-        else:
+            return _encode_cstr(os.fspath(data_dir), "data_dir")
+        if self._data_root is None or self.find_available(lang_code) is not None:
             return None
-        return _encode_cstr(path, "data_dir")
+        code = _normalize_lang_code(lang_code).split("-", 1)[0]
+        return _encode_cstr(os.path.join(self._data_root, code), "data_dir")
 
     def is_installed(self, lang_code: str, data_dir: str | os.PathLike[str] | None = None) -> bool:
         """Return whether there is data or a system dictionary for ``lang_code``, without loading it.
 
-        ``data_dir`` and ``data_root`` work as in :meth:`load_language`.
+        ``data_dir`` and ``data_root`` work as in :meth:`load_language`;
+        :meth:`find_available` tells also what the language can do.
         Non-compiled-in codes return True when a matching system Hunspell
         dictionary is installed.
         """
         self._require_open()
+        if data_dir is None:
+            return self.find_available(lang_code) is not None
         code = _encode_cstr(lang_code, "lang_code")
         return bool(self._lib.ll_language_is_installed(code, self._data_path(lang_code, data_dir)))
 
@@ -974,11 +921,11 @@ class Engine:
 
         For a code without a compiled-in loader (for example ``"nl-NL"``), a
         matching system Hunspell dictionary is loaded as a spelling-only
-        language; use :meth:`dictionaries` to list them. Regional locales of a
+        language, and also for one of ours whose data is not installed; use
+        :meth:`available` to list them. Regional locales of a
         compiled-in language (for example ``"es-AR"`` or ``"es_ES"``) load
-        the base pack for grammar; ``es-ES`` keeps the curated dictionary and
-        ``es-AR`` uses the ``es_AR`` system dictionary for spelling when
-        available. Codes are normalized (``es_ar`` -> ``es-AR``).
+        the base pack; ``es-AR`` accepts also the words of the ``es_AR`` system
+        dictionary when available, and ``es-ES`` does not look for one. Codes are normalized (``es_ar`` -> ``es-AR``).
         """
         engine = self._require_open()
         code = _encode_cstr(lang_code, "lang_code")
@@ -1060,27 +1007,65 @@ class Engine:
             result.append(_category_info_from_struct(info))
         return result
 
-    def dictionaries(self) -> list[DictionaryInfo]:
-        """List system Hunspell dictionaries available to this engine.
+    def available(self) -> list[LanguageInfo]:
+        """List the languages that :meth:`load_language` can load here.
 
-        Their ``code`` can be loaded with :meth:`load_language` as a
-        spelling-only language.
+        They are those with data, their regions with a system dictionary
+        (``es-AR``) and the system dictionaries of other languages. An entry
+        without ``FEATURE_GRAMMAR`` in ``features`` only has spelling.
         """
         engine = self._require_open()
         count = ctypes.c_size_t(0)
-        rc = self._lib.ll_engine_dictionary_count(engine, ctypes.byref(count))
+        rc = self._lib.ll_engine_available_count(engine, ctypes.byref(count))
         if rc != 0:
             raise LanguageError(_last_error(self._lib), rc)
-        result: list[DictionaryInfo] = []
+        result: list[LanguageInfo] = []
         for i in range(int(count.value)):
-            info = _LlDictionaryInfo()
-            info.struct_size = ctypes.sizeof(_LlDictionaryInfo)
+            info = _LlLanguageInfo()
+            info.struct_size = ctypes.sizeof(_LlLanguageInfo)
             info.abi_version = _ABI_VERSION
-            rc = self._lib.ll_engine_dictionary_info(engine, i, ctypes.byref(info))
+            rc = self._lib.ll_engine_available_info(engine, i, ctypes.byref(info))
             if rc != 0:
                 raise LanguageError(_last_error(self._lib), rc)
-            result.append(_dictionary_info_from_struct(info))
+            language = _language_info_from_struct(info)
+            if self._can_use(language):
+                result.append(language)
         return result
+
+    def find_available(self, lang_code: str) -> LanguageInfo | None:
+        """Tell about one code, also if :meth:`available` does not list it
+        (``es-MX`` uses the data of ``es``), or return None if it cannot be loaded."""
+        engine = self._require_open()
+        info = _LlLanguageInfo()
+        info.struct_size = ctypes.sizeof(_LlLanguageInfo)
+        info.abi_version = _ABI_VERSION
+        code = _encode_cstr(lang_code, "lang_code")
+        if self._lib.ll_engine_find_available(engine, code, ctypes.byref(info)) != 0:
+            return None
+        language = _language_info_from_struct(info)
+        return language if self._can_use(language) else None
+
+    def _can_use(self, info: LanguageInfo) -> bool:
+        """With ``data_root``, the compiled-in data directories are not used."""
+        if self._data_root is None or not info.features & FEATURE_GRAMMAR:
+            return True
+        return any(
+            os.path.dirname(info.data_dir or "") == path.rstrip(os.sep) for path in self._data_paths
+        )
+
+    def add_data_path(self, path: str | os.PathLike[str]) -> "Engine":
+        """Add a directory with ``CODE.llpack`` files or ``CODE`` directories.
+
+        They are searched in order when no ``data_dir`` is given; ``data_root``
+        is the first one.
+        """
+        engine = self._require_open()
+        text = os.fspath(path)
+        rc = self._lib.ll_engine_add_data_path(engine, _encode_cstr(text, "path"))
+        if rc != 0:
+            raise LanguageError(_last_error(self._lib), rc)
+        self._data_paths.append(text)
+        return self
 
     def speller(
         self,
@@ -1089,7 +1074,7 @@ class Engine:
     ) -> Speller:
         """Return a borrowed :class:`Speller` handle for a loaded language.
 
-        ``user_dictionary`` loads (and future add/remove operations rewrite)
+        ``user_dictionary`` loads (and future add/remove operations update)
         a user dictionary file for the language. When omitted and the engine
         has ``user_dictionary_dir`` (or ``LIBLANGUAGE_USER_DICTIONARY_DIR``),
         ``<dir>/<lang_code>.dic`` is used.
@@ -1329,6 +1314,7 @@ class Engine:
                         text=data[start:end].decode("utf-8", errors="replace"),
                         category_name=_decode(m.category_name),
                         rule_url=_decode_opt(m.rule_url),
+                        is_spelling=bool(m.is_spelling),
                     )
                 )
             return matches

@@ -14,8 +14,8 @@ static const ll_pt_variant pt_variants[] = {
 };
 
 const ll_pt_variant *ll_portuguese_variant(const ll_language *lang) {
-    for (size_t i = 0; lang && lang->code && i < sizeof(pt_variants) / sizeof(pt_variants[0]); i++)
-        if (strcmp(pt_variants[i].code, lang->code) == 0) return &pt_variants[i];
+    for (size_t i = 0; lang && i < sizeof(pt_variants) / sizeof(pt_variants[0]); i++)
+        if (strcmp(pt_variants[i].code, ll_language_variant(lang)) == 0) return &pt_variants[i];
     return &pt_variants[0];
 }
 

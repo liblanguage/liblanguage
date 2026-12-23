@@ -9,7 +9,9 @@
 #include <threads.h>
 
 #ifdef LL_HAVE_HUNSPELL
+#include <errno.h>
 #include <hunspell.h>
+#include <iconv.h>
 typedef Hunhandle ll_hs_handle;
 #else
 typedef void ll_hs_handle;
@@ -27,9 +29,24 @@ typedef void ll_hs_handle;
 
 typedef struct ll_hunspell {
     ll_hs_handle *handle;
+#ifdef LL_HAVE_HUNSPELL
+    int converts;              /* the dictionary is not in UTF-8 */
+    iconv_t to_dic, from_dic;  /* open if it converts; used under the lock */
+#endif
+    int not_latin;             /* its words are in another script */
+    struct ll_hunspell *regional; /* borrowed, also asked; may be NULL */
     char *wordchars;
     atomic_flag lock;
 } ll_hunspell;
+
+static int hs_is_latin_letter_cp(uint32_t cp) {
+    if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) return 1;
+    if (cp >= 0x00C0 && cp <= 0x024F) return 1;
+    if (cp >= 0x1E00 && cp <= 0x1EFF) return 1;
+    if (cp >= 0x2C60 && cp <= 0x2C7F) return 1;
+    if (cp >= 0xA720 && cp <= 0xA7FF) return 1;
+    return 0;
+}
 
 int ll_hunspell_available(void) {
 #ifdef LL_HAVE_HUNSPELL
@@ -99,6 +116,85 @@ static int hs_extract_to_temp(const char *path, char **out_path) {
 }
 #endif
 
+/* Hunspell takes and returns words in the encoding of the dictionary, and has
+ * names of its own for some of them. */
+static const char *hs_iconv_name(const char *name) {
+    static const char *const names[][2] = {
+        {"microsoft-cp1250", "CP1250"}, {"microsoft-cp1251", "CP1251"},
+        {"microsoft-cp1252", "CP1252"}, {"microsoft-cp1253", "CP1253"},
+        {"microsoft-cp1254", "CP1254"}, {"microsoft-cp1255", "CP1255"},
+        {"microsoft-cp1256", "CP1256"}, {"microsoft-cp1257", "CP1257"},
+        {"microsoft1251", "CP1251"},    {"TIS620-2533", "TIS-620"},
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (strcasecmp(name, names[i][0]) == 0) return names[i][1];
+    return name;
+}
+
+static int hs_open_converters(ll_hunspell *h, char *err, size_t errsz) {
+    const char *name = Hunspell_get_dic_encoding(h->handle);
+    if (!name || !*name) name = "ISO8859-1"; /* Hunspell's default */
+    if (strcasecmp(name, "UTF-8") == 0 || strcasecmp(name, "UTF8") == 0) return 0;
+    char iso[32];
+    const char *use = hs_iconv_name(name);
+    if (strncasecmp(use, "ISO8859-", 8) == 0) {
+        snprintf(iso, sizeof(iso), "ISO-8859-%s", use + 8);
+        use = iso;
+    }
+    h->to_dic = iconv_open(use, "UTF-8");
+    if (h->to_dic == (iconv_t)-1) {
+        ll_set_error(err, errsz, "unknown dictionary encoding %s", name);
+        return -1;
+    }
+    h->from_dic = iconv_open("UTF-8", use);
+    if (h->from_dic == (iconv_t)-1) {
+        iconv_close(h->to_dic);
+        ll_set_error(err, errsz, "unknown dictionary encoding %s", name);
+        return -1;
+    }
+    h->converts = 1;
+    return 0;
+}
+
+/* NULL if a character does not exist in the other encoding. */
+static char *hs_convert(iconv_t cd, const char *s) {
+    size_t in_left = strlen(s), size = in_left * 4 + 1, out_left = size - 1;
+    char *out = (char *)malloc(size);
+    if (!out) return NULL;
+    char *in = (char *)s, *p = out;
+    iconv(cd, NULL, NULL, NULL, NULL);
+    /* Some implementations write a replacement and count it. */
+    if (iconv(cd, &in, &in_left, &p, &out_left) != 0 || in_left > 0) {
+        free(out);
+        return NULL;
+    }
+    *p = '\0';
+    return out;
+}
+
+/* Looks at the first words of the .dic file. The dictionaries of the packs are
+ * all in Latin script, and those inside a bundle are not files. */
+static int hs_is_not_latin(const ll_hunspell *h, const char *dic_path) {
+    FILE *f = fopen(dic_path, "rb");
+    if (!f) return 0;
+    char line[512];
+    size_t latin = 0, other = 0;
+    for (int i = 0; i < 2000 && fgets(line, sizeof(line), f); i++) {
+        line[strcspn(line, "/\t\r\n")] = '\0';
+        char *converted = h->converts ? hs_convert(h->from_dic, line) : NULL;
+        const char *p = h->converts ? converted : line;
+        uint32_t cp;
+        for (size_t n; p && *p && (n = ll_utf8_decode(p, &cp)) > 0; p += n) {
+            if (!ll_utf8_is_letter(cp)) continue;
+            if (hs_is_latin_letter_cp(cp)) latin++;
+            else other++;
+        }
+        free(converted);
+    }
+    fclose(f);
+    return other > latin;
+}
+
 ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *err,
                               size_t errsz) {
     if (!aff_path || !dic_path) return NULL;
@@ -142,7 +238,13 @@ ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *
         return NULL;
     }
     h->handle = handle;
+    if (hs_open_converters(h, err, errsz) != 0) {
+        Hunspell_destroy(handle);
+        free(h);
+        return NULL;
+    }
     h->wordchars = hs_read_wordchars(aff_path);
+    h->not_latin = hs_is_not_latin(h, dic_path);
     atomic_flag_clear(&h->lock);
     return h;
 }
@@ -150,6 +252,10 @@ ll_hunspell *ll_hunspell_open(const char *aff_path, const char *dic_path, char *
 void ll_hunspell_free(ll_hunspell *h) {
     if (!h) return;
     if (h->handle) Hunspell_destroy(h->handle);
+    if (h->converts) {
+        iconv_close(h->to_dic);
+        iconv_close(h->from_dic);
+    }
     free(h->wordchars);
     free(h);
 }
@@ -166,19 +272,26 @@ static void hs_unlock(ll_hunspell *h) {
 int ll_hunspell_spell(ll_hunspell *h, const char *word) {
     if (!h || !h->handle || !word) return 0;
     hs_lock(h);
-    int r = Hunspell_spell(h->handle, word);
+    char *converted = h->converts ? hs_convert(h->to_dic, word) : NULL;
+    /* A word that the dictionary cannot write is not in it. */
+    int r = h->converts && !converted ? 0 : Hunspell_spell(h->handle, converted ? converted : word);
+    free(converted);
     hs_unlock(h);
-    return r;
+    return r || (h->regional && ll_hunspell_spell(h->regional, word));
 }
 
 int ll_hunspell_suggest(ll_hunspell *h, const char *word, ll_strvec *out) {
     if (!h || !h->handle || !word || !out) return 0;
     hs_lock(h);
     char **slst = NULL;
-    int n = Hunspell_suggest(h->handle, &slst, word);
+    char *converted = h->converts ? hs_convert(h->to_dic, word) : NULL;
+    int n = h->converts && !converted ? 0 : Hunspell_suggest(h->handle, &slst, converted ? converted : word);
+    free(converted);
     if (n > 0 && slst) {
         for (int i = 0; i < n; i++) {
-            if (slst[i]) ll_strvec_push(out, slst[i]);
+            char *utf8 = slst[i] && h->converts ? hs_convert(h->from_dic, slst[i]) : NULL;
+            if (utf8 || (slst[i] && !h->converts)) ll_strvec_push(out, utf8 ? utf8 : slst[i]);
+            free(utf8);
         }
         Hunspell_free_list(h->handle, &slst, n);
     }
@@ -218,18 +331,13 @@ int ll_hunspell_suggest(ll_hunspell *h, const char *word, ll_strvec *out) {
 
 #endif /* LL_HAVE_HUNSPELL */
 
+void ll_hunspell_set_regional(ll_hunspell *h, ll_hunspell *regional) {
+    if (h) h->regional = regional;
+}
+
 /* ------------------------------------------------------------------ */
 /* HunspellRule match semantics                                       */
 /* ------------------------------------------------------------------ */
-
-static int hs_is_latin_letter_cp(uint32_t cp) {
-    if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) return 1;
-    if (cp >= 0x00C0 && cp <= 0x024F) return 1;
-    if (cp >= 0x1E00 && cp <= 0x1EFF) return 1;
-    if (cp >= 0x2C60 && cp <= 0x2C7F) return 1;
-    if (cp >= 0xA720 && cp <= 0xA7FF) return 1;
-    return 0;
-}
 
 static int hs_has_latin_letter(const char *s) {
     if (!s) return 0;
@@ -240,6 +348,13 @@ static int hs_has_latin_letter(const char *s) {
         if (hs_is_latin_letter_cp(cp)) return 1;
         s += n;
     }
+    return 0;
+}
+
+static int hs_has_letter(const char *s) {
+    uint32_t cp;
+    for (size_t n; *s && (n = ll_utf8_decode(s, &cp)) > 0; s += n)
+        if (ll_utf8_is_letter(cp)) return 1;
     return 0;
 }
 
@@ -314,7 +429,7 @@ static int hs_is_in_ignored_set(const ll_spelling_rule *sr, const char *word) {
 static int hs_ignore_word(const ll_spelling_rule *sr, const char *word) {
     if (!word || !*word) return 1;
     if (ll_utf8_len(word) > 200) return 1;
-    if (!hs_has_latin_letter(word)) return 1;
+    if (!hs_has_latin_letter(word) && !(sr->lang->hunspell->not_latin && hs_has_letter(word))) return 1;
     size_t len = strlen(word);
     if (len > 1 && word[len - 1] == '.' && !hs_is_in_ignored_set(sr, word)) {
         char *trimmed = strndup(word, len - 1);

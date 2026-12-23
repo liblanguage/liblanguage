@@ -10,8 +10,11 @@
 #include <threads.h>
 #include <utf8proc.h>
 #if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 #endif
 
 /* Port of Morfologik's Speller (Oflazer's algorithm) for findSimilarWords.
@@ -632,15 +635,27 @@ int ll_speller_suggest_words(const ll_speller *sp, const char *word, ll_strvec *
     return 0;
 }
 
-int ll_speller_add_personal_word(ll_speller *sp, const char *word) {
-    if (!sp || !word || !*word) return -1;
+/* The caller sorts the lists. */
+static int sp_add_personal_raw(ll_speller *sp, const char *word) {
     ll_speller *personal = sp->lang ? sp->lang->personal : NULL;
-    if (personal && personal != sp && !sp_is_in_plain(sp, word) &&
-        ll_speller_add_plain_word(personal, word) != 0)
+    if (personal && personal != sp && !sp_is_in_plain(sp, word) && sp_plain_add_raw(personal, word) != 0)
         return -1;
-    if (ll_speller_add_plain_word(sp, word) != 0) return -1;
+    if (sp_plain_add_raw(sp, word) != 0) return -1;
     if (sp->lang && sp->lang->spelling) ll_spelling_remove_prohibit_word(sp->lang, word);
     return 0;
+}
+
+static void sp_sort_personal(ll_speller *sp) {
+    ll_speller *personal = sp->lang ? sp->lang->personal : NULL;
+    if (personal && personal != sp) sp_plain_sort(personal);
+    sp_plain_sort(sp);
+}
+
+int ll_speller_add_personal_word(ll_speller *sp, const char *word) {
+    if (!sp || !word || !*word) return -1;
+    int rc = sp_add_personal_raw(sp, word);
+    sp_sort_personal(sp);
+    return rc;
 }
 
 int ll_speller_remove_personal_word(ll_speller *sp, const char *word) {
@@ -674,57 +689,173 @@ static int sp_ensure_parent_dirs(const char *path) {
 #endif
 }
 
-static int sp_write_user_words(const ll_speller *personal, const char *path, char *err,
-                               size_t errsz) {
-    if (!personal || !path || !*path) return -1;
+/* The word of a line of the user dictionary, or NULL for a comment or a blank
+ * line. A '#' is only a comment at the beginning: "C#" is a word. */
+static char *sp_user_line_word(char *line) {
+    while (isspace((unsigned char)*line)) line++;
+    size_t n = strlen(line);
+    while (n > 0 && isspace((unsigned char)line[n - 1])) line[--n] = '\0';
+    return *line && *line != '#' ? line : NULL;
+}
+
+int ll_speller_user_word_is_storable(const char *word) {
+    size_t n = strlen(word);
+    return n > 0 && word[0] != '#' && !strpbrk(word, "\r\n") && !isspace((unsigned char)word[0]) &&
+           !isspace((unsigned char)word[n - 1]);
+}
+
+/* The contents of the file with the word added or removed: comments, order and
+ * the words of other programs stay. Returns 1 if nothing changes, -1 without
+ * memory. */
+static int sp_edit_user_words(const char *old, const char *word, int add, char **out, size_t *out_len) {
+    size_t old_len = strlen(old), n = 0;
+    int found = 0;
+    char *buf = (char *)malloc(old_len + strlen(word) + 3);
+    if (!buf) return -1;
+    for (const char *p = old; *p;) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) + 1 : strlen(p);
+        char *line = strndup(p, len);
+        if (!line) {
+            free(buf);
+            return -1;
+        }
+        const char *w = sp_user_line_word(line);
+        int same = w && strcmp(w, word) == 0;
+        free(line);
+        if (same) found = 1;
+        if (!same || add) {
+            memcpy(buf + n, p, len);
+            n += len;
+        }
+        p += len;
+    }
+    if (found == add) {
+        free(buf);
+        return 1;
+    }
+    if (add) {
+        if (n > 0 && buf[n - 1] != '\n') buf[n++] = '\n';
+        size_t len = strlen(word);
+        memcpy(buf + n, word, len);
+        n += len;
+        buf[n++] = '\n';
+    }
+    *out = buf;
+    *out_len = n;
+    return 0;
+}
+
+#if defined(_WIN32)
+static int sp_update_user_file(const char *path, const char *word, int add, char *err, size_t errsz) {
+    char *old = NULL, *text = NULL, *tmp = NULL;
+    size_t len = 0;
+    FILE *probe = fopen(path, "rb");
+    if (probe) {
+        fclose(probe);
+        if (ll_read_file(path, &old, NULL, err, errsz) != 0) return -1;
+    }
+    int rc = sp_edit_user_words(old ? old : "", word, add, &text, &len);
+    free(old);
+    if (rc > 0) return 0;
+    int ok = rc == 0 && (tmp = (char *)malloc(strlen(path) + 5)) != NULL;
+    if (ok) {
+        sprintf(tmp, "%s.tmp", path);
+        FILE *f = fopen(tmp, "wb");
+        ok = f && fwrite(text, 1, len, f) == len;
+        if (f && fclose(f) != 0) ok = 0;
+        if (ok) {
+            remove(path);
+            ok = rename(tmp, path) == 0;
+        }
+        if (!ok) remove(tmp);
+    }
+    if (!ok) ll_set_error(err, errsz, "cannot write %s", path);
+    free(tmp);
+    free(text);
+    return ok ? 0 : -1;
+}
+#else
+static char *sp_read_fd(int fd, size_t size) {
+    char *buf = (char *)malloc(size + 1);
+    size_t got = 0;
+    while (buf && got < size) {
+        ssize_t r = pread(fd, buf + got, size - got, (off_t)got);
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0) {
+            free(buf);
+            return NULL;
+        }
+        if (r == 0) break;
+        got += (size_t)r;
+    }
+    if (buf) buf[got] = '\0';
+    return buf;
+}
+
+static int sp_write_fd(int fd, const char *s, size_t n) {
+    while (n > 0) {
+        ssize_t w = write(fd, s, n);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) return -1;
+        s += w;
+        n -= (size_t)w;
+    }
+    return 0;
+}
+
+/* Opens the file, or creates it, and locks it. Another program can replace it
+ * between the two steps: the lock counts only on the file that has the name. */
+static int sp_open_locked(const char *path, struct stat *st) {
+    for (int i = 0; i < 100; i++) {
+        struct stat now;
+        int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+        if (fd < 0) return -1;
+        while (flock(fd, LOCK_EX) != 0 && errno == EINTR) {
+        }
+        if (fstat(fd, st) == 0 && S_ISREG(st->st_mode) && stat(path, &now) == 0 &&
+            now.st_ino == st->st_ino && now.st_dev == st->st_dev)
+            return fd;
+        close(fd);
+    }
+    return -1;
+}
+
+static int sp_update_user_file(const char *path, const char *word, int add, char *err, size_t errsz) {
+    struct stat st;
+    char *old = NULL, *text = NULL, *real = NULL, *tmp = NULL;
+    size_t len = 0;
+    int rc = -1;
     if (sp_ensure_parent_dirs(path) != 0) {
         ll_set_error(err, errsz, "cannot create directory for %s", path);
         return -1;
     }
-    size_t pl = strlen(path);
-    char *tmp = (char *)malloc(pl + 5);
-    if (!tmp) {
-        ll_set_error(err, errsz, "out of memory");
-        return -1;
-    }
-    memcpy(tmp, path, pl);
-    memcpy(tmp + pl, ".tmp", 5);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) {
+    int fd = sp_open_locked(path, &st);
+    if (fd < 0) {
         ll_set_error(err, errsz, "cannot write %s", path);
-        free(tmp);
         return -1;
     }
-    int ok = 1;
-    for (size_t i = 0; i < personal->n_plain; i++) {
-        if (fputs(personal->plain_list[i], f) == EOF || fputc('\n', f) == EOF) {
-            ok = 0;
-            break;
-        }
+    old = sp_read_fd(fd, (size_t)st.st_size);
+    int edit = old ? sp_edit_user_words(old, word, add, &text, &len) : -1;
+    if (edit > 0) rc = 0;
+    /* The file that a symbolic link points to is replaced, not the link. */
+    if (edit == 0 && (real = realpath(path, NULL)) && (tmp = (char *)malloc(strlen(real) + 5))) {
+        sprintf(tmp, "%s.tmp", real);
+        int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        int ok = out >= 0 && fchmod(out, st.st_mode & 07777) == 0 && sp_write_fd(out, text, len) == 0;
+        if (out >= 0 && close(out) != 0) ok = 0;
+        if (ok && rename(tmp, real) == 0) rc = 0;
+        else if (out >= 0) unlink(tmp);
     }
-    if (fclose(f) != 0) ok = 0;
-    if (!ok) {
-        remove(tmp);
-        ll_set_error(err, errsz, "failed writing %s", path);
-        free(tmp);
-        return -1;
-    }
-    if (rename(tmp, path) != 0) {
-#if defined(_WIN32)
-        remove(path);
-        if (rename(tmp, path) == 0) {
-            free(tmp);
-            return 0;
-        }
-#endif
-        remove(tmp);
-        ll_set_error(err, errsz, "cannot replace %s", path);
-        free(tmp);
-        return -1;
-    }
+    if (rc != 0) ll_set_error(err, errsz, "cannot write %s", path);
     free(tmp);
-    return 0;
+    free(real);
+    free(text);
+    free(old);
+    close(fd);
+    return rc;
 }
+#endif
 
 int ll_speller_set_user_dictionary_internal(ll_speller *sp, const char *path, char *err,
                                             size_t errsz) {
@@ -769,22 +900,16 @@ int ll_speller_set_user_dictionary_internal(ll_speller *sp, const char *path, ch
             return -1;
         }
         char *save = NULL;
-        for (char *line = strtok_r(content, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-            size_t l = strlen(line);
-            while (l > 0 && (line[l - 1] == '\r' || isspace((unsigned char)line[l - 1]))) line[--l] = '\0';
-            char *p = line;
-            while (*p && isspace((unsigned char)*p)) p++;
-            if (!*p || *p == '#') continue;
-            char *hash = strchr(p, '#');
-            if (hash) *hash = '\0';
-            size_t pl = strlen(p);
-            while (pl > 0 && isspace((unsigned char)p[pl - 1])) p[--pl] = '\0';
-            if (!*p) continue;
-            if (ll_speller_add_personal_word(sp, p) != 0) {
-                free(content);
-                ll_set_error(err, errsz, "out of memory");
-                return -1;
-            }
+        int rc = 0;
+        for (char *line = strtok_r(content, "\n", &save); line && rc == 0; line = strtok_r(NULL, "\n", &save)) {
+            const char *word = sp_user_line_word(line);
+            if (word) rc = sp_add_personal_raw(sp, word);
+        }
+        sp_sort_personal(sp);
+        if (rc != 0) {
+            free(content);
+            ll_set_error(err, errsz, "out of memory");
+            return -1;
         }
         free(content);
     }
@@ -798,11 +923,10 @@ int ll_speller_set_user_dictionary_internal(ll_speller *sp, const char *path, ch
     return 0;
 }
 
-int ll_speller_save_user_dictionary_internal(ll_speller *sp, char *err, size_t errsz) {
+int ll_speller_update_user_dictionary_internal(ll_speller *sp, const char *word, int add, char *err,
+                                               size_t errsz) {
     if (!sp || !sp->lang || !sp->lang->user_dictionary_path) return 0;
-    ll_language *lang = sp->lang;
-    ll_speller *personal = lang->personal ? lang->personal : sp;
-    return sp_write_user_words(personal, lang->user_dictionary_path, err, errsz);
+    return sp_update_user_file(sp->lang->user_dictionary_path, word, add, err, errsz);
 }
 
 size_t ll_speller_user_word_count_internal(const ll_speller *sp) {
@@ -1026,6 +1150,9 @@ int ll_speller_is_misspelled(const ll_speller *sp, const char *word) {
             if (ok) return 0;
         }
     }
+    if (sp->lang && sp == sp->lang->speller && sp->lang->regional &&
+        ll_hunspell_spell(sp->lang->regional, word))
+        return 0;
     return 1;
 }
 

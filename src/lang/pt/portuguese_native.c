@@ -311,7 +311,7 @@ static accent_data *accent_data_new(const char *dir, char *err, size_t errsz) {
 
 int ll_portuguese_native_rules_init(ll_language *lang, const char *data_dir, char *err,
                                     size_t errsz) {
-    const char *code = lang->code;
+    const char *code = ll_language_variant(lang);
     if (ll_add_coherency_rule(lang, data_dir, "PT_WORD_COHERENCY",
                               "Consistência de palavras com grafias múltiplas", "STYLE",
                               ll_portuguese_category(code, "STYLE"), "inconsistency",
