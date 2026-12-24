@@ -49,6 +49,9 @@ with Engine() as engine:
     engine.unload_language("es")
 ```
 
+`Engine.load_speller("es")` loads only what `Engine.speller()` needs, in much
+less memory; `load_language("es")` adds the rules later.
+
 Module-level `supported_languages()` lists the compiled-in language packs
 (`es`, `gl`, `it`, `da`, `sk`, `ro`, `en`, `fr`, ...) and
 `Engine.available()` the languages that can be loaded on this machine, system

@@ -396,7 +396,11 @@ static int load_words(ll_language *lang, const char *dir, char *err, size_t errs
     path_set p = {.next = 0};
     lang->speller = ll_speller_new(path_of(&p, dir, "ca-ES_spelling.dict"), path_of(&p, dir, "ca-ES_spelling.info"),
                                    err, errsz);
-    if (!lang->speller || ll_catalan_spelling_init(lang, dir, err, errsz) != 0) return -1;
+    return lang->speller ? ll_catalan_spelling_init(lang, dir, err, errsz) : -1;
+}
+
+static int load_multitoken(ll_language *lang, const char *dir, char *err, size_t errsz) {
+    path_set p = {.next = 0};
     const char *lists[] = {path_of(&p, dir, "multiwords.txt"), path_of(&p, dir, "spelling_global.txt"),
                            path_of(&p, dir, "hyphenated_words.txt")};
     lang->multitoken = ll_multitoken_new(lists, 3, lang, err, errsz);
@@ -406,16 +410,8 @@ static int load_words(ll_language *lang, const char *dir, char *err, size_t errs
 }
 
 static int load_variant(ll_language *lang, const char *code, const char *dir, char *err, size_t errsz) {
-    memset(lang, 0, sizeof(*lang));
-    ll_arena_init(&lang->arena);
-    lang->ops = &catalan_ops;
     if (!dir || !*dir) dir = LL_DEFAULT_DATA_ROOT "/ca";
-    lang->data_dir = strdup(dir);
-    lang->code = strdup(code);
-    if (!lang->data_dir || !lang->code) {
-        ll_set_error(err, errsz, "out of memory");
-        return -1;
-    }
+    if (ll_language_start(lang, &catalan_ops, code, dir, err, errsz) != 0) return -1;
     ll_parse_ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = &lang->arena;
@@ -424,6 +420,7 @@ static int load_variant(ll_language *lang, const char *code, const char *dir, ch
     ctx.errsz = errsz;
 
     path_set p = {.next = 0};
+    if (lang->words_loaded) goto rules;
     const char *added = path_of(&p, dir, "added.txt"), *removed = path_of(&p, dir, "removed.txt");
     if (load_state(lang, dir, err, errsz) != 0) return -1;
     if (ll_tagger_init(&lang->tagger, path_of(&p, dir, "ca-ES.dict"), path_of(&p, dir, "ca-ES.info"), added,
@@ -436,10 +433,15 @@ static int load_variant(ll_language *lang, const char *code, const char *dir, ch
     ll_synth_load_manual(&lang->synth, path_of(&p, dir, "added.txt"), path_of(&p, dir, "removed.txt"),
                          path_of(&p, dir, "do-not-synthesize.txt"));
     ll_catalan_synth_init(lang);
+    if (load_words(lang, dir, err, errsz) != 0) return -1;
+    lang->words_loaded = 1;
+    if (lang->speller_only) return 0;
+
+rules:
     if (load_rules(lang, &ctx, dir) != 0) return -1;
     if (load_disambiguator(lang, &ctx, dir) != 0) return -1;
     if (ll_filters_load_language(lang, dir, err, errsz) != 0) return -1;
-    if (load_words(lang, dir, err, errsz) != 0) return -1;
+    if (load_multitoken(lang, dir, err, errsz) != 0) return -1;
     /* Unicode "\b", as before JDK 19: with an ASCII one "d'À. Comes" is split,
      * which breaks LanguageTool's own CatalanSentenceTokenizerTest. */
     lang->srx = ll_srx_load_flags(path_of(&p, dir, "segment.srx"), "ca_two", 0, err, errsz);

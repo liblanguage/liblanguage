@@ -444,6 +444,19 @@ class TestLibLanguage(unittest.TestCase):
             speller.remove_prohibit_word("casa")
             self.assertFalse(speller.check("casa"))
 
+    def test_load_speller(self):
+        with Engine() as engine:
+            engine.load_speller("es")
+            speller = engine.speller("es")
+            speller.add_word("zxxqwe")
+            self.assertTrue(speller.check("casaa"))
+            self.assertFalse(engine.languages()[0].features & FEATURE_GRAMMAR)
+            with self.assertRaises(LanguageError):
+                engine.check("LA semana pasada no vino.", "es")
+            engine.load_language("es")
+            self.assertEqual(len(engine.check("LA semana pasada no vino.", "es")), 1)
+            self.assertFalse(speller.check("zxxqwe"))
+
     def test_hunspell_speller(self):
         with Engine() as engine:
             self.assertTrue(engine.has_speller("es"))

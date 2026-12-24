@@ -293,6 +293,16 @@ LL_API void ll_engine_free(ll_engine *engine);
 LL_API int ll_engine_load_language(ll_engine *engine, const char *lang_code,
                                    const char *data_dir);
 
+/* Loads only what ll_engine_get_speller() needs, in much less memory and time:
+ * the functions that check text or list rules answer
+ * LL_ERROR_LANGUAGE_NOT_LOADED. A later ll_engine_load_language() with the same
+ * code adds the rest; the ll_speller, its words and its user dictionary stay
+ * as they are, also when that load fails. Does nothing if the language is
+ * loaded. Same arguments, errors and concurrency as
+ * ll_engine_load_language(). */
+LL_API int ll_engine_load_speller(ll_engine *engine, const char *lang_code,
+                                  const char *data_dir);
+
 /* Adds a directory where ll_engine_load_language() and the list of available
  * languages look for the data when no data_dir is given. A language is the file
  * CODE.llpack or the directory CODE; the variants are also found under the code

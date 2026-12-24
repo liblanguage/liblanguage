@@ -207,7 +207,11 @@ static int load_words(ll_language *lang, const char *dir, const char *spell_dict
     snprintf(info, sizeof(info), "%s.info", spell_dict);
     lang->speller = ll_speller_new(path_of(&p, dir, "spelling", dict),
                                    path_of(&p, dir, "spelling", info), err, errsz);
-    if (!lang->speller || ll_portuguese_spelling_init(lang, dir, err, errsz) != 0) return -1;
+    return lang->speller ? ll_portuguese_spelling_init(lang, dir, err, errsz) : -1;
+}
+
+static int load_multitoken(ll_language *lang, const char *dir, char *err, size_t errsz) {
+    path_set p = {.next = 0};
     const char *lists[] = {path_of(&p, dir, NULL, "multiwords.txt"),
                            path_of(&p, dir, NULL, "spelling_global.txt"),
                            path_of(&p, dir, NULL, "hyphenated_words.txt")};
@@ -216,16 +220,8 @@ static int load_words(ll_language *lang, const char *dir, const char *spell_dict
 }
 
 static int load_variant(ll_language *lang, const char *code, const char *dir, char *err, size_t errsz) {
-    memset(lang, 0, sizeof(*lang));
-    ll_arena_init(&lang->arena);
-    lang->ops = &portuguese_ops;
     if (!dir || !*dir) dir = LL_DEFAULT_DATA_ROOT "/pt";
-    lang->data_dir = strdup(dir);
-    lang->code = strdup(code);
-    if (!lang->data_dir || !lang->code) {
-        ll_set_error(err, errsz, "out of memory");
-        return -1;
-    }
+    if (ll_language_start(lang, &portuguese_ops, code, dir, err, errsz) != 0) return -1;
     const ll_pt_variant *variant = ll_portuguese_variant(lang);
     ll_parse_ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -235,6 +231,7 @@ static int load_variant(ll_language *lang, const char *code, const char *dir, ch
     ctx.errsz = errsz;
 
     path_set p = {.next = 0};
+    if (lang->words_loaded) goto rules;
     const char *added = path_of(&p, dir, NULL, "added.txt");
     const char *removed = path_of(&p, dir, NULL, "removed.txt");
     if (ll_tagger_init(&lang->tagger, path_of(&p, dir, NULL, "portuguese.dict"),
@@ -250,10 +247,15 @@ static int load_variant(ll_language *lang, const char *code, const char *dir, ch
                          path_of(&p, dir, NULL, "removed.txt"),
                          path_of(&p, dir, NULL, "do-not-synthesize.txt"));
     ll_portuguese_synth_init(&lang->synth);
+    if (load_words(lang, dir, variant->spell_dict, err, errsz) != 0) return -1;
+    lang->words_loaded = 1;
+    if (lang->speller_only) return 0;
+
+rules:
     if (load_rules(lang, &ctx, dir, variant->rules_dir) != 0) return -1;
     if (load_disambiguator(lang, &ctx, dir) != 0) return -1;
     if (ll_filters_load_language(lang, dir, err, errsz) != 0) return -1;
-    if (load_words(lang, dir, variant->spell_dict, err, errsz) != 0) return -1;
+    if (load_multitoken(lang, dir, err, errsz) != 0) return -1;
     /* With an ASCII \b the "m." abbreviation would match at the end of "também." */
     lang->srx = ll_srx_load_flags(path_of(&p, dir, NULL, "segment.srx"), "pt_two", 0, err, errsz);
     if (!lang->srx) return -1;

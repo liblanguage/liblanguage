@@ -502,6 +502,8 @@ def _load_library(library_path: str | os.PathLike[str] | None = None) -> ctypes.
     lib.ll_engine_free.restype = None
     lib.ll_engine_load_language.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
     lib.ll_engine_load_language.restype = ctypes.c_int
+    lib.ll_engine_load_speller.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+    lib.ll_engine_load_speller.restype = ctypes.c_int
     check_args = [
         ctypes.c_void_p,
         ctypes.c_char_p,
@@ -933,6 +935,21 @@ class Engine:
         if rc != 0:
             raise LanguageError(
                 f"failed to load language {lang_code!r}: {_last_error(self._lib)}", rc
+            )
+        return self
+
+    def load_speller(self, lang_code: str, data_dir: str | os.PathLike[str] | None = None) -> "Engine":
+        """Load only what :meth:`speller` needs, in much less memory, and return ``self``.
+
+        A later :meth:`load_language` with the same code adds the rules; the
+        :class:`Speller` and its words stay. Until then :meth:`check` fails.
+        """
+        engine = self._require_open()
+        code = _encode_cstr(lang_code, "lang_code")
+        rc = self._lib.ll_engine_load_speller(engine, code, self._data_path(lang_code, data_dir))
+        if rc != 0:
+            raise LanguageError(
+                f"failed to load the speller of {lang_code!r}: {_last_error(self._lib)}", rc
             )
         return self
 

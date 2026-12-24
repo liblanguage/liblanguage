@@ -154,19 +154,8 @@ static int load_disambiguator(ll_language *lang, ll_parse_ctx *ctx, const char *
 }
 
 static int load_variant(ll_language *lang, const ll_de_variant *variant, const char *dir, char *err, size_t errsz) {
-    memset(lang, 0, sizeof(*lang));
-    ll_arena_init(&lang->arena);
-    lang->ops = &german_ops;
     if (!dir || !*dir) dir = LL_DEFAULT_DATA_ROOT "/de";
-    lang->data_dir = strdup(dir);
-    lang->code = strdup(variant->code);
-    ll_german *g = (ll_german *)calloc(1, sizeof(*g));
-    lang->state = g;
-    if (!lang->data_dir || !lang->code || !g) {
-        ll_set_error(err, errsz, "out of memory");
-        return -1;
-    }
-    g->variant = variant;
+    if (ll_language_start(lang, &german_ops, variant->code, dir, err, errsz) != 0) return -1;
     ll_parse_ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = &lang->arena;
@@ -175,6 +164,15 @@ static int load_variant(ll_language *lang, const ll_de_variant *variant, const c
     ctx.errsz = errsz;
 
     path_set p = {.next = 0};
+    ll_german *g = ll_german_state(lang);
+    if (lang->words_loaded) goto rules;
+    g = (ll_german *)calloc(1, sizeof(*g));
+    if (!g) {
+        ll_set_error(err, errsz, "out of memory");
+        return -1;
+    }
+    lang->state = g;
+    g->variant = variant;
     if (ll_tagger_init(&lang->tagger, path_of(&p, dir, NULL, "german.dict"), path_of(&p, dir, NULL, "german.info"),
                        path_of(&p, dir, NULL, "added.txt"), path_of(&p, dir, NULL, "added_custom.txt"),
                        path_of(&p, dir, NULL, "removed.txt"), path_of(&p, dir, NULL, "removed_custom.txt"), err,
@@ -188,17 +186,21 @@ static int load_variant(ll_language *lang, const ll_de_variant *variant, const c
     ll_german_synth_init(lang);
     if (ll_german_compound_init(g, dir, err, errsz) != 0 || ll_german_tagger_init(lang, dir, err, errsz) != 0)
         return -1;
-    g->chunker = ll_german_chunker_new();
+    if (ll_german_spelling_init(lang, dir, err, errsz) != 0) return -1;
+    ll_german_verb_forms_free(g);
+    lang->words_loaded = 1;
+    if (lang->speller_only) return 0;
+
+rules:
+    if (!g->chunker) g->chunker = ll_german_chunker_new();
     if (!g->chunker) {
         ll_set_error(err, errsz, "failed to compile the German chunker");
         return -1;
     }
-    if (ll_german_spelling_init(lang, dir, err, errsz) != 0) return -1;
     if (load_rules(lang, &ctx, dir, variant->rules_dir) != 0 || load_disambiguator(lang, &ctx, dir) != 0) return -1;
     if (ll_filters_load_language(lang, dir, err, errsz) != 0) return -1;
     lang->srx = ll_srx_load(path_of(&p, dir, NULL, "segment.srx"), "de_two", err, errsz);
     if (!lang->srx) return -1;
-    ll_german_verb_forms_free(g);
     lang->loaded = 1;
     return 0;
 }

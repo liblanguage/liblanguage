@@ -724,8 +724,15 @@ struct ll_language {
     void *rule_index;
     struct ll_lang_diagnostic *diagnostics;
     size_t n_diagnostics, cap_diagnostics;
-    int loaded;
+    int words_loaded; /* what the speller needs: tagger, synthesizer, dictionary and word lists */
+    int speller_only; /* asks the loader to stop there */
+    int loaded;       /* also the rules */
 };
+
+/* What every loader does first, with an empty language. In one that already has
+ * its words it only changes the directory: the loader goes on with the rules. */
+int ll_language_start(ll_language *lang, const ll_language_ops *ops, const char *code, const char *data_dir,
+                      char *err, size_t errsz);
 
 typedef struct ll_lang_diagnostic {
     int severity;

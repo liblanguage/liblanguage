@@ -88,16 +88,8 @@ static const ll_language_ops romanian_ops = {
 };
 
 int ll_romanian_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz) {
-    memset(lang, 0, sizeof(*lang));
-    ll_arena_init(&lang->arena);
-    lang->ops = &romanian_ops;
     if (!data_dir || !*data_dir) data_dir = LL_DEFAULT_DATA_ROOT "/ro";
-    lang->data_dir = strdup(data_dir);
-    lang->code = strdup("ro");
-    if (!lang->data_dir || !lang->code) {
-        ll_set_error(err, errsz, "out of memory");
-        return -1;
-    }
+    if (ll_language_start(lang, &romanian_ops, "ro", data_dir, err, errsz) != 0) return -1;
     ll_parse_ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = &lang->arena;
@@ -123,6 +115,7 @@ int ll_romanian_load_language(ll_language *lang, const char *data_dir, char *err
     char *p_spell_info = path_join(data_dir, "hunspell/ro_RO.info");
     char *p_spell_global = path_join(data_dir, "spelling_global.txt");
     int rc = -1;
+    if (lang->words_loaded) goto rules;
     if (ll_tagger_init(&lang->tagger, p_dict, p_info, p_added, p_added_c, p_removed, p_removed_c,
                        err, errsz) != 0)
         goto cleanup;
@@ -134,19 +127,6 @@ int ll_romanian_load_language(ll_language *lang, const char *data_dir, char *err
         char *pd = path_join(data_dir, "do-not-synthesize.txt");
         ll_synth_load_manual(&lang->synth, pa, pr, pd);
         free(pa); free(pr); free(pd);
-    }
-    if (ll_pack_exists(p_grammar_pack)) {
-        if (ll_pack_load_grammar(p_grammar_pack, &lang->grammar, &ctx) != 0) goto cleanup;
-    } else if (ll_grammar_load(&lang->grammar, &ctx, p_grammar, NULL) != 0) {
-        goto cleanup;
-    }
-    if (ll_pack_exists(p_disambig_pack)) {
-        if (ll_disambiguator_load_pack(&lang->disambig, &ctx, p_disambig_pack, NULL,
-                                       NULL, 0, 0) != 0)
-            goto cleanup;
-    } else if (ll_disambiguator_load(&lang->disambig, &ctx, p_disambig, NULL, NULL, NULL,
-                                     NULL, 0, 0) != 0) {
-        goto cleanup;
     }
     lang->speller = ll_speller_new(p_spell_dict, p_spell_info, err, errsz);
     if (!lang->speller) goto cleanup;
@@ -162,6 +142,26 @@ int ll_romanian_load_language(ll_language *lang, const char *data_dir, char *err
         if (ll_spelling_add_plain_file(lang, p_spell_global, err, errsz) != 0) goto cleanup;
         p = path_join(data_dir, "hunspell/ignore.txt");
         if (p) { if (ll_spelling_add_ignore_file(lang, p, err, errsz) != 0) { free(p); goto cleanup; } free(p); }
+    }
+    lang->words_loaded = 1;
+    if (lang->speller_only) {
+        rc = 0;
+        goto cleanup;
+    }
+
+rules:
+    if (ll_pack_exists(p_grammar_pack)) {
+        if (ll_pack_load_grammar(p_grammar_pack, &lang->grammar, &ctx) != 0) goto cleanup;
+    } else if (ll_grammar_load(&lang->grammar, &ctx, p_grammar, NULL) != 0) {
+        goto cleanup;
+    }
+    if (ll_pack_exists(p_disambig_pack)) {
+        if (ll_disambiguator_load_pack(&lang->disambig, &ctx, p_disambig_pack, NULL,
+                                       NULL, 0, 0) != 0)
+            goto cleanup;
+    } else if (ll_disambiguator_load(&lang->disambig, &ctx, p_disambig, NULL, NULL, NULL,
+                                     NULL, 0, 0) != 0) {
+        goto cleanup;
     }
     lang->srx = ll_srx_load(p_segment, "ro_two", err, errsz);
     if (!lang->srx) goto cleanup;

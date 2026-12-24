@@ -74,16 +74,8 @@ static const ll_language_ops galician_ops = {
 };
 
 int ll_galician_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz) {
-    memset(lang, 0, sizeof(*lang));
-    ll_arena_init(&lang->arena);
-    lang->ops = &galician_ops;
     if (!data_dir || !*data_dir) data_dir = LL_DEFAULT_DATA_ROOT "/gl";
-    lang->data_dir = strdup(data_dir);
-    lang->code = strdup("gl");
-    if (!lang->data_dir || !lang->code) {
-        ll_set_error(err, errsz, "out of memory");
-        return -1;
-    }
+    if (ll_language_start(lang, &galician_ops, "gl", data_dir, err, errsz) != 0) return -1;
     ll_parse_ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = &lang->arena;
@@ -107,6 +99,7 @@ int ll_galician_load_language(ll_language *lang, const char *data_dir, char *err
     char *p_multi = path_join(data_dir, "multiwords.txt");
     char *p_segment = path_join(data_dir, "segment.srx");
     int rc = -1;
+    if (lang->words_loaded) goto rules;
     if (ll_tagger_init(&lang->tagger, p_dict, p_info, p_added, p_added_c, p_removed, p_removed_c,
                        err, errsz) != 0)
         goto cleanup;
@@ -119,21 +112,6 @@ int ll_galician_load_language(ll_language *lang, const char *data_dir, char *err
         ll_synth_load_manual(&lang->synth, pa, pr, pd);
         free(pa); free(pr); free(pd);
     }
-    if (ll_pack_exists(p_grammar_pack)) {
-        if (ll_pack_load_grammar(p_grammar_pack, &lang->grammar, &ctx) != 0) goto cleanup;
-    } else if (ll_grammar_load(&lang->grammar, &ctx, p_grammar, NULL) != 0) {
-        goto cleanup;
-    }
-    if (ll_pack_exists(p_disambig_pack)) {
-        if (ll_disambiguator_load_pack(&lang->disambig, &ctx, p_disambig_pack, p_multi,
-                                       NULL, 0, 0) != 0)
-            goto cleanup;
-    } else if (ll_disambiguator_load(&lang->disambig, &ctx, p_disambig, NULL, NULL, p_multi,
-                                     NULL, 0, 0) != 0) {
-        goto cleanup;
-    }
-    lang->srx = ll_srx_load(p_segment, "gl_two", err, errsz);
-    if (!lang->srx) goto cleanup;
     {
         char *aff = path_join(data_dir, "hunspell/gl_ES.aff");
         char *dic = path_join(data_dir, "hunspell/gl_ES.dic");
@@ -158,6 +136,28 @@ int ll_galician_load_language(ll_language *lang, const char *data_dir, char *err
         if (prc) ll_spelling_add_prohibit_file(lang, prc, NULL, 0);
         free(aff); free(dic); free(ign); free(spl); free(global); free(pro); free(prc);
     }
+    lang->words_loaded = 1;
+    if (lang->speller_only) {
+        rc = 0;
+        goto cleanup;
+    }
+
+rules:
+    if (ll_pack_exists(p_grammar_pack)) {
+        if (ll_pack_load_grammar(p_grammar_pack, &lang->grammar, &ctx) != 0) goto cleanup;
+    } else if (ll_grammar_load(&lang->grammar, &ctx, p_grammar, NULL) != 0) {
+        goto cleanup;
+    }
+    if (ll_pack_exists(p_disambig_pack)) {
+        if (ll_disambiguator_load_pack(&lang->disambig, &ctx, p_disambig_pack, p_multi,
+                                       NULL, 0, 0) != 0)
+            goto cleanup;
+    } else if (ll_disambiguator_load(&lang->disambig, &ctx, p_disambig, NULL, NULL, p_multi,
+                                     NULL, 0, 0) != 0) {
+        goto cleanup;
+    }
+    lang->srx = ll_srx_load(p_segment, "gl_two", err, errsz);
+    if (!lang->srx) goto cleanup;
     lang->loaded = 1;
     rc = 0;
 cleanup:

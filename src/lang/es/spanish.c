@@ -176,16 +176,8 @@ static const ll_language_ops spanish_ops = {
 };
 
 int ll_spanish_load_language(ll_language *lang, const char *data_dir, char *err, size_t errsz) {
-    memset(lang, 0, sizeof(*lang));
-    lang->ops = &spanish_ops;
-    ll_arena_init(&lang->arena);
     if (!data_dir || !*data_dir) data_dir = LL_DEFAULT_DATA_DIR;
-    lang->data_dir = strdup(data_dir);
-    lang->code = strdup("es");
-    if (!lang->data_dir || !lang->code) {
-        ll_set_error(err, errsz, "out of memory");
-        return -1;
-    }
+    if (ll_language_start(lang, &spanish_ops, "es", data_dir, err, errsz) != 0) return -1;
     ll_parse_ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = &lang->arena;
@@ -219,6 +211,7 @@ int ll_spanish_load_language(ll_language *lang, const char *data_dir, char *err,
     char *p_en_removed = path_join(data_dir, "english_removed.txt");
     char *p_en_removed_c = path_join(data_dir, "english_removed_custom.txt");
     int rc = -1;
+    if (lang->words_loaded) goto rules;
     if (ll_tagger_init(&lang->tagger, p_dict, p_info, p_added, p_added_c, p_removed, p_removed_c,
                        err, errsz) != 0)
         goto cleanup;
@@ -232,6 +225,16 @@ int ll_spanish_load_language(ll_language *lang, const char *data_dir, char *err,
         ll_synth_load_manual(&lang->synth, pa, pr, pd);
         free(pa); free(pr); free(pd);
     }
+    lang->speller = ll_speller_new(p_dict, p_info, err, errsz);
+    if (!lang->speller) goto cleanup;
+    if (ll_spanish_spelling_init(lang, data_dir, err, errsz) != 0) goto cleanup;
+    lang->words_loaded = 1;
+    if (lang->speller_only) {
+        rc = 0;
+        goto cleanup;
+    }
+
+rules:
     if (ll_pack_exists(p_grammar_pack)) {
         if (ll_pack_load_grammar(p_grammar_pack, &lang->grammar, &ctx) != 0) goto cleanup;
     } else if (ll_grammar_load(&lang->grammar, &ctx, p_grammar, p_entities) != 0) {
@@ -252,9 +255,6 @@ int ll_spanish_load_language(ll_language *lang, const char *data_dir, char *err,
         goto cleanup;
     lang->disambig.has_english = 1;
     if (ll_filters_load_language(lang, data_dir, err, errsz) != 0) goto cleanup;
-    lang->speller = ll_speller_new(p_dict, p_info, err, errsz);
-    if (!lang->speller) goto cleanup;
-    if (ll_spanish_spelling_init(lang, data_dir, err, errsz) != 0) goto cleanup;
     {
         const char *mt_paths[3] = { p_multi, p_spell_global, p_hyphenated };
         lang->multitoken = ll_multitoken_new(mt_paths, 3, lang, err, errsz);

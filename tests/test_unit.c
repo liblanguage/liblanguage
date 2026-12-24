@@ -4746,6 +4746,82 @@ static int is_wrong(const ll_speller *sp, const char *word) {
     return ll_speller_check(sp, word, &miss) == LL_OK && miss == 1;
 }
 
+static void test_load_speller_only(void) {
+    char tmp[] = "/tmp/ll-speller-test-XXXXXX";
+    char *dir = mkdtemp(tmp);
+    CHECK(dir != NULL, "mkdtemp speller only");
+    if (!dir) return;
+    char grammar[64];
+    snprintf(grammar, sizeof(grammar), "%s/grammar.xml", dir);
+    CHECK(write_text_file(grammar, "<rules") == 0, "write damaged rules");
+    static const char *const text = "Los niños juega.";
+    ll_engine *e = NULL;
+    ll_speller *sp = NULL, *other = NULL, *again = NULL;
+    ll_result *res = NULL;
+    ll_language_info info = LL_LANGUAGE_INFO_INIT;
+    size_t n = 0;
+    CHECK(ll_engine_new(&e) == LL_OK && ll_engine_load_speller(e, "es_AR", NULL) == LL_OK &&
+          ll_engine_get_speller(e, "es-AR", &sp) == LL_OK, "load only the speller");
+    CHECK(sp && is_wrong(sp, "cassa") && !is_wrong(sp, "casa"), "it checks words");
+    CHECK(ll_check(e, "es-AR", text, NULL, &res) == LL_ERROR_LANGUAGE_NOT_LOADED && res == NULL &&
+          strstr(ll_last_error(), "only the speller") != NULL, "it does not check text");
+    CHECK(ll_engine_rule_count(e, "es-AR", &n) == LL_ERROR_LANGUAGE_NOT_LOADED, "it has no rules");
+    CHECK(ll_engine_diagnostic_count(e, "es-AR", &n) == LL_OK, "its diagnostics can be read");
+    CHECK(ll_engine_language_info(e, 0, &info) == LL_OK && strcmp(info.code, "es-AR") == 0 &&
+          (info.features & LL_FEATURE_SPELLING) && !(info.features & LL_FEATURE_GRAMMAR),
+          "its features say that it only has spelling");
+    CHECK(sp && ll_speller_add_word(sp, "zzmine") == LL_OK &&
+          ll_speller_add_ignore_word(sp, "zzignored") == LL_OK &&
+          ll_speller_add_prohibit_word(sp, "casa") == LL_OK, "change the words");
+
+    CHECK(ll_engine_load_language(e, "es-AR", dir) == LL_ERROR_LOAD_FAILED, "the rules are damaged");
+    CHECK(sp && !is_wrong(sp, "zzmine") && is_wrong(sp, "cassa") &&
+          ll_check(e, "es-AR", text, NULL, &res) == LL_ERROR_LANGUAGE_NOT_LOADED,
+          "the speller works after a failed load");
+
+    CHECK(ll_engine_load_language(e, "es-AR", NULL) == LL_OK && ll_engine_language_count(e, &n) == LL_OK &&
+          n == 1, "add the rules to the same language");
+    /* Another language moves the first one in memory. */
+    CHECK(ll_engine_load_speller(e, "it", NULL) == LL_OK && ll_engine_get_speller(e, "it", &other) == LL_OK &&
+          is_wrong(other, "zzmine"), "load another speller");
+    CHECK(ll_engine_get_speller(e, "es-AR", &again) == LL_OK && again == sp, "it is the same speller");
+    CHECK(sp && !is_wrong(sp, "zzmine") && !is_wrong(sp, "zzignored") && is_wrong(sp, "casa"),
+          "the changes to the words stay");
+    CHECK(ll_check(e, "es-AR", text, NULL, &res) == LL_OK && ll_result_count(res) == 1, "now it checks text");
+    ll_result_free(res);
+    CHECK(ll_engine_load_speller(e, "es_ar", dir) == LL_OK && ll_engine_language_count(e, &n) == LL_OK && n == 2,
+          "the speller of a loaded language is there");
+    CHECK(ll_engine_load_speller(e, "zz", NULL) == LL_ERROR_UNSUPPORTED_LANGUAGE &&
+          ll_engine_load_speller(e, NULL, NULL) == LL_ERROR_INVALID_ARGUMENT, "errors of the speller");
+    CHECK(ll_engine_unload_language(e, "it") == LL_OK, "unload a speller");
+    ll_engine_free(e);
+    remove_flat_dir(dir);
+    rmdir(dir);
+}
+
+/* The rest of a load does not change what the words say, in any language. */
+static void test_load_speller_all(void) {
+    static const char *const codes[] = {"es", "gl", "it", "da", "sk", "ro", "en-GB", "fr",
+                                        "ast", "br", "pt-BR", "de-CH", "ca"};
+    static const char *const words[] = {"casa", "Haus", "house", "maison", "xqzw", "problema", "Strasse", "colour"};
+    for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+        ll_engine *e = NULL;
+        ll_speller *sp = NULL;
+        ll_result *res = NULL;
+        int before[8];
+        CHECK(ll_engine_new(&e) == LL_OK && ll_engine_load_speller(e, codes[i], NULL) == LL_OK, codes[i]);
+        int rc = ll_engine_get_speller(e, codes[i], &sp);
+        CHECK(rc == (ll_language_has_speller(codes[i]) ? LL_OK : LL_ERROR_NOT_SUPPORTED), codes[i]);
+        for (int w = 0; sp && w < 8; w++) before[w] = is_wrong(sp, words[w]);
+        CHECK(!sp || before[4], "a word of no language");
+        CHECK(ll_engine_load_language(e, codes[i], NULL) == LL_OK, codes[i]);
+        for (int w = 0; sp && w < 8; w++) CHECK(is_wrong(sp, words[w]) == before[w], codes[i]);
+        CHECK(ll_check(e, codes[i], "Xqzw.", NULL, &res) == LL_OK && (!sp || ll_result_count(res) > 0), codes[i]);
+        ll_result_free(res);
+        ll_engine_free(e);
+    }
+}
+
 static void test_user_dictionary_file(void) {
     char tmp[] = "/tmp/ll-user-test-XXXXXX";
     char *dir = mkdtemp(tmp);
@@ -5413,6 +5489,8 @@ int main(void) {
     test_english_variants();
     test_public_api();
     test_user_dictionary_file();
+    test_load_speller_only();
+    test_load_speller_all();
     test_dictionary_encoding();
     test_available_languages();
     test_region_variants();

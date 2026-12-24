@@ -532,16 +532,8 @@ static int english_load_variant(ll_language *lang, const char *code, const char 
             break;
         }
     }
-    memset(lang, 0, sizeof(*lang));
-    ll_arena_init(&lang->arena);
-    lang->ops = &english_ops;
     if (!data_dir || !*data_dir) data_dir = LL_DEFAULT_DATA_ROOT "/en";
-    lang->data_dir = strdup(data_dir);
-    lang->code = strdup(code ? code : cfg->code);
-    if (!lang->data_dir || !lang->code) {
-        ll_set_error(err, errsz, "out of memory");
-        return -1;
-    }
+    if (ll_language_start(lang, &english_ops, cfg->code, data_dir, err, errsz) != 0) return -1;
     ll_parse_ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.arena = &lang->arena;
@@ -569,11 +561,10 @@ static int english_load_variant(ll_language *lang, const char *code, const char 
     char *p_spell_dict = path_join(data_dir, cfg->dict_rel);
     char *p_spell_info = path_join(data_dir, cfg->info_rel);
     int rc = -1;
+    if (lang->words_loaded) goto rules;
     if (ll_tagger_init(&lang->tagger, p_dict, p_info, p_added, p_added_c, p_removed, p_removed_c,
                        err, errsz) != 0)
         goto cleanup;
-    lang->chunker = ll_english_chunker_load(data_dir, err, errsz);
-    if (!lang->chunker) goto cleanup;
     if (ll_synth_dict_load(p_synth, p_synth_info, p_tags, &lang->synth, err, errsz) != 0) goto cleanup;
     {
         char *pa = path_join(data_dir, "added.txt");
@@ -583,6 +574,20 @@ static int english_load_variant(ll_language *lang, const char *code, const char 
         free(pa); free(pr); free(pd);
     }
     if (ll_english_synth_init(&lang->synth, data_dir, err, errsz) != 0) goto cleanup;
+    lang->speller = ll_speller_new(p_spell_dict, p_spell_info, err, errsz);
+    if (!lang->speller) goto cleanup;
+    if (ll_english_spelling_init_variant(lang, data_dir, cfg->rule_id, cfg->spelling_file,
+                                         cfg->map_gb_to_us, err, errsz) != 0)
+        goto cleanup;
+    lang->words_loaded = 1;
+    if (lang->speller_only) {
+        rc = 0;
+        goto cleanup;
+    }
+
+rules:
+    lang->chunker = ll_english_chunker_load(data_dir, err, errsz);
+    if (!lang->chunker) goto cleanup;
     if (ll_pack_exists(p_grammar_pack)) {
         if (ll_pack_load_grammar(p_grammar_pack, &lang->grammar, &ctx) != 0) goto cleanup;
     } else if (ll_grammar_load(&lang->grammar, &ctx, p_grammar, NULL) != 0) {
@@ -608,11 +613,6 @@ static int english_load_variant(ll_language *lang, const char *code, const char 
     lang->disambig.multiword_ignore_spelling = 1;
     lang->disambig.global_ignore_spelling_only = 1;
     if (ll_filters_load_language(lang, data_dir, err, errsz) != 0) goto cleanup;
-    lang->speller = ll_speller_new(p_spell_dict, p_spell_info, err, errsz);
-    if (!lang->speller) goto cleanup;
-    if (ll_english_spelling_init_variant(lang, data_dir, cfg->rule_id, cfg->spelling_file,
-                                         cfg->map_gb_to_us, err, errsz) != 0)
-        goto cleanup;
     {
         const char *mt_paths[2] = { p_multi, p_spell_global };
         lang->multitoken = ll_multitoken_new(mt_paths, 2, lang, err, errsz);

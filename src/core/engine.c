@@ -45,6 +45,10 @@ static void set_last_error(const char *fmt, ...) {
     va_end(ap);
 }
 
+static void set_not_loaded(const ll_language *lang, const char *code) {
+    set_last_error(lang ? "only the speller of %s is loaded" : "language not loaded: %s", code);
+}
+
 static int validate_struct(const void *p, size_t struct_size, uint32_t abi, size_t need,
                            const char *what) {
     if (!p) {
@@ -62,12 +66,10 @@ static int validate_struct(const void *p, size_t struct_size, uint32_t abi, size
     return LL_OK;
 }
 
-static void language_free(ll_language *lang) {
-    if (!lang) return;
+/* What a language has besides its words. */
+static void language_free_rules(ll_language *lang) {
     ll_rule_index_free(lang);
     if (lang->ops && lang->ops->free_chunker) lang->ops->free_chunker(lang);
-    ll_tagger_free(&lang->tagger);
-    ll_synth_dict_free(&lang->synth);
     ll_grammar_free(&lang->grammar);
     for (size_t i = 0; i < lang->n_native_rules; i++) {
         if (lang->native_rules[i].free_data && lang->native_rules[i].data)
@@ -78,6 +80,18 @@ static void language_free(ll_language *lang) {
     lang->n_native_rules = 0;
     ll_disambiguator_free(&lang->disambig);
     ll_filters_free_language(lang);
+    ll_multitoken_free(lang->multitoken);
+    lang->multitoken = NULL;
+    ll_srx_free(lang->srx);
+    lang->srx = NULL;
+    lang->loaded = 0;
+}
+
+static void language_free(ll_language *lang) {
+    if (!lang) return;
+    language_free_rules(lang);
+    ll_tagger_free(&lang->tagger);
+    ll_synth_dict_free(&lang->synth);
     if (lang->ops && lang->ops->free_state) lang->ops->free_state(lang);
     lang->state = NULL;
     ll_spelling_free(lang);
@@ -87,8 +101,6 @@ static void language_free(ll_language *lang) {
     lang->regional = NULL;
     ll_speller_free(lang->speller);
     ll_speller_free(lang->personal);
-    ll_multitoken_free(lang->multitoken);
-    ll_srx_free(lang->srx);
     ll_regex_pool_free(&lang->regex_pool);
     free(lang->diagnostics);
     lang->diagnostics = NULL;
@@ -99,6 +111,24 @@ static void language_free(ll_language *lang) {
     free(lang->locale);
     free(lang->user_dictionary_path);
     memset(lang, 0, sizeof(*lang));
+}
+
+int ll_language_start(ll_language *lang, const ll_language_ops *ops, const char *code, const char *data_dir,
+                      char *err, size_t errsz) {
+    char *dir = strdup(data_dir);
+    if (!lang->words_loaded) {
+        ll_arena_init(&lang->arena);
+        lang->ops = ops;
+        lang->code = strdup(code);
+    }
+    if (!dir || !lang->code) {
+        free(dir);
+        ll_set_error(err, errsz, "out of memory");
+        return -1;
+    }
+    free(lang->data_dir);
+    lang->data_dir = dir;
+    return 0;
 }
 
 /* The spellers point to their language, which moves when others are loaded. */
@@ -527,7 +557,7 @@ int ll_language_has_speller(const char *lang_code) {
 
 static int load_language_from(ll_engine *engine, const ll_language_loader *loader,
                               const char *requested_code, const char *data_dir,
-                              const ll_system_dict_entry *regional);
+                              const ll_system_dict_entry *regional, int speller_only);
 static int load_system_dictionary_language(ll_engine *engine, const ll_system_dict_entry *entry,
                                            const char *requested_code, char *err, size_t errsz);
 static int ensure_engine_dictionaries(const ll_engine *engine);
@@ -627,7 +657,13 @@ static int find_language_source(const ll_engine *engine, const char *norm, const
     return LL_ERROR_NOT_FOUND;
 }
 
-int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char *data_dir) {
+static ll_language *find_exact(const ll_engine *engine, const char *norm) {
+    for (size_t i = 0; i < engine->n_langs; i++)
+        if (strcmp(engine->langs[i].code, norm) == 0) return &engine->langs[i];
+    return NULL;
+}
+
+static int load_language(ll_engine *engine, const char *lang_code, const char *data_dir, int speller_only) {
     clear_last_error();
     if (!engine || !lang_code) {
         set_last_error("invalid argument");
@@ -638,10 +674,18 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
         set_last_error("out of memory");
         return LL_ERROR_OUT_OF_MEMORY;
     }
+    const ll_language *have = find_exact(engine, norm);
+    if (have && speller_only) {
+        free(norm);
+        return LL_OK;
+    }
     ll_language_source source;
     int rc = find_language_source(engine, norm, data_dir, &source);
     if (rc == LL_OK && source.loader) {
-        rc = load_language_from(engine, source.loader, norm, source.path, source.dict);
+        rc = load_language_from(engine, source.loader, norm, source.path, source.dict, speller_only);
+    } else if (rc == LL_OK && have && !have->loaded) {
+        set_last_error("the data of %s is not there any more", norm);
+        rc = LL_ERROR_NOT_FOUND;
     } else if (rc == LL_OK) {
         char err[512] = {0};
         if (load_system_dictionary_language(engine, source.dict, norm, err, sizeof(err)) != 0) {
@@ -653,6 +697,14 @@ int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char
     free(source.path);
     free(norm);
     return rc;
+}
+
+int ll_engine_load_language(ll_engine *engine, const char *lang_code, const char *data_dir) {
+    return load_language(engine, lang_code, data_dir, 0);
+}
+
+int ll_engine_load_speller(ll_engine *engine, const char *lang_code, const char *data_dir) {
+    return load_language(engine, lang_code, data_dir, 1);
 }
 
 /* Append an optional public extension rules file from data_dir.
@@ -710,9 +762,72 @@ static const char *display_name(const ll_language_loader *loader, const char *co
     return base ? base->name : loader->name;
 }
 
+/* The requested locale (es-AR) rather than the base loader code (es), with the
+ * display metadata of a locale alias; and the system dictionary of the region. */
+static int language_name(ll_language *lang, const ll_language_loader *loader, const char *requested_code,
+                         const ll_system_dict_entry *regional) {
+    lang->variant = loader->code;
+    char *code = strdup(requested_code), *name = NULL, *locale = NULL;
+    int alias = strcmp(requested_code, loader->code) != 0;
+    if (alias) {
+        if (loader->name) name = strdup(display_name(loader, requested_code));
+        locale = strdup(requested_code);
+    }
+    if (!code || (alias && ((loader->name && !name) || !locale))) {
+        free(code);
+        free(name);
+        free(locale);
+        return -1;
+    }
+    free(lang->code);
+    lang->code = code;
+    if (alias) {
+        free(lang->name);
+        free(lang->locale);
+        lang->name = name;
+        lang->locale = locale;
+    }
+    if (regional && ll_hunspell_available()) {
+        char herr[256] = {0};
+        lang->regional = ll_hunspell_open(regional->aff_path, regional->dic_path, herr, sizeof(herr));
+        if (lang->regional) {
+            ll_hunspell_set_regional(lang->hunspell, lang->regional);
+        } else {
+            language_add_diagnostic(lang, LL_DIAGNOSTIC_WARNING, "spelling_dictionary_unavailable",
+                                    herr[0] ? herr : "cannot open system spelling dictionary", NULL);
+        }
+    }
+    return 0;
+}
+
+static int load_rules_of(ll_language *lang, const ll_language_loader *loader, const char *data_dir, char *err,
+                         size_t errsz) {
+    if (load_optional_grammar_file(lang, data_dir, "grammar-extension.xml", 1, err, errsz) != 0 ||
+        load_optional_grammar_file(lang, data_dir, "grammar-fixes.xml", 1, err, errsz) != 0 ||
+        load_optional_grammar_file(lang, data_dir, "grammar_custom.xml", 0, err, errsz) != 0)
+        return -1;
+    const char *rules_code = loader->code;
+    if (ll_generic_native_rules_init(lang, rules_code, err, errsz) != 0 ||
+        ll_generic_native_rules_init_extra(lang, rules_code, lang->data_dir, err, errsz) != 0 ||
+        ll_replace_native_rules_init(lang, rules_code, lang->data_dir, err, errsz) != 0 ||
+        ll_compound_native_rules_init(lang, rules_code, lang->data_dir, err, errsz) != 0 ||
+        ll_misc_native_rules_init(lang, rules_code, lang->data_dir, err, errsz) != 0 ||
+        ll_repeated_native_rules_init(lang, rules_code, lang->data_dir, err, errsz) != 0 ||
+        ll_style_native_rules_init(lang, rules_code, lang->data_dir, err, errsz) != 0 ||
+        ll_units_native_rules_init(lang, rules_code, lang->data_dir, err, errsz) != 0 ||
+        ll_breton_native_rules_init(lang, rules_code, lang->data_dir, err, errsz) != 0 ||
+        ll_spanish_native_rules_init(lang, rules_code, err, errsz) != 0 ||
+        ll_german_native_rules_init(lang, lang->data_dir, err, errsz) != 0 ||
+        ll_catalan_native_rules_init(lang, lang->data_dir, err, errsz) != 0)
+        return -1;
+    return 0;
+}
+
+/* Adds the rules to a language that has only its words, in its place, so that
+ * its speller and the words of the user stay. */
 static int load_language_from(ll_engine *engine, const ll_language_loader *loader,
                               const char *requested_code, const char *data_dir,
-                              const ll_system_dict_entry *regional) {
+                              const ll_system_dict_entry *regional, int speller_only) {
     char err[512] = {0};
     ll_bundle *bundle = NULL;
     /* A damaged language.llpack is an error unless there is loose data. */
@@ -728,111 +843,52 @@ static int load_language_from(ll_engine *engine, const ll_language_loader *loade
         return LL_ERROR_LOAD_FAILED;
     }
     free(in_dir);
+    ll_language made;
+    memset(&made, 0, sizeof(made));
+    ll_language *words = find_exact(engine, requested_code);
+    if (words && words->loaded) words = NULL;
+    ll_language *lang = words ? words : &made;
+    size_t n_diagnostics = lang->n_diagnostics;
+    lang->speller_only = speller_only;
+    int rc = LL_OK;
     if (bundle) ll_vfs_push(bundle, data_dir);
-    ll_language lang;
-    memset(&lang, 0, sizeof(lang));
-    int lrc = loader->load(&lang, data_dir, err, sizeof(err));
-    if (lrc != 0) {
-        if (bundle) ll_vfs_pop();
-        ll_bundle_free(bundle);
-        set_last_error("failed to load language %s: %s", requested_code,
-                       err[0] ? err : "unknown error");
-        language_free(&lang);
-        return LL_ERROR_LOAD_FAILED;
+    if (loader->load(lang, data_dir, err, sizeof(err)) != 0) {
+        rc = LL_ERROR_LOAD_FAILED;
+    } else if (!words && language_name(lang, loader, requested_code, regional) != 0) {
+        ll_set_error(err, sizeof(err), "out of memory");
+        rc = LL_ERROR_OUT_OF_MEMORY;
+    } else if (!speller_only) {
+        err[0] = '\0';
+        if (load_rules_of(lang, loader, data_dir, err, sizeof(err)) != 0) rc = LL_ERROR_LOAD_FAILED;
     }
-    lang.variant = loader->code;
-    /* Store the requested locale (es-AR) rather than the base loader code
-     * (es) and keep display metadata for locale aliases. */
-    char *new_code = NULL, *new_name = NULL, *new_locale = NULL;
-    int alias_oom = 0;
-    if (!lang.code || strcmp(lang.code, requested_code) != 0) {
-        new_code = strdup(requested_code);
-        if (!new_code) alias_oom = 1;
-    }
-    if (!alias_oom && strcmp(requested_code, loader->code) != 0) {
-        if (loader->name) new_name = strdup(display_name(loader, requested_code));
-        new_locale = strdup(requested_code);
-        if ((loader->name && !new_name) || !new_locale) alias_oom = 1;
-    }
-    if (alias_oom) {
-        free(new_code);
-        free(new_name);
-        free(new_locale);
-        if (bundle) ll_vfs_pop();
-        ll_bundle_free(bundle);
-        set_last_error("out of memory");
-        language_free(&lang);
-        return LL_ERROR_OUT_OF_MEMORY;
-    }
-    if (new_code) {
-        free(lang.code);
-        lang.code = new_code;
-    }
-    if (new_name || new_locale) {
-        free(lang.name);
-        free(lang.locale);
-        lang.name = new_name;
-        lang.locale = new_locale;
-    }
-    if (regional && ll_hunspell_available()) {
-        char herr[256] = {0};
-        lang.regional = ll_hunspell_open(regional->aff_path, regional->dic_path, herr, sizeof(herr));
-        if (lang.regional) {
-            ll_hunspell_set_regional(lang.hunspell, lang.regional);
-        } else {
-            language_add_diagnostic(&lang, LL_DIAGNOSTIC_WARNING, "spelling_dictionary_unavailable",
-                                    herr[0] ? herr : "cannot open system spelling dictionary", NULL);
-        }
-    }
-    err[0] = '\0';
-    if (load_optional_grammar_file(&lang, data_dir, "grammar-extension.xml", 1, err, sizeof(err)) != 0 ||
-        load_optional_grammar_file(&lang, data_dir, "grammar-fixes.xml", 1, err, sizeof(err)) != 0 ||
-        load_optional_grammar_file(&lang, data_dir, "grammar_custom.xml", 0, err, sizeof(err)) != 0) {
-        if (bundle) ll_vfs_pop();
-        ll_bundle_free(bundle);
-        set_last_error("failed to load language %s: %s", requested_code,
-                       err[0] ? err : "extension rules load failed");
-        language_free(&lang);
-        return LL_ERROR_LOAD_FAILED;
-    }
-    const char *rules_code = loader->code;
-    int init_failed = 0;
-    if (ll_generic_native_rules_init(&lang, rules_code, err, sizeof(err)) != 0 ||
-        ll_generic_native_rules_init_extra(&lang, rules_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_replace_native_rules_init(&lang, rules_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_compound_native_rules_init(&lang, rules_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_misc_native_rules_init(&lang, rules_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_repeated_native_rules_init(&lang, rules_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_style_native_rules_init(&lang, rules_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_units_native_rules_init(&lang, rules_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_breton_native_rules_init(&lang, rules_code, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_spanish_native_rules_init(&lang, rules_code, err, sizeof(err)) != 0 ||
-        ll_german_native_rules_init(&lang, lang.data_dir, err, sizeof(err)) != 0 ||
-        ll_catalan_native_rules_init(&lang, lang.data_dir, err, sizeof(err)) != 0)
-        init_failed = 1;
     if (bundle) ll_vfs_pop();
     ll_bundle_free(bundle);
-    if (init_failed) {
-        set_last_error("failed to initialize native rules for %s: %s", requested_code,
-                       err[0] ? err : "unknown error");
-        language_free(&lang);
-        return LL_ERROR_LOAD_FAILED;
+    if (rc == LL_OK && !speller_only && ll_rule_index_build(lang) != 0) {
+        ll_set_error(err, sizeof(err), "out of memory");
+        rc = LL_ERROR_OUT_OF_MEMORY;
     }
-    if (ll_rule_index_build(&lang) != 0) {
-        set_last_error("out of memory building rule index for %s", requested_code);
-        language_free(&lang);
-        return LL_ERROR_OUT_OF_MEMORY;
+    if (rc == LL_OK && !speller_only) language_collect_diagnostics(lang);
+    ll_language *langs = engine->langs;
+    if (rc == LL_OK && !words) {
+        langs = (ll_language *)realloc(engine->langs, (engine->n_langs + 1) * sizeof(ll_language));
+        if (langs) {
+            engine->langs = langs;
+        } else {
+            ll_set_error(err, sizeof(err), "out of memory");
+            rc = LL_ERROR_OUT_OF_MEMORY;
+        }
     }
-    language_collect_diagnostics(&lang);
-    attach_spellers(&lang);
-    ll_language *nl = (ll_language *)realloc(engine->langs, (engine->n_langs + 1) * sizeof(ll_language));
-    if (!nl) {
-        set_last_error("out of memory");
-        language_free(&lang);
-        return LL_ERROR_OUT_OF_MEMORY;
+    if (rc != LL_OK) {
+        if (words) {
+            language_free_rules(words);
+            words->n_diagnostics = n_diagnostics;
+        } else {
+            language_free(&made);
+        }
+        set_last_error("failed to load language %s: %s", requested_code, err[0] ? err : "unknown error");
+        return rc;
     }
-    engine->langs = nl;
-    engine->langs[engine->n_langs++] = lang;
+    if (!words) engine->langs[engine->n_langs++] = made;
     for (size_t i = 0; i < engine->n_langs; i++) {
         if (engine->langs[i].spelling) engine->langs[i].spelling->lang = &engine->langs[i];
         attach_spellers(&engine->langs[i]);
@@ -966,7 +1022,7 @@ int ll_engine_load_rules_file(ll_engine *engine, const char *lang_code, const ch
     }
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     size_t old_rules = lang->grammar.n_rules;
@@ -1033,8 +1089,8 @@ int ll_engine_diagnostic_count(const ll_engine *engine, const char *lang_code, s
         return LL_ERROR_INVALID_ARGUMENT;
     }
     ll_language *lang = find_lang(engine, lang_code);
-    if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+    if (!lang) {
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     *count = lang->n_diagnostics;
@@ -1052,8 +1108,8 @@ int ll_engine_diagnostic_get(const ll_engine *engine, const char *lang_code, siz
                             sizeof(*out), "ll_diagnostic");
     if (v != LL_OK) return v;
     ll_language *lang = find_lang(engine, lang_code);
-    if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+    if (!lang) {
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     if (index >= lang->n_diagnostics) {
@@ -1380,7 +1436,7 @@ int ll_engine_rule_count(const ll_engine *engine, const char *lang_code, size_t 
     }
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     *count = lang_rule_count(lang);
@@ -1399,7 +1455,7 @@ int ll_engine_rule_info(const ll_engine *engine, const char *lang_code, size_t i
     if (v != LL_OK) return v;
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     size_t nr = lang_rule_count(lang);
@@ -1429,7 +1485,7 @@ int ll_engine_find_rule(const ll_engine *engine, const char *lang_code, const ch
     if (v != LL_OK) return v;
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     for (size_t i = 0; i < lang->grammar.n_rules; i++) {
@@ -1485,7 +1541,7 @@ int ll_engine_category_count(const ll_engine *engine, const char *lang_code, siz
     }
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     *count = lang_category_count(lang);
@@ -1504,7 +1560,7 @@ int ll_engine_category_info(const ll_engine *engine, const char *lang_code, size
     if (v != LL_OK) return v;
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     size_t nc = lang_category_count(lang);
@@ -2783,7 +2839,7 @@ static int check_impl(ll_engine *engine, const char *lang_code, const char *inpu
     if (v != LL_OK) return v;
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     if (opts && opts->max_text_bytes > 0 && text_len > opts->max_text_bytes) {
@@ -3045,7 +3101,7 @@ static int analyze_impl(ll_engine *engine, const char *lang_code, const char *te
     }
     ll_language *lang = find_lang(engine, lang_code);
     if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     ll_analysis *a = (ll_analysis *)calloc(1, sizeof(*a));
@@ -3168,8 +3224,8 @@ int ll_engine_get_speller(ll_engine *engine, const char *lang_code, ll_speller *
         return LL_ERROR_INVALID_ARGUMENT;
     }
     ll_language *lang = find_lang(engine, lang_code);
-    if (!lang || !lang->loaded) {
-        set_last_error("language not loaded: %s", lang_code);
+    if (!lang) {
+        set_not_loaded(lang, lang_code);
         return LL_ERROR_LANGUAGE_NOT_LOADED;
     }
     if (lang->spelling && lang->spelling->hooks->needs_hunspell && !lang->hunspell) {
