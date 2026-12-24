@@ -159,7 +159,7 @@ int main(int argc, char **argv) {
                     ll_strvec_free(&expected);
                     continue;
                 }
-            } else if (ll_analyze_text_internal(engine, lang, text, &sentences, err, sizeof(err)) != 0) {
+            } else if (ll_analyze_text_internal(lang, text, NULL, &sentences, err, sizeof(err)) != 0) {
                 fprintf(stderr, "analyze error: %s\n", err);
                 free(text);
                 ll_strvec_free(&expected);

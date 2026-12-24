@@ -1555,9 +1555,12 @@ int ll_engine_category_info(const ll_engine *engine, const char *lang_code, size
 /* Analysis pipeline                                                  */
 /* ------------------------------------------------------------------ */
 
-int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *text,
+static int check_cancelled(const ll_check_options *opts) {
+    return opts && opts->cancel && opts->cancel(opts->cancel_user_data);
+}
+
+int ll_analyze_text_internal(ll_language *lang, const char *text, const ll_check_options *opts,
                              ll_sentence_vec *out, char *err, size_t errsz) {
-    (void)engine;
     memset(out, 0, sizeof(*out));
     ll_raw_token_vec raw = {0};
     if (ll_tokenize(lang, text, &raw) != 0) {
@@ -1572,6 +1575,14 @@ int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *t
         return -1;
     }
     for (size_t si = 0; si < n_sent; si++) {
+        if (check_cancelled(opts)) {
+            free(starts);
+            free(counts);
+            free(tstarts);
+            free(tends);
+            ll_raw_token_vec_free(&raw);
+            return -2;
+        }
         ll_sentence s;
         memset(&s, 0, sizeof(s));
         if (ll_build_sentence(lang, raw.items + starts[si], counts[si], text, tstarts[si],
@@ -2202,10 +2213,6 @@ static void filter_overlapping(ll_result *res, const ll_language *lang, const ch
     res->n_matches = out;
 }
 
-static int check_cancelled(const ll_check_options *opts) {
-    return opts && opts->cancel && opts->cancel(opts->cancel_user_data);
-}
-
 /* Returns 0 ok, -1 OOM, -2 cancelled. */
 static int append_matches(ll_result *res, const ll_language *lang, ll_rule_match_vec *rms,
                           const char *text, const ll_check_options *opts) {
@@ -2633,11 +2640,11 @@ static int check_copy(ll_engine *engine, ll_language *lang, const char *text, co
         sentences.n = sentences.cap = 1;
         rc = ll_analyze_single_sentence(lang, text, sentences.items, err, errsz);
     } else {
-        rc = ll_analyze_text_internal(engine, lang, text, &sentences, err, errsz);
+        rc = ll_analyze_text_internal(lang, text, opts, &sentences, err, errsz);
     }
     if (rc != 0) {
         ll_sentence_vec_free(&sentences);
-        return -3;
+        return rc == -2 ? -2 : -3;
     }
     rc = run_all_rules(lang, sentences.items, sentences.n, text, opts, res);
     if (rc == 0) rc = filter_matches(res, lang, text, sentences.items, sentences.n, opts);
@@ -3048,7 +3055,7 @@ static int analyze_impl(ll_engine *engine, const char *lang_code, const char *te
     }
     ll_arena_init(&a->arena);
     char err[512] = {0};
-    if (ll_analyze_text_internal(engine, lang, text, &a->sentences, err, sizeof(err)) != 0) {
+    if (ll_analyze_text_internal(lang, text, NULL, &a->sentences, err, sizeof(err)) != 0) {
         set_last_error("%s", err[0] ? err : "analysis failed");
         ll_sentence_vec_free(&a->sentences);
         ll_arena_free(&a->arena);

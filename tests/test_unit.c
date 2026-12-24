@@ -334,12 +334,25 @@ static void test_srx_sentences(void) {
         CHECK(ll_srx_segment(g_en->srx, "Hola.Adiós. Fin.", &st, &en, &n) == 0 && n == 3,
               "SRX English splits without space");
         free(st); free(en);
+        /* An exception far from the start of the text, where the place that
+         * the search starts from falls inside a character. */
+        for (size_t pad = 0; pad < 2; pad++) {
+            char longer[8192];
+            size_t at = pad;
+            memset(longer, 'a', pad);
+            for (; at < 6000 + pad; at += 2) memcpy(longer + at, "ñ", 2);
+            strcpy(longer + at, " sale del cap. 3 del libro. Fin.");
+            st = en = NULL; n = 0;
+            CHECK(ll_srx_segment(g_lang->srx, longer, &st, &en, &n) == 0 && n == 2,
+                  "SRX exception far from the start");
+            free(st); free(en);
+        }
     }
     /* Pipeline splits into two sentences with correct offsets. */
     char err[256] = {0};
     ll_sentence_vec sv = {0};
     const char *txt = "Esto es una frase. Esto es otra frase.";
-    CHECK(ll_analyze_text_internal(g_engine, g_lang, txt, &sv, err, sizeof(err)) == 0, "analyze two sentences");
+    CHECK(ll_analyze_text_internal(g_lang, txt, NULL, &sv, err, sizeof(err)) == 0, "analyze two sentences");
     CHECK(sv.n == 2, "two sentences produced");
     if (sv.n == 2) {
         CHECK(sv.items[0].start == 0 && sv.items[1].start == 19, "sentence offsets");
@@ -427,7 +440,7 @@ static void test_galician_pack(void) {
     /* Galician SRX sentence splitting. */
     ll_sentence_vec sv = {0};
     char err[256] = {0};
-    CHECK(ll_analyze_text_internal(g_engine, g_gl, "Isto é unha frase. Isto é outra.", &sv, err, sizeof(err)) == 0,
+    CHECK(ll_analyze_text_internal(g_gl, "Isto é unha frase. Isto é outra.", NULL, &sv, err, sizeof(err)) == 0,
           "gl analyze two sentences");
     CHECK(sv.n == 2, "gl two sentences produced");
     ll_sentence_vec_free(&sv);
@@ -1543,7 +1556,7 @@ static void test_english_pack(void) {
 
     ll_sentence_vec sv = {0};
     char err[512] = {0};
-    if (ll_analyze_text_internal(g_engine, g_en, "He don’t like fish.", &sv, err, sizeof(err)) == 0 &&
+    if (ll_analyze_text_internal(g_en, "He don’t like fish.", NULL, &sv, err, sizeof(err)) == 0 &&
         sv.n == 1) {
         int found_nt = 0;
         for (size_t i = 0; i < sv.items[0].n_tokens; i++) {
@@ -2431,6 +2444,13 @@ static void test_api_v2(void) {
     opts.cancel_user_data = &calls;
     CHECK(ll_check(g_engine, "es", "LA semana pasada no vino.", &opts, &res) ==
           LL_ERROR_CANCELLED && res == NULL, "cancel callback aborts check");
+    ll_sentence_vec half = {0};
+    char cancel_err[128];
+    calls = 0;
+    CHECK(ll_analyze_text_internal(g_lang, "Uno. Dos. Tres.", &opts, &half, cancel_err,
+                                   sizeof(cancel_err)) == -2 && half.n == 1,
+          "cancel stops the analysis between two sentences");
+    ll_sentence_vec_free(&half);
 
     /* Explicit length and single-sentence entry points. */
     const char buf[] = "Capitulo 3.xxxxxxxxxxxx";

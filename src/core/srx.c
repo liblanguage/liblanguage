@@ -85,8 +85,16 @@ static char *convert_java_unicode_escapes(const char *pat) {
     return out;
 }
 
-static ll_regex *srx_compile(ll_srx *srx, const char *pattern, char *err, size_t errsz) {
-    char *conv = convert_java_unicode_escapes(pattern ? pattern : "");
+/* The anchors go in the pattern, as head and tail: PCRE2 does not use the JIT
+ * for a match that is anchored with an option. */
+static ll_regex *srx_compile(ll_srx *srx, const char *head, const char *pattern, const char *tail,
+                             char *err, size_t errsz) {
+    char *body = convert_java_unicode_escapes(pattern ? pattern : "");
+    if (!body) return NULL;
+    size_t size = strlen(head) + strlen(body) + strlen(tail) + 1;
+    char *conv = (char *)malloc(size);
+    if (conv) snprintf(conv, size, "%s%s%s", head, body, tail);
+    free(body);
     if (!conv) return NULL;
     ll_regex *re = NULL;
     if (ll_regex_compile_flags(&srx->pool, conv, 0, 0, srx->regex_flags, &re, err, errsz) != 0) {
@@ -242,8 +250,11 @@ ll_srx *ll_srx_load_flags(const char *path, const char *lang_code, unsigned rege
             const ll_mini_xml_node *an = ll_mini_xml_child(rn, "afterbreak");
             const char *btxt = bn ? ll_mini_xml_text(bn) : "";
             const char *atxt = an ? ll_mini_xml_text(an) : "";
-            ll_regex *bre = srx_compile(srx, btxt, err, errsz);
-            ll_regex *are = srx_compile(srx, atxt, err, errsz);
+            /* What is before a break is searched for; what is before an
+             * exception has to end where the break is. */
+            ll_regex *bre = srx_compile(srx, is_break ? "" : "(?:", btxt, is_break ? "" : ")\\z",
+                                        err, errsz);
+            ll_regex *are = srx_compile(srx, "\\G(?:", atxt, ")", err, errsz);
             if (!bre || !are) {
                 failed = 1;
                 break;
@@ -297,18 +308,32 @@ typedef struct {
     pcre2_match_data *md_after;
 } srx_state;
 
+/* How far before a break an exception is looked for, in bytes. LanguageTool's
+ * segmenter turns each unbounded repetition of an exception into at most 100
+ * characters, so this holds the longest of them; looking from the start of the
+ * text took time with the square of its length. */
+#define SRX_LOOKBACK 2048
+
+static int srx_match(const ll_regex *re, const char *text, size_t len, size_t from, uint32_t utf,
+                     pcre2_match_data *md) {
+    int rc = pcre2_match(re->code, (PCRE2_SPTR)text, len, from, utf, md, NULL);
+    if (rc == PCRE2_ERROR_JIT_STACKLIMIT)
+        rc = pcre2_match(re->code, (PCRE2_SPTR)text, len, from, utf | PCRE2_NO_JIT, md, NULL);
+    return rc;
+}
+
 static int srx_find_next(const srx_break *rule, const char *text, size_t len, size_t from,
+                         uint32_t utf,
                          pcre2_match_data *md_before, pcre2_match_data *md_after,
                          size_t *out_start, size_t *out_break, size_t *out_resume) {
     if (!rule->before || !rule->before->code || !rule->after || !rule->after->code) return 0;
     size_t pos = from;
     while (pos <= len) {
-        int rc = pcre2_match(rule->before->code, (PCRE2_SPTR)text, len, pos, 0, md_before, NULL);
+        int rc = srx_match(rule->before, text, len, pos, utf, md_before);
         if (rc < 0) return 0;
         PCRE2_SIZE *ov = pcre2_get_ovector_pointer(md_before);
         size_t ms = (size_t)ov[0], me = (size_t)ov[1];
-        int rc2 = pcre2_match(rule->after->code, (PCRE2_SPTR)text, len, me, PCRE2_ANCHORED,
-                              md_after, NULL);
+        int rc2 = srx_match(rule->after, text, len, me, utf, md_after);
         if (rc2 >= 0) {
             *out_start = ms;
             *out_break = me;
@@ -321,15 +346,16 @@ static int srx_find_next(const srx_break *rule, const char *text, size_t len, si
 }
 
 static int srx_exception_matches(const ll_srx *srx, size_t n_exceptions, const char *text, size_t len,
-                                 size_t break_pos, pcre2_match_data *md_before, pcre2_match_data *md_after) {
+                                 size_t break_pos, uint32_t utf, pcre2_match_data *md_before,
+                                 pcre2_match_data *md_after) {
+    size_t from = break_pos > SRX_LOOKBACK ? break_pos - SRX_LOOKBACK : 0;
+    while (from > 0 && ((unsigned char)text[from] & 0xC0) == 0x80) from--;
     for (size_t i = 0; i < n_exceptions && i < srx->flat.n_excs; i++) {
         const srx_exc *e = &srx->flat.excs[i];
         if (!e->before || !e->before->code || !e->after || !e->after->code) continue;
-        int rc_after = pcre2_match(e->after->code, (PCRE2_SPTR)text, len, break_pos, PCRE2_ANCHORED,
-                                   md_after, NULL);
+        int rc_after = srx_match(e->after, text, len, break_pos, utf, md_after);
         if (rc_after < 0) continue;
-        int rc_before = pcre2_match(e->before->code, (PCRE2_SPTR)text, break_pos, 0, PCRE2_ENDANCHORED,
-                                    md_before, NULL);
+        int rc_before = srx_match(e->before, text, break_pos, from, utf, md_before);
         if (rc_before >= 0) return 1;
     }
     return 0;
@@ -364,6 +390,8 @@ int ll_srx_segment(const ll_srx *srx, const char *text, size_t **out_starts, siz
         return 0;
     }
     size_t nb = srx->flat.n_breaks;
+    /* Checked once here: PCRE2 would check the rest of the text on each match. */
+    uint32_t utf = ll_utf8_validate(text, len) ? PCRE2_NO_UTF_CHECK : 0;
     srx_state *states = (srx_state *)calloc(nb, sizeof(srx_state));
     if (!states) {
         free(starts);
@@ -375,7 +403,7 @@ int ll_srx_segment(const ll_srx *srx, const char *text, size_t **out_starts, siz
         states[i].md_before = pcre2_match_data_create_from_pattern(states[i].rule->before->code, NULL);
         states[i].md_after = pcre2_match_data_create_from_pattern(states[i].rule->after->code, NULL);
         if (!states[i].md_before || !states[i].md_after) continue;
-        states[i].found = srx_find_next(states[i].rule, text, len, 0, states[i].md_before,
+        states[i].found = srx_find_next(states[i].rule, text, len, 0, utf, states[i].md_before,
                                         states[i].md_after, &states[i].start_pos,
                                         &states[i].break_pos, &states[i].resume);
     }
@@ -406,7 +434,7 @@ int ll_srx_segment(const ll_srx *srx, const char *text, size_t **out_starts, siz
         size_t end = minst->break_pos;
         int accepted = 0;
         if (end > seg_start) {
-            if (!srx_exception_matches(srx, minst->rule->n_exceptions, text, len, end,
+            if (!srx_exception_matches(srx, minst->rule->n_exceptions, text, len, end, utf,
                                        minst->md_before, minst->md_after)) {
                 if (n == cap) {
                     cap *= 2;
@@ -422,7 +450,7 @@ int ll_srx_segment(const ll_srx *srx, const char *text, size_t **out_starts, siz
                 for (size_t i = 0; i < nb; i++) {
                     if (!states[i].found || !states[i].md_before || !states[i].md_after) continue;
                     if (states[i].start_pos < end) {
-                        states[i].found = srx_find_next(states[i].rule, text, len, end,
+                        states[i].found = srx_find_next(states[i].rule, text, len, end, utf,
                                                         states[i].md_before, states[i].md_after,
                                                         &states[i].start_pos, &states[i].break_pos,
                                                         &states[i].resume);
@@ -435,7 +463,7 @@ int ll_srx_segment(const ll_srx *srx, const char *text, size_t **out_starts, siz
         for (size_t i = 0; i < nb; i++) {
             if (!states[i].found || !states[i].md_before || !states[i].md_after) continue;
             while (states[i].found && states[i].break_pos <= end) {
-                states[i].found = srx_find_next(states[i].rule, text, len, states[i].resume,
+                states[i].found = srx_find_next(states[i].rule, text, len, states[i].resume, utf,
                                                 states[i].md_before, states[i].md_after,
                                                 &states[i].start_pos, &states[i].break_pos,
                                                 &states[i].resume);

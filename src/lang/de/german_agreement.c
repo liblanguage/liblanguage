@@ -466,7 +466,7 @@ static int agreement_match(ll_language *lang, ll_rule *rule, ll_token *tokens, s
 static int is_correct_phrase(const agreement *a, const char *text) {
     char err[256] = "";
     ll_sentence_vec sentences = {0};
-    if (ll_analyze_text_internal(NULL, a->lang, text, &sentences, err, sizeof(err)) != 0) return 0;
+    if (ll_analyze_text_internal(a->lang, text, NULL, &sentences, err, sizeof(err)) != 0) return 0;
     int ok = 1;
     for (size_t i = 0; i < sentences.n && ok; i++) {
         ll_sentence *s = &sentences.items[i];

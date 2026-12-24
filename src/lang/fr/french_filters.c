@@ -1686,11 +1686,9 @@ static int fr_active_rule_default(const ll_rule *r) {
 }
 
 static int fr_suggestion_has_no_errors(ll_language *lang, const char *new_suggestion) {
-    ll_engine dummy;
-    memset(&dummy, 0, sizeof(dummy));
     ll_sentence_vec sv = {0};
     char err[256];
-    if (ll_analyze_text_internal(&dummy, lang, new_suggestion, &sv, err, sizeof(err)) != 0) {
+    if (ll_analyze_text_internal(lang, new_suggestion, NULL, &sv, err, sizeof(err)) != 0) {
         ll_sentence_vec_free(&sv);
         return 1;
     }

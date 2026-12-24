@@ -517,12 +517,10 @@ static int list_contains(const char *csv, const char *id) {
 
 /* Does any of the rules match the sentence around from..to? */
 static int any_rule_matches(ll_language *lang, const char *ids, const char *sentence, size_t from, size_t to) {
-    ll_engine none;
     ll_sentence_vec sv = {0};
     char err[128];
     int found = 0;
-    memset(&none, 0, sizeof(none));
-    if (ll_analyze_text_internal(&none, lang, sentence, &sv, err, sizeof(err)) != 0) return 0;
+    if (ll_analyze_text_internal(lang, sentence, NULL, &sv, err, sizeof(err)) != 0) return 0;
     for (size_t i = 0; sv.n && i < lang->grammar.n_rules && !found; i++) {
         ll_rule *r = &lang->grammar.rules[i];
         if (!r->id || !list_contains(ids, r->id) || (r->unsupported && *r->unsupported)) continue;

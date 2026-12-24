@@ -106,7 +106,7 @@ Initialize with `ll_check_options_init(&opts)` or `LL_CHECK_OPTIONS_INIT`. All f
 | `max_suggestions` | Limit suggestions per match (0 = unlimited). |
 | `max_text_bytes` | Reject longer inputs with `LL_ERROR_TEXT_TOO_LARGE` (0 = unlimited). |
 | `spans`, `span_count`, `span_size` | Parts of the text that are not prose, see below (default: none). |
-| `cancel`, `cancel_user_data` | Callback returning non-zero to abort a check with `LL_ERROR_CANCELLED`; invoked before analysis, per sentence and per candidate rule. |
+| `cancel`, `cancel_user_data` | Callback returning non-zero to abort a check with `LL_ERROR_CANCELLED`; invoked before each sentence is analyzed, then per sentence and per candidate rule. |
 | `include_filtered` | Debug/compatibility: include rules with unimplemented filters. |
 | `only_rule_full_id` | Debug/compatibility: test only one full rule id. |
 

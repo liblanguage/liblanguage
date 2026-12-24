@@ -1164,8 +1164,10 @@ void ll_rule_index_mark_masks(const ll_language *lang, const ll_sentence *s, uin
                               uint64_t *masks, size_t mask_words);
 int ll_rule_index_rule_always(const ll_language *lang, size_t rule_idx);
 
-/* Analysis pipeline. */
-int ll_analyze_text_internal(ll_engine *engine, ll_language *lang, const char *text,
+/* Analysis pipeline. opts, if any, has the cancel callback, asked before each
+ * sentence. Returns 0 ok, -1 failed, -2 cancelled; out is the caller's to free
+ * in every case. */
+int ll_analyze_text_internal(ll_language *lang, const char *text, const ll_check_options *opts,
                              ll_sentence_vec *out, char *err, size_t errsz);
 
 #endif

@@ -407,12 +407,10 @@ LL_CA_FILTER(ll_ca_find_suggestions_es) {
 
 /* Would the text be reported by the spelling rule, or as a wrong verb? */
 static int is_misspelled(ll_language *lang, const char *text) {
-    ll_engine none;
     ll_sentence_vec sv = {0};
     char err[64];
     int bad = 0;
-    memset(&none, 0, sizeof(none));
-    if (ll_analyze_text_internal(&none, lang, text, &sv, err, sizeof(err)) == 0 && sv.n) {
+    if (ll_analyze_text_internal(lang, text, NULL, &sv, err, sizeof(err)) == 0 && sv.n) {
         ll_sentence *s = &sv.items[0];
         for (size_t i = 0; i < s->n_tokens && !bad; i++) bad = ll_ca_has_chunk(&s->tokens[i], "_incorrect_verb_");
         if (!bad) bad = ll_spelling_has_match(lang, s->tokens, s->n_tokens, text);

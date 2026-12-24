@@ -69,11 +69,9 @@ static const char *strip_end(ll_ca_env *e, const char *s, const char *end, int *
 
 static int is_plural_or_singular(ll_ca_env *e, const char *text) { /* 'S' or 'P', from the first word */
     ll_sentence_vec sv = {0};
-    ll_engine none;
     char err[64];
     int number = 'P';
-    memset(&none, 0, sizeof(none));
-    if (ll_analyze_text_internal(&none, e->lang, text, &sv, err, sizeof(err)) == 0 && sv.n && sv.items[0].n_tokens > 1 &&
+    if (ll_analyze_text_internal(e->lang, text, NULL, &sv, err, sizeof(err)) == 0 && sv.n && sv.items[0].n_tokens > 1 &&
         ll_ca_reading(&sv.items[0].tokens[1], ".*S.*"))
         number = 'S';
     ll_sentence_vec_free(&sv);
