@@ -121,6 +121,7 @@ Also: no ASan errors or leaks, and `tests/corpus/expected/` only changes when La
 33. Overlaps are settled by priority, then by length in UTF-16 units, then the later rule wins: the position of the spelling rule (`spelling_order_of`) matters.
 34. Case-insensitive comparison is per character (`equalsIgnoreCase`): `ß` never equals `ss`.
 35. A disambiguation rule can set an empty POS tag (`postag=""`): the word is then known (`empty_tag`).
+36. When the text directly before a match is `¿` or `¡` and every suggestion contains that same sign, the replaced span starts at the sign, so applying `Hola, ¿cómo estás?` to `¿Hola, cómo estás?` does not leave `¿Hola, ¿cómo estás?`.
 
 ## Conventions
 

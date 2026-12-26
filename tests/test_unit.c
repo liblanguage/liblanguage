@@ -2925,6 +2925,30 @@ static void test_spanish_fixes(void) {
     ll_result_free(res);
 }
 
+/* A suggestion that moves the opening question mark includes the orphan
+ * mark before the match in the replaced span. */
+static void test_opening_sign_span(void) {
+    ll_result *res = check_rules("¿Hola, cómo estás?", "HOLA_COMO_ESTAS[1]");
+    CHECK(res && ll_result_count(res) == 1, "¿Hola, cómo estás? match");
+    if (res && ll_result_count(res) == 1) {
+        const ll_match *m = ll_result_get(res, 0);
+        CHECK(m->from == 0 && m->to == strlen("¿Hola, cómo estás?"),
+              "¿Hola match includes opening question mark");
+        CHECK(m->suggestion_count == 1 && strcmp(m->suggestions[0], "Hola, ¿cómo estás?") == 0,
+              "¿Hola suggestion");
+    }
+    ll_result_free(res);
+    res = check_rules("¿Hola, cómo estás, Jorge?", "HOLA_COMO_ESTAS");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 0 &&
+          ll_result_get(res, 0)->to == strlen("¿Hola, cómo estás,"),
+          "¿Hola vocative match includes opening question mark");
+    ll_result_free(res);
+    res = check_rules("¡Hola, cómo estás?", "HOLA_COMO_ESTAS[1]");
+    CHECK(res && ll_result_count(res) == 1 && ll_result_get(res, 0)->from == 2,
+          "¡ does not absorb the match for a ¿ suggestion");
+    ll_result_free(res);
+}
+
 static void test_spanish_agreement(void) {
     static const struct { const char *text, *suggestion; } bad[] = {
         {"Los niños que viven aquí juega en el parque.", "juegan"},
@@ -5475,6 +5499,7 @@ int main(void) {
     test_generic_native_rules();
     test_spanish_agreement();
     test_spanish_fixes();
+    test_opening_sign_span();
     test_french_native_rules();
     test_english_curated_suggestions();
     test_english_suggestion_filter();

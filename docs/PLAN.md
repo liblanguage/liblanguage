@@ -564,3 +564,7 @@ Acceptance criteria:
   - `cancel` is also asked while the text is analyzed, before each sentence.
   - `ll_engine_load_speller()`: only the words of a language, 27 MB instead of 84 for Spanish and 19 instead of 173 for English. `ll_engine_load_language()` adds the rules later in the same `ll_language`. Every loader reads first what the speller needs (tagger, synthesizer, dictionary and word lists) and then the rest.
   - `ll_match.is_spelling`. `ll_engine_unload_language()` accepts `es_AR`. The static information of Italian and Slovak says that they have spelling.
+
+- **2026-12-26 — Suggestions that move an opening sign.**
+  - `¿Hola, cómo estás?` suggested `Hola, ¿cómo estás?` only for `Hola, cómo estás?`, so applying it left `¿Hola, ¿cómo estás?`. When every suggestion of a match contains the `¿` or `¡` directly before the match, `result_add_match` now includes that sign in the replaced span: the match covers the whole sentence and applying the suggestion gives `Hola, ¿cómo estás?`. It also works for the variants of `HOLA_COMO_ESTAS` and `HOLA_QUE_TAL`. Suggestions without the sign keep their span (for example `¿Ola` → `Hola`).
+  - Added `test_opening_sign_span` to `tests/test_unit.c`; Spanish conformance stays 1735 rules / 7046/7046 examples and corpus snapshots do not change.

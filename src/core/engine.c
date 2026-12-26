@@ -1897,8 +1897,30 @@ static int match_respects_spans(const ll_span_map *spans, const ll_language *lan
     return !(lang->spelling && rm->rule == &lang->spelling->rule && ll_span_map_joined(spans, rm->from, rm->to));
 }
 
+/* When a suggestion already places an opening question/exclamation mark
+ * inside the corrected phrase, a mark directly before the match would be
+ * duplicated when applying it ("¿Hola, cómo estás?" -> "Hola, ¿cómo estás?").
+ * Include that mark in the replaced span. */
+static void adjust_leading_opening_sign(ll_rule_match *rm, const char *text) {
+    if (!rm || !text || rm->from < 2 || rm->n_suggestions == 0 || !rm->suggestions) return;
+    unsigned char c0 = (unsigned char)text[rm->from - 2];
+    unsigned char c1 = (unsigned char)text[rm->from - 1];
+    const char *sign;
+    if (c0 == 0xC2 && c1 == 0xBF) sign = "¿";
+    else if (c0 == 0xC2 && c1 == 0xA1) sign = "¡";
+    else return;
+    for (size_t i = 0; i < rm->n_suggestions; i++) {
+        const char *s = rm->suggestions[i];
+        if (!s || !strstr(s, sign)) return;
+    }
+    rm->from -= 2;
+}
+
 static int result_add_match(ll_result *res, const ll_language *lang, const ll_rule_match *rm,
                             const char *text, const ll_check_options *opts) {
+    ll_rule_match adjusted_rm = *rm;
+    adjust_leading_opening_sign(&adjusted_rm, text);
+    rm = &adjusted_rm;
     if (res->spans && !match_respects_spans(res->spans, lang, rm)) return 0;
     if (res->n_matches == res->cap_matches) {
         size_t nc = res->cap_matches ? res->cap_matches * 2 : 16;
